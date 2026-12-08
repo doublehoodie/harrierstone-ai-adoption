@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { link, refreshGraph, validateChain } from "./chain"
+import { canvasEdges, connectFaces, link, refreshGraph, validateChain } from "./chain"
 import { blankStudy } from "./study"
 import { buildDemos } from "./synthetic"
 import type { ChainNode, StudyGraph } from "./types"
@@ -115,5 +115,69 @@ describe("validateChain", () => {
       brightline.graph.edges.some((edge) => edge.from === experience.id && edge.to === agent.id),
       false,
     )
+  })
+})
+
+describe("canvas faces", () => {
+  it("collapses people → use → outcome into a People → Metrics edge", () => {
+    const study = blankStudy({
+      company: "Acme",
+      name: "Pilot",
+      functionId: "engineering",
+      investmentKind: "seats",
+      tool: "Cursor",
+      population: "Engineering",
+      owner: "VP Engineering",
+    })
+    study.useThreshold.confirmed = true
+    study.teams = [{ id: "t1", name: "Platform", roleId: "r1", headcount: 12, arm: "treatment" }]
+    study.roles = [
+      {
+        id: "r1",
+        title: "Software Developer",
+        headcount: 12,
+        onetCode: null,
+        onetTitle: null,
+        confidence: 0,
+        tasks: [],
+        reviewed: true,
+        autoMapped: false,
+        overridden: false,
+        mapSource: null,
+      },
+    ]
+    study.metrics = [
+      {
+        id: "cycle",
+        name: "Cycle time",
+        description: "Days",
+        unit: "days",
+        direction: "lower_better",
+        sourceHint: "Jira",
+        custom: false,
+        perPerson: false,
+        costDenominator: false,
+        costUnit: "day",
+      },
+    ]
+    study.primaryMetricId = "cycle"
+    refreshGraph(study)
+    const faces = canvasEdges(study.graph)
+    assert.ok(faces.some((edge) => edge.from.startsWith("people-") && edge.to.startsWith("outcome-")))
+    assert.equal(
+      faces.some((edge) => edge.from === "use" || edge.to === "use"),
+      false,
+    )
+  })
+
+  it("connects People to Metrics through use", () => {
+    const graph = emptyGraph()
+    add(graph, { id: "people", kind: "people", title: "Platform", worker: "person", headcount: 10, arm: "treatment" })
+    add(graph, { id: "use", kind: "use", title: "Use", threshold: { share: 0.5, basis: "seats", origin: "client", confirmed: true } })
+    add(graph, { id: "outcome", kind: "outcome", title: "Cycle time" })
+    const result = connectFaces(graph, "people", "outcome")
+    assert.ok("ok" in result)
+    assert.ok(graph.edges.some((edge) => edge.from === "people" && edge.to === "use"))
+    assert.ok(graph.edges.some((edge) => edge.from === "use" && edge.to === "outcome"))
   })
 })

@@ -5,12 +5,12 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
-import { CONDITION_ITEMS, link, refreshGraph, validateChain, type ConditionId } from "@/lib/chain"
+import { CONDITION_ITEMS, canvasEdges, connectFaces, link, refreshGraph, validateChain, type CanvasFace, type ConditionId } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
-import { installOrg } from "@/lib/org"
+import { installOrg, roleFromTitle } from "@/lib/org"
 import { rolloutFinished, weekCounts } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
-import { applyTemplateMetrics, blankStudy } from "@/lib/study"
+import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
 import { fileNextDay, fillBaseline, fillMeasurement, loadSampleOrg, writePulse } from "@/lib/synthetic"
 import { askKestrel, kestrelTokenCap, type KestrelMessage } from "@/lib/kestrel"
 import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@/lib/kestrel-plan"
@@ -607,9 +607,11 @@ export async function connectChain(studyId: string, fromId: string, toId: string
   return edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing links." }
     if (!study.graph) refreshGraph(study)
-    const graph = study.graph
-    const connected = link(graph, fromId, toId)
-    if ("error" in connected) return { ok: false, error: connected.error }
+    const connected = connectFaces(study.graph, fromId, toId)
+    if ("error" in connected) {
+      const fallback = link(study.graph, fromId, toId)
+      if ("error" in fallback) return { ok: false, error: fallback.error }
+    }
   })
 }
 
@@ -617,7 +619,166 @@ export async function disconnectChain(studyId: string, edgeId: string): Promise<
   return edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing links." }
     if (!study.graph) refreshGraph(study)
-    study.graph.edges = study.graph.edges.filter((edge) => edge.id !== edgeId)
+    const face = canvasEdges(study.graph).find((edge) => edge.id === edgeId)
+    const remove = new Set(face?.underlying ?? [edgeId])
+    study.graph.edges = study.graph.edges.filter((item) => !remove.has(item.id))
+  })
+}
+
+export async function moveChainNode(studyId: string, nodeId: string, x: number, y: number): Promise<ActionResult> {
+  return edit(studyId, (study) => {
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    node.x = x
+    node.y = y
+  })
+}
+
+export async function addCanvasNode(studyId: string, face: CanvasFace, x: number, y: number): Promise<ActionResult & { nodeId?: string }> {
+  const result = edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before adding nodes." }
+    if (!study.graph) refreshGraph(study)
+
+    if (face === "start") {
+      const node = study.graph.nodes.find((item) => item.kind === "investment")
+      if (!node) return { ok: false, error: "Start is missing from the chain." }
+      node.x = x
+      node.y = y
+      return { ok: true, nodeId: node.id }
+    }
+
+    if (face === "results") {
+      const node = study.graph.nodes.find((item) => item.kind === "value")
+      if (!node) return { ok: false, error: "Results is missing from the chain." }
+      node.x = x
+      node.y = y
+      return { ok: true, nodeId: node.id }
+    }
+
+    if (face === "people") {
+      const index = study.teams.length + 1
+      const title = `New group ${index}`
+      const roleId = `role-${slug(title)}-${crypto.randomUUID().slice(0, 4)}`
+      const teamId = `team-${slug(title)}-${crypto.randomUUID().slice(0, 4)}`
+      const role = roleFromTitle(roleId, "Software Developer")
+      role.headcount = study.privacyFloor
+      role.title = title
+      study.roles.push(role)
+      study.teams.push({ id: teamId, name: title, roleId, headcount: study.privacyFloor, arm: "unassigned" })
+      refreshGraph(study)
+      const node = study.graph.nodes.find((item) => item.teamId === teamId)
+      if (node) {
+        node.x = x
+        node.y = y
+        return { ok: true, nodeId: node.id }
+      }
+      return { ok: true, nodeId: `people-${teamId}` }
+    }
+
+    if (face === "metrics") {
+      if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
+      const metricId = `custom-${crypto.randomUUID().slice(0, 8)}`
+      const name = `Custom metric ${study.metrics.length + 1}`
+      study.metrics.push({
+        id: metricId,
+        name,
+        description: name,
+        unit: "count",
+        direction: "higher_better",
+        sourceHint: "Custom",
+        custom: true,
+        perPerson: false,
+        costDenominator: false,
+        costUnit: name.toLowerCase(),
+      })
+      study.primaryMetricId ??= metricId
+      refreshGraph(study)
+      const node = study.graph.nodes.find((item) => item.metricId === metricId)
+      if (node) {
+        node.x = x
+        node.y = y
+        return { ok: true, nodeId: node.id }
+      }
+      return { ok: true, nodeId: `outcome-${metricId}` }
+    }
+
+    return { ok: false, error: "Unknown canvas step." }
+  })
+  return result as ActionResult & { nodeId?: string }
+}
+
+export async function removeCanvasNode(studyId: string, nodeId: string): Promise<ActionResult> {
+  return edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before removing nodes." }
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    if (node.kind === "investment" || node.kind === "value") {
+      return { ok: false, error: "Start and Results stay on the canvas. Edit them instead of deleting." }
+    }
+    if (node.kind === "people" && node.teamId) {
+      const team = study.teams.find((item) => item.id === node.teamId)
+      study.teams = study.teams.filter((item) => item.id !== node.teamId)
+      if (team) {
+        const roleStillUsed = study.teams.some((item) => item.roleId === team.roleId)
+        if (!roleStillUsed) study.roles = study.roles.filter((item) => item.id !== team.roleId)
+      }
+      refreshGraph(study)
+      return
+    }
+    if (node.kind === "outcome" && node.metricId) {
+      if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
+      if (study.metrics.length <= 1) return { ok: false, error: "Keep at least one metric on the canvas." }
+      study.metrics = study.metrics.filter((item) => item.id !== node.metricId)
+      if (study.primaryMetricId === node.metricId) study.primaryMetricId = study.metrics[0]?.id ?? null
+      refreshGraph(study)
+      return
+    }
+    return { ok: false, error: "That node cannot be removed from the canvas." }
+  })
+}
+
+export async function setValueConversion(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const id = text(formData, "id")
+  const kind = text(formData, "kind")
+  return edit(id, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing value." }
+    if (!study.graph) refreshGraph(study)
+    const value = study.graph.nodes.find((item) => item.kind === "value")
+    if (!value) return { ok: false, error: "Results is missing from the chain." }
+    if (kind === "none") {
+      value.conversion = { kind: "none" }
+      value.title = "Not converted to money"
+      return
+    }
+    if (kind === "dollars") {
+      value.conversion = { kind: "dollars" }
+      value.title = "Already in dollars"
+      return
+    }
+    if (kind === "rate") {
+      const amount = Number(text(formData, "amount"))
+      const unit = text(formData, "unit") || "hour"
+      const source = text(formData, "source")
+      const owner = text(formData, "owner")
+      const date = text(formData, "date") || todayISO()
+      if (!Number.isFinite(amount) || amount <= 0) return { ok: false, error: "Enter a positive rate. HarrierStone never invents one." }
+      if (!source || !owner) return { ok: false, error: "A rate needs a source and an owner." }
+      value.conversion = {
+        kind: "rate",
+        amount,
+        unit,
+        source,
+        date,
+        owner,
+        isDefault: false,
+        overrides: value.conversion?.kind === "rate" ? value.conversion.overrides : [],
+      }
+      value.title = `$${amount} per ${unit}`
+      return
+    }
+    return { ok: false, error: "Unknown value conversion." }
   })
 }
 

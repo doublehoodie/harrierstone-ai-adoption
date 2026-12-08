@@ -23,12 +23,36 @@ const ALLOWED: Record<ChainNode["kind"], ChainNode["kind"][]> = {
   value: [],
 }
 
+/** User-facing canvas steps. Code keeps investment / people / use / outcome / value. */
+export type CanvasFace = "start" | "people" | "metrics" | "results"
+
+export const CANVAS_FACES: { face: CanvasFace; label: string; hint: string }[] = [
+  { face: "start", label: "Start", hint: "Tool, cost, and how it rolls out" },
+  { face: "people", label: "People", hint: "Groups, arms, and the use bar" },
+  { face: "metrics", label: "Metrics", hint: "What number this rollout should move" },
+  { face: "results", label: "Results", hint: "Value and the keep / expand / cut reading" },
+]
+
+const FACE_OF: Partial<Record<ChainNode["kind"], CanvasFace>> = {
+  investment: "start",
+  people: "people",
+  outcome: "metrics",
+  value: "results",
+}
+
+const FACE_LABEL: Record<CanvasFace, string> = {
+  start: "Start",
+  people: "People",
+  metrics: "Metrics",
+  results: "Results",
+}
+
 const KIND_NAME: Record<ChainNode["kind"], string> = {
-  investment: "the investment",
-  people: "a people group",
+  investment: "Start",
+  people: "People",
   use: "use",
-  outcome: "a work outcome",
-  value: "value",
+  outcome: "Metrics",
+  value: "Results",
   condition: "a condition",
   experience: "experience",
   comparison: "a comparison",
@@ -36,13 +60,95 @@ const KIND_NAME: Record<ChainNode["kind"], string> = {
 
 const KIND_X: Record<ChainNode["kind"], number> = {
   investment: 40,
-  people: 260,
+  people: 280,
   use: 500,
-  outcome: 740,
-  value: 980,
-  condition: 260,
-  experience: 260,
+  outcome: 520,
+  value: 760,
+  condition: 280,
+  experience: 280,
   comparison: 40,
+}
+
+export function faceOf(kind: ChainNode["kind"]): CanvasFace | null {
+  return FACE_OF[kind] ?? null
+}
+
+export function faceLabel(face: CanvasFace): string {
+  return FACE_LABEL[face]
+}
+
+/** Nodes shown on the editable canvas. Use, conditions, experience, and comparison stay off-canvas. */
+export function canvasNodes(graph: StudyGraph): ChainNode[] {
+  return graph.nodes.filter((node) => faceOf(node.kind) != null)
+}
+
+/**
+ * Display edges for Start → People → Metrics → Results.
+ * People → Metrics collapses the internal people → use → outcome path.
+ */
+export function canvasEdges(graph: StudyGraph): { id: string; from: string; to: string; evidence?: ChainEdge["evidence"]; underlying: string[] }[] {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
+  const shown: { id: string; from: string; to: string; evidence?: ChainEdge["evidence"]; underlying: string[] }[] = []
+
+  for (const edge of graph.edges) {
+    const from = byId.get(edge.from)
+    const to = byId.get(edge.to)
+    if (!from || !to) continue
+    if (from.kind === "investment" && to.kind === "people") {
+      shown.push({ id: edge.id, from: edge.from, to: edge.to, evidence: edge.evidence, underlying: [edge.id] })
+    }
+    if (from.kind === "outcome" && to.kind === "value") {
+      shown.push({ id: edge.id, from: edge.from, to: edge.to, evidence: edge.evidence, underlying: [edge.id] })
+    }
+  }
+
+  const use = graph.nodes.find((node) => node.kind === "use")
+  if (use) {
+    const fromPeople = graph.edges.filter((edge) => edge.to === use.id && byId.get(edge.from)?.kind === "people")
+    const toOutcomes = graph.edges.filter((edge) => edge.from === use.id && byId.get(edge.to)?.kind === "outcome")
+    for (const intoUse of fromPeople) {
+      for (const out of toOutcomes) {
+        shown.push({
+          id: `face-${intoUse.from}-${out.to}`,
+          from: intoUse.from,
+          to: out.to,
+          evidence: out.evidence,
+          underlying: [intoUse.id, out.id],
+        })
+      }
+    }
+  }
+
+  return shown
+}
+
+/** Connect two canvas nodes, creating the internal use hop when People links to Metrics. */
+export function connectFaces(graph: StudyGraph, fromId: string, toId: string): { ok: true } | { error: string } {
+  const from = graph.nodes.find((node) => node.id === fromId)
+  const to = graph.nodes.find((node) => node.id === toId)
+  if (!from || !to) return { error: "That link is missing one of its ends." }
+
+  if (from.kind === "investment" && to.kind === "people") {
+    const result = link(graph, fromId, toId)
+    return "error" in result ? result : { ok: true }
+  }
+
+  if (from.kind === "people" && to.kind === "outcome") {
+    const use = graph.nodes.find((node) => node.kind === "use")
+    if (!use) return { error: "Use is missing from the chain." }
+    const intoUse = link(graph, fromId, use.id)
+    if ("error" in intoUse && !intoUse.error.includes("already")) return intoUse
+    const out = link(graph, use.id, toId, { evidence: "missing" })
+    if ("error" in out && !out.error.includes("already")) return out
+    return { ok: true }
+  }
+
+  if (from.kind === "outcome" && to.kind === "value") {
+    const result = link(graph, fromId, toId)
+    return "error" in result ? result : { ok: true }
+  }
+
+  return { error: `${FACE_LABEL[faceOf(from.kind) ?? "start"]} connects onward from here. It does not connect to ${FACE_LABEL[faceOf(to.kind) ?? "results"]}.` }
 }
 
 export function defaultThreshold(kind: InvestmentKind): UseThreshold {

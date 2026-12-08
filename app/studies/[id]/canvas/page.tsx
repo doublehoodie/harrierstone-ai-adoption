@@ -1,12 +1,45 @@
 import { notFound } from "next/navigation"
 import { StudyCanvas } from "@/components/study-canvas"
 import { analyze } from "@/lib/analysis"
-import { getStudy } from "@/lib/store"
+import { isPre } from "@/lib/dates"
+import { formatValue } from "@/lib/format"
+import { listOccupations } from "@/lib/ontology"
+import { weekCounts } from "@/lib/progress"
+import { getStudy, getWorkspace } from "@/lib/store"
+import { listTemplates } from "@/lib/templates"
+import type { Arm, Study } from "@/lib/types"
 
 export default async function CanvasPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const study = getStudy(id)
   if (!study) notFound()
   const report = analyze(study)
-  return <StudyCanvas study={study} report={report} />
+  const weeks = weekCounts(study)
+  const metric = study.metrics.find((item) => item.id === study.primaryMetricId)
+  const treat = armBaseline(study, "treatment")
+  const control = armBaseline(study, "control")
+  let balance: string | null = null
+  if (metric && treat != null && control != null) {
+    balance = `Before the rollout, the first wave was at ${formatValue(treat, metric.unit)} ${metric.unit === "share" ? "" : metric.unit} and the held-back group at ${formatValue(control, metric.unit)} ${metric.unit === "share" ? "" : metric.unit}.`
+  }
+  return (
+    <StudyCanvas
+      study={study}
+      report={report}
+      occupations={listOccupations()}
+      templates={listTemplates()}
+      connections={getWorkspace().connections}
+      balance={balance}
+      postAlreadyIn={weeks.post >= 2}
+    />
+  )
+}
+
+function armBaseline(study: Study, arm: Arm): number | null {
+  const teams = new Set(study.teams.filter((team) => team.arm === arm).map((team) => team.id))
+  const rows = study.outcomes.filter(
+    (point) => point.metricId === study.primaryMetricId && teams.has(point.teamId) && isPre(point.period, study.design.rolloutDate),
+  )
+  if (rows.length === 0) return null
+  return rows.reduce((sum, row) => sum + row.value, 0) / rows.length
 }
