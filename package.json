@@ -9,6 +9,7 @@
     "ontology:build": "tsx scripts/build-ontology.ts"
   },
   "dependencies": {
+    "@xyflow/react": "^12.9.0",
     "exceljs": "^4.4.0",
     "next": "^16.4.6",
     "pdf-lib": "^1.17.1",

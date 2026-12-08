@@ -1,4 +1,5 @@
 import { addDays, isPost, isPre, longDate, shortDate } from "./dates"
+import { validateChain } from "./chain"
 import { SECTION_IDS, type SectionId, type SectionMark, type Study } from "./types"
 
 export interface StepState {
@@ -101,6 +102,7 @@ export function steps(study: Study): StepState[] {
   const id = study.id
   const gaps = study.roles.filter((role) => !role.reviewed).length
   const weeks = weekCounts(study)
+  const missing = validateChain(study.graph, study.privacyFloor).length
   return [
     {
       id: "overview",
@@ -109,6 +111,14 @@ export function steps(study: Study): StepState[] {
       done: false,
       mark: null,
       hint: "Where this rollout stands",
+    },
+    {
+      id: "canvas",
+      href: `/studies/${id}/canvas`,
+      label: "Canvas",
+      done: study.design.locked && missing === 0,
+      mark: study.design.locked ? "done" : missing === 0 ? "saved" : null,
+      hint: missing === 0 ? (study.design.locked ? "Locked and live" : "Ready to lock") : `${missing} items missing`,
     },
     {
       id: "setup",

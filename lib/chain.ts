@@ -32,6 +32,17 @@ const KIND_NAME: Record<ChainNode["kind"], string> = {
   comparison: "a comparison",
 }
 
+const KIND_X: Record<ChainNode["kind"], number> = {
+  investment: 40,
+  people: 260,
+  use: 500,
+  outcome: 740,
+  value: 980,
+  condition: 260,
+  experience: 260,
+  comparison: 40,
+}
+
 export function defaultThreshold(kind: InvestmentKind): UseThreshold {
   return {
     share: 0.5,
@@ -76,6 +87,16 @@ export function link(
 
 function node(partial: ChainNode): ChainNode {
   return partial
+}
+
+function place(nodes: ChainNode[]): ChainNode[] {
+  const byKind = new Map<ChainNode["kind"], number>()
+  return nodes.map((item) => {
+    const index = byKind.get(item.kind) ?? 0
+    byKind.set(item.kind, index + 1)
+    const row = item.kind === "condition" ? 40 + index * 90 : 180 + index * 90
+    return { ...item, x: item.x ?? KIND_X[item.kind], y: item.y ?? row }
+  })
 }
 
 export function graphForStudy(study: Study): StudyGraph {
@@ -134,7 +155,7 @@ export function graphForStudy(study: Study): StudyGraph {
     version: 1,
     lockedAt: study.design.locked ? study.design.lockedAt : null,
     amendments: study.amendments.map((item) => ({ at: item.at, note: item.note })),
-    nodes,
+    nodes: place(nodes),
     edges: [],
   }
 

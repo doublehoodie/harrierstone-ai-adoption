@@ -5,7 +5,7 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
-import { refreshGraph } from "@/lib/chain"
+import { link, refreshGraph, validateChain } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
 import { installOrg } from "@/lib/org"
 import { rolloutFinished, weekCounts } from "@/lib/progress"
@@ -591,9 +591,48 @@ export async function markSectionDone(studyId: string, section: SectionId): Prom
   })
 }
 
+export async function connectChain(studyId: string, fromId: string, toId: string): Promise<ActionResult> {
+  return edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing links." }
+    if (!study.graph) refreshGraph(study)
+    const graph = study.graph
+    const connected = link(graph, fromId, toId)
+    if ("error" in connected) return { ok: false, error: connected.error }
+  })
+}
+
+export async function disconnectChain(studyId: string, edgeId: string): Promise<ActionResult> {
+  return edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing links." }
+    if (!study.graph) refreshGraph(study)
+    study.graph.edges = study.graph.edges.filter((edge) => edge.id !== edgeId)
+  })
+}
+
+export async function lockAndGoLive(studyId: string): Promise<ActionResult> {
+  return edit(studyId, (study) => {
+    if (!study.metricsLocked) return { ok: false, error: "Lock the metrics before going live from the canvas." }
+    if (!study.graph) refreshGraph(study)
+    const missing = validateChain(study.graph, study.privacyFloor)
+    if (missing.length > 0) return { ok: false, error: missing[0] }
+    if (!study.design.locked) {
+      study.design.locked = true
+      study.design.lockedAt = new Date().toISOString()
+      study.design.retrospective = weekCounts(study).post >= 2
+    }
+    if (!study.wentLiveAt) study.wentLiveAt = new Date().toISOString()
+    study.pausedAt = null
+  })
+}
+
 export async function goLive(studyId: string): Promise<ActionResult> {
   return edit(studyId, (study) => {
     if (rolloutFinished(study)) return { ok: false, error: "This rollout has ended." }
+    if (!study.graph) refreshGraph(study)
+    const missing = validateChain(study.graph, study.privacyFloor)
+    if (missing.length > 0) {
+      return { ok: false, error: `Finish the canvas first: ${missing[0]}` }
+    }
     if (!study.wentLiveAt) study.wentLiveAt = new Date().toISOString()
     study.pausedAt = null
   })

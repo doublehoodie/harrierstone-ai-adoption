@@ -216,6 +216,8 @@ export interface ChainNode {
   id: string
   kind: ChainNodeKind
   title: string
+  x?: number
+  y?: number
   tool?: string
   rolloutDate?: string
   cost?: ChainCost
