@@ -26,7 +26,10 @@ import {
   disconnectChain,
   moveChainNode,
   removeCanvasNode,
+  renameChainNode,
+  setJoinsValueTotal,
   setValueConversion,
+  updateChainEdge,
 } from "@/app/actions"
 import {
   BaselinePanel,
@@ -134,15 +137,75 @@ function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number]): Edge {
   }
 }
 
-function ValuePanel({ study }: { study: Study }) {
-  const value = study.graph.nodes.find((node) => node.kind === "value")
+function RenameField({ studyId, nodeId, title, locked }: { studyId: string; nodeId: string; title: string; locked: boolean }) {
+  const { run, pending, error } = useRunner()
+  const [value, setValue] = useState(title)
+  useEffect(() => setValue(title), [title])
+  return (
+    <div className="stack" style={{ gap: "0.4rem" }}>
+      <label className="field">
+        <span>Name on the canvas</span>
+        <input className="input" value={value} disabled={locked || pending} onChange={(event) => setValue(event.target.value)} />
+      </label>
+      <button
+        type="button"
+        className="btn btn-ghost"
+        disabled={locked || pending || value.trim() === title}
+        onClick={() => run(() => renameChainNode(studyId, nodeId, value))}
+      >
+        Save name
+      </button>
+      {error && <p className="form-error">{error}</p>}
+    </div>
+  )
+}
+
+function EdgePanel({ study, edgeId }: { study: Study; edgeId: string }) {
+  const edge = study.graph.edges.find((item) => item.id === edgeId)
+  const [state, action, pending] = useActionState(updateChainEdge, null)
+  if (!edge) return <p className="text-sm text-muted">That link is gone.</p>
+  const from = study.graph.nodes.find((node) => node.id === edge.from)
+  const to = study.graph.nodes.find((node) => node.id === edge.to)
+  return (
+    <form action={action} className="stack">
+      <h2 className="font-semibold">Link</h2>
+      <p className="text-sm text-muted">
+        {from?.title ?? edge.from} → {to?.title ?? edge.to}
+      </p>
+      <input type="hidden" name="id" value={study.id} />
+      <input type="hidden" name="edgeId" value={edge.id} />
+      <label className="field">
+        <span>Why this link</span>
+        <input className="input" name="rationale" defaultValue={edge.rationale ?? ""} placeholder="Why we expect this use to move this outcome" />
+      </label>
+      <label className="field">
+        <span>Tasks (comma-separated; ontology or O*NET)</span>
+        <input className="input" name="tasks" defaultValue={(edge.taskIds ?? []).join(", ")} placeholder="Draft a job description, Screen notes" />
+      </label>
+      <p className="form-note">Task source shows on the role map as Ontology or O*NET. Links stay editable until lock.</p>
+      {state && !state.ok && <p className="form-error">{state.error}</p>}
+      <button className="btn btn-ghost" disabled={pending || study.design.locked} type="submit">
+        Save link
+      </button>
+    </form>
+  )
+}
+
+function ValuePanel({ study, nodeId }: { study: Study; nodeId?: string }) {
+  const value =
+    study.graph.nodes.find((node) => node.kind === "value" && node.id === nodeId) ??
+    study.graph.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId) ??
+    study.graph.nodes.find((node) => node.kind === "value")
   const conversion = value?.conversion ?? { kind: "none" as const }
   const [state, action, pending] = useActionState(setValueConversion, null)
+  const { run, pending: joinPending } = useRunner()
   const rate = conversion.kind === "rate" ? conversion : null
   return (
     <form action={action} className="stack">
       <h2 className="font-semibold">Value</h2>
+      {value && <RenameField studyId={study.id} nodeId={value.id} title={value.title} locked={study.design.locked} />}
       <input type="hidden" name="id" value={study.id} />
+      <input type="hidden" name="metricId" value={value?.metricId ?? study.primaryMetricId ?? ""} />
       <label className="field">
         <span>How value is read</span>
         <select className="input" name="kind" defaultValue={conversion.kind}>
@@ -173,7 +236,18 @@ function ValuePanel({ study }: { study: Study }) {
           <input className="input" name="date" type="date" defaultValue={rate?.date?.slice(0, 10) ?? ""} />
         </label>
       </div>
-      <p className="form-note">HarrierStone never invents a dollar rate.</p>
+      <p className="form-note">HarrierStone never invents a dollar rate. Values are not added together unless you mark them as not overlapping.</p>
+      {value && value.metricId !== study.primaryMetricId && (
+        <label className="row text-sm">
+          <input
+            type="checkbox"
+            checked={Boolean(value.joinsValueTotal)}
+            disabled={study.design.locked || joinPending}
+            onChange={(event) => run(() => setJoinsValueTotal(study.id, value.id, event.target.checked))}
+          />
+          This value does not overlap the primary — include it in a total
+        </label>
+      )}
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       <button className="btn btn-ghost" disabled={pending || study.design.locked} type="submit">
         Save value
@@ -184,7 +258,9 @@ function ValuePanel({ study }: { study: Study }) {
 
 function DetailBody({
   study,
+  selected,
   selectedFace,
+  selectedEdgeId,
   occupations,
   templates,
   connections,
@@ -193,7 +269,9 @@ function DetailBody({
   report,
 }: {
   study: Study
+  selected: ChainNode | null
   selectedFace: CanvasFace | null
+  selectedEdgeId: string | null
   occupations: Occupation[]
   templates: Template[]
   connections: Record<string, SourceConnection>
@@ -201,28 +279,64 @@ function DetailBody({
   postAlreadyIn: boolean
   report: Report
 }) {
-  if (!selectedFace) {
-    return <p className="text-sm text-muted">Select a node on the canvas to edit it here.</p>
+  if (selectedEdgeId) return <EdgePanel study={study} edgeId={selectedEdgeId} />
+  if (!selectedFace || !selected) {
+    return <p className="text-sm text-muted">Select a node or link on the canvas to edit it here.</p>
   }
-  if (selectedFace === "start") {
+  if (selected.kind === "verdict") {
     return (
       <div className="stack">
+        <h2 className="font-semibold">Verdict</h2>
+        <p className="text-sm">
+          {report.chain.reason ? (
+            <>
+              <strong>{report.chain.label}.</strong> {report.chain.detail}
+            </>
+          ) : (
+            "Keep, expand, or cut appears here once the window can be read. Withheld readings stay in plain language."
+          )}
+        </p>
+        {report.chain.valueLine && <p className="text-sm">{report.chain.valueLine}</p>}
+      </div>
+    )
+  }
+  if (selectedFace === "start" || selected.kind === "investment") {
+    return (
+      <div className="stack">
+        <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
         <SetupForm study={study} />
         <DesignPanel study={study} balance={balance} postAlreadyIn={postAlreadyIn} />
       </div>
     )
   }
-  if (selectedFace === "people") {
+  if (selected.kind === "use") {
     return (
       <div className="stack">
+        <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
+        <p className="form-note">
+          Cadence: {selected.cadence ?? "weekly"}. Use threshold is set with the groups on Investment / Design until Use fields move fully onto this node.
+        </p>
+        <DesignPanel study={study} balance={balance} postAlreadyIn={postAlreadyIn} />
+      </div>
+    )
+  }
+  if (selectedFace === "people" || selected.kind === "people" || selected.kind === "condition" || selected.kind === "experience") {
+    return (
+      <div className="stack">
+        {selected.kind === "people" && (
+          <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
+        )}
         <RolesPanel study={study} occupations={occupations} />
         <ConditionsPanel study={study} />
       </div>
     )
   }
-  if (selectedFace === "metrics") {
+  if (selectedFace === "metrics" || selected.kind === "outcome") {
     return (
       <div className="stack">
+        {selected.kind === "outcome" && (
+          <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
+        )}
         <OutcomesPanel study={study} templates={templates} />
         <BaselinePanel study={study} connections={connections} />
         <MeasurePanel study={study} connections={connections} />
@@ -231,7 +345,7 @@ function DetailBody({
   }
   return (
     <div className="stack">
-      <ValuePanel study={study} />
+      <ValuePanel study={study} nodeId={selected.id} />
       <article className="stack">
         <h2 className="font-semibold">Chain reading</h2>
         <p className="text-sm">
@@ -279,10 +393,14 @@ function CanvasBoard({
     return graph.nodes.find((node) => node.kind === "investment")?.id ?? null
   })
   const [outline, setOutline] = useState(false)
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
 
   function selectFace(face: string) {
     const match = graph.nodes.find((node) => faceOf(node.kind) === face)
-    if (match) setSelectedId(match.id)
+    if (match) {
+      setSelectedId(match.id)
+      setSelectedEdgeId(null)
+    }
   }
 
   useEffect(() => {
@@ -325,6 +443,7 @@ function CanvasBoard({
 
   const onNodeClick: NodeMouseHandler = useCallback((_event, node) => {
     setSelectedId(node.id)
+    setSelectedEdgeId(null)
   }, [])
 
   function removeEdge(edgeId: string) {
@@ -386,7 +505,9 @@ function CanvasBoard({
   const detail = (
     <DetailBody
       study={study}
+      selected={selected}
       selectedFace={selectedFace}
+      selectedEdgeId={selectedEdgeId}
       occupations={occupations}
       templates={templates}
       connections={connections}
@@ -397,7 +518,13 @@ function CanvasBoard({
   )
 
   return (
-    <StudyWorkspace study={study} report={report} onSelectFace={selectFace} detail={detail}>
+    <StudyWorkspace
+      study={study}
+      report={report}
+      onSelectFace={selectFace}
+      detail={detail}
+      detailOpen={Boolean(selected || selectedEdgeId)}
+    >
       <div className="studio-canvas-tools no-print">
         <div className="studio-palette">
           {CANVAS_PALETTE.map((item) => (
@@ -444,8 +571,15 @@ function CanvasBoard({
           onConnect={onConnect}
           onNodeClick={onNodeClick}
           onNodeDragStop={onNodeDragStop}
+          onEdgeClick={(_, edge) => {
+            setSelectedEdgeId(edge.id)
+            setSelectedId(null)
+          }}
           onEdgeDoubleClick={(_, edge) => removeEdge(edge.id)}
-          onPaneClick={() => setSelectedId(null)}
+          onPaneClick={() => {
+            setSelectedId(null)
+            setSelectedEdgeId(null)
+          }}
           fitView
           panOnScroll
           minZoom={0.25}

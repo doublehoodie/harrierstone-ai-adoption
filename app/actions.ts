@@ -388,10 +388,84 @@ export async function updateDesign(_prev: ActionResult | null, formData: FormDat
     if (!Number.isFinite(sharePct) || sharePct <= 0 || sharePct > 100) {
       return { ok: false, error: "The use threshold has to be above 0% and no more than 100%." }
     }
+    const reason = text(formData, "thresholdReason")
+    if (Math.abs(sharePct - 50) > 20 && reason.length < 8) {
+      return { ok: false, error: "Give a one-line reason when the use threshold differs from the HarrierStone default by more than 20 percentage points." }
+    }
     study.useThreshold.share = sharePct / 100
     study.useThreshold.origin = sharePct === 50 ? "harrierstone_default" : "client"
     study.useThreshold.confirmed = formData.get("useConfirmed") === "on"
     refreshGraph(study)
+    for (const use of study.graph.nodes.filter((node) => node.kind === "use")) {
+      use.thresholdReason = Math.abs(sharePct - 50) > 20 ? reason : undefined
+    }
+  })
+}
+
+export async function renameChainNode(studyId: string, nodeId: string, title: string): Promise<ActionResult> {
+  return edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before renaming nodes." }
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    const next = title.trim()
+    if (next.length < 2) return { ok: false, error: "Give the node a short name." }
+    node.title = next
+    if (node.kind === "people" && node.teamId) {
+      const team = study.teams.find((item) => item.id === node.teamId)
+      if (team) team.name = next
+    }
+    if (node.kind === "outcome" && node.metricId) {
+      const metric = study.metrics.find((item) => item.id === node.metricId)
+      if (metric) {
+        metric.name = next
+        metric.description = metric.description || next
+      }
+    }
+    if (node.kind === "investment") {
+      study.tool = next
+      node.tool = next
+    }
+  })
+}
+
+export async function updateChainEdge(
+  _prev: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  const id = text(formData, "id")
+  const edgeId = text(formData, "edgeId")
+  return edit(id, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before editing links." }
+    if (!study.graph) refreshGraph(study)
+    const edge = study.graph.edges.find((item) => item.id === edgeId)
+    if (!edge) return { ok: false, error: "That link is not on the chain." }
+    const rationale = text(formData, "rationale")
+    const tasks = text(formData, "tasks")
+    if (rationale.length > 0 && rationale.length < 8) {
+      return { ok: false, error: "Write a short reason for the link, or leave it blank." }
+    }
+    edge.rationale = rationale || undefined
+    edge.taskIds = tasks
+      ? tasks
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .slice(0, 12)
+      : undefined
+  })
+}
+
+export async function setJoinsValueTotal(studyId: string, nodeId: string, joins: boolean): Promise<ActionResult> {
+  return edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing value." }
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId && item.kind === "value")
+    if (!node) return { ok: false, error: "That value node is not on the canvas." }
+    if (node.metricId === study.primaryMetricId) {
+      return { ok: false, error: "The primary outcome's value always feeds the verdict. Mark other values as not overlapping to join a total." }
+    }
+    node.joinsValueTotal = joins
   })
 }
 

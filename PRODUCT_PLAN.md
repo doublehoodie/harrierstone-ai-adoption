@@ -195,6 +195,7 @@ The MVP aims to cover all of these. Depth per area is the builder's call.
 - **Comparison wiring (December 2026):** only rollout groups connect to the Investment; comparison groups connect to the outcomes they are compared on. In a staggered design, the waiting group joins the Investment on its later date. There is no separate Comparison node. Implemented: `link` / `linkStaggeredJoin`, Use one per rollout group, lane layout (Gets it first / Waits), tidy-up.
 - **One status (December 2026):** a study has one status (draft, ready to lock, live, ended), and every screen shows the same label. Implemented: `lib/status.ts` (`studyStatus`, `statusLabel`), `stage()` aligned, Rollouts and the study chrome use the same four labels. Week progress and paused sit as detail under Live, not as a second status.
 - **Studio shell (December 2026):** the study screen is a full-width canvas with Design / Live / Read modes. Checklist, node details and Kestrel open as drawers. The old step sidebar is retired; `/studies/[id]` opens the canvas in the default mode for the study's status. "Unmarked" is replaced with "No decision yet". Headings use `modelHeading()` ("The HarrierStone model").
+- **In-place editing (December 2026):** before lock, nodes rename on the canvas panel; links carry an editable rationale and task list; a use threshold more than 20pp from 50% needs a saved reason; secondary values can be marked as not overlapping to join a total. After lock, changes go through the existing amendment path.
 
 ### Still open (December 2026)
 

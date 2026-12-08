@@ -30,6 +30,7 @@ export function StudyWorkspace({
   children,
   onSelectFace,
   detail,
+  detailOpen = false,
   kestrel,
 }: {
   study: Study
@@ -37,11 +38,19 @@ export function StudyWorkspace({
   children: ReactNode
   onSelectFace?: (face: string) => void
   detail?: ReactNode
+  detailOpen?: boolean
   kestrel?: ReactNode
 }) {
   return (
     <Suspense fallback={<div className="studio-loading">Loading the study…</div>}>
-      <WorkspaceInner study={study} report={report} onSelectFace={onSelectFace} detail={detail} kestrel={kestrel}>
+      <WorkspaceInner
+        study={study}
+        report={report}
+        onSelectFace={onSelectFace}
+        detail={detail}
+        detailOpen={detailOpen}
+        kestrel={kestrel}
+      >
         {children}
       </WorkspaceInner>
     </Suspense>
@@ -54,6 +63,7 @@ function WorkspaceInner({
   children,
   onSelectFace,
   detail,
+  detailOpen,
   kestrel,
 }: {
   study: Study
@@ -61,6 +71,7 @@ function WorkspaceInner({
   children: ReactNode
   onSelectFace?: (face: string) => void
   detail?: ReactNode
+  detailOpen: boolean
   kestrel?: ReactNode
 }) {
   const router = useRouter()
@@ -83,6 +94,10 @@ function WorkspaceInner({
   useEffect(() => {
     if (isCanvasMode(modeParam) && modeParam !== mode) setMode(modeParam)
   }, [modeParam, mode])
+
+  useEffect(() => {
+    if (detailOpen) setPanel("detail")
+  }, [detailOpen])
 
   const pushQuery = useCallback(
     (nextMode: CanvasMode, nextPanel: WorkspacePanel) => {

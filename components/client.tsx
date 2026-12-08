@@ -560,8 +560,17 @@ export function DesignPanel({
             <span>Use threshold, %</span>
             <input className="input" name="useShare" type="number" min={1} max={100} step={1} defaultValue={Math.round(study.useThreshold.share * 100)} />
           </label>
+          <label className="field">
+            <span>Reason if more than 20 points from 50%</span>
+            <input
+              className="input"
+              name="thresholdReason"
+              defaultValue={study.graph.nodes.find((node) => node.kind === "use")?.thresholdReason ?? ""}
+              placeholder="Why this bar fits this rollout"
+            />
+          </label>
           <p className="form-note">
-            HarrierStone default is 50%: at least half of the people who got the tool use it in a typical week. For an agent, the agent handles at least half of the eligible work items. This is a judgment call, not a research standard. It stays on the what&apos;s missing list until you confirm it. Locking the groups locks this bar.
+            HarrierStone default is 50%: at least half of the people who got the tool use it in a typical week. For an agent, the agent handles at least half of the eligible work items. This is a judgment call, not a research standard. It stays on the what&apos;s missing list until you confirm it. Locking the groups locks this bar. A threshold more than 20 percentage points from 50% needs a one-line reason.
           </p>
           <label className="row text-sm">
             <input type="checkbox" name="useConfirmed" defaultChecked={study.useThreshold.confirmed} />

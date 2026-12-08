@@ -142,6 +142,26 @@ describe("validateChain", () => {
   })
 })
 
+describe("editing rules", () => {
+  it("requires a reason when the use threshold is more than 20 points from 50%", () => {
+    const study = blankStudy({
+      company: "Acme",
+      name: "Pilot",
+      functionId: "engineering",
+      investmentKind: "seats",
+      tool: "Cursor",
+      population: "Engineering",
+      owner: "VP Engineering",
+    })
+    study.teams = [{ id: "t1", name: "Platform", roleId: "r1", headcount: 12, arm: "treatment" }]
+    study.useThreshold = { share: 0.2, basis: "seats", origin: "client", confirmed: true }
+    refreshGraph(study)
+    for (const use of study.graph.nodes.filter((node) => node.kind === "use")) use.thresholdReason = undefined
+    const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
+    assert.ok(missing.some((item) => item.toLowerCase().includes("one-line reason")))
+  })
+})
+
 describe("canvas layout", () => {
   it("shows Use, Value per outcome, and Verdict on the canvas", () => {
     const study = blankStudy({
