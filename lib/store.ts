@@ -70,16 +70,7 @@ export function readDb(): DB {
   }
 }
 
-export function listStudies(): Study[] {
-  const studies = readDb().studies
-  const demos = studies.filter((study) => study.demo).sort((a, b) => DEMO_ORDER.indexOf(a.id) - DEMO_ORDER.indexOf(b.id))
-  const own = studies.filter((study) => !study.demo).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-  return [...demos, ...own]
-}
-
-export function getStudy(id: string): Study | null {
-  const study = readDb().studies.find((item) => item.id === id) ?? null
-  if (!study) return null
+function normalizeStudy(study: Study): Study {
   if (!study.useThreshold) {
     study.useThreshold = defaultThreshold(study.investmentKind)
     if (study.design.locked) study.useThreshold.confirmed = true
@@ -91,8 +82,21 @@ export function getStudy(id: string): Study | null {
     study.design.baselineMode = "past"
   }
   if (study.question === undefined) study.question = null
-  if (!study.graph) refreshGraph(study)
+  if (!study.graph?.nodes) refreshGraph(study)
   return study
+}
+
+export function listStudies(): Study[] {
+  const studies = readDb().studies.map(normalizeStudy)
+  const demos = studies.filter((study) => study.demo).sort((a, b) => DEMO_ORDER.indexOf(a.id) - DEMO_ORDER.indexOf(b.id))
+  const own = studies.filter((study) => !study.demo).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  return [...demos, ...own]
+}
+
+export function getStudy(id: string): Study | null {
+  const study = readDb().studies.find((item) => item.id === id) ?? null
+  if (!study) return null
+  return normalizeStudy(study)
 }
 
 export function saveStudy(study: Study): void {

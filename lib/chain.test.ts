@@ -63,6 +63,11 @@ describe("chain links", () => {
 })
 
 describe("validateChain", () => {
+  it("treats a missing graph as incomplete", () => {
+    const missing = validateChain(undefined)
+    assert.ok(missing.some((item) => /canvas/i.test(item)))
+  })
+
   it("keeps an unconfirmed default on the missing list", () => {
     const study = blankStudy({
       company: "Acme",

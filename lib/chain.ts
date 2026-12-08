@@ -394,10 +394,11 @@ export function refreshGraph(study: Study): void {
 }
 
 export function validateChain(
-  graph: StudyGraph,
+  graph: StudyGraph | null | undefined,
   privacyFloor = 5,
   designType: "comparison" | "staggered" | "before_after" = "comparison",
 ): string[] {
+  if (!graph?.nodes) return ["Build the chain on the canvas."]
   const missing: string[] = []
   const uses = graph.nodes.filter((item) => item.kind === "use")
   if (uses.length === 0) missing.push("Add Use for each rollout group.")
