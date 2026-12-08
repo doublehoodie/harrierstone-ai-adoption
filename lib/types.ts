@@ -166,6 +166,13 @@ export interface StudyDesign {
   rolloutDate: string
   secondWaveDate: string | null
   plannedPostWeeks: number
+  /**
+   * Weeks to capture before go-live when no history is on file.
+   * Default 4. Floor 2 (the estimate needs two). Below 4 is flagged on the checklist and in the power check.
+   */
+  plannedBaselineWeeks: number
+  /** Past = history already on file. Forward = capture weeks before go-live. */
+  baselineMode: "past" | "forward"
   /** Share of baseline that would be enough to matter. 0.1 = 10%. */
   practicalEffectPct: number
   locked: boolean

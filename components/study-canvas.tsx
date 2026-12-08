@@ -32,6 +32,7 @@ import {
   BaselinePanel,
   ConditionsPanel,
   DesignPanel,
+  MeasurePanel,
   OutcomesPanel,
   RolesPanel,
   SetupForm,
@@ -378,6 +379,7 @@ function CanvasBoard({
             <div className="stack">
               <OutcomesPanel study={study} templates={templates} />
               <BaselinePanel study={study} connections={connections} />
+              <MeasurePanel study={study} connections={connections} />
             </div>
           )}
 

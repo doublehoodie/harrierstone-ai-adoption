@@ -470,6 +470,8 @@ function buildDemo(input: DemoInput): Study {
   study.demo = true
   study.design.expandIntoControl = input.expandIntoControl
   study.design.plannedPostWeeks = 10
+  study.design.plannedBaselineWeeks = 4
+  study.design.baselineMode = "past"
   installOrg(
     study,
     ROSTERS[input.functionId].map((row) => ({ ...row, headcount: row.headcount })),

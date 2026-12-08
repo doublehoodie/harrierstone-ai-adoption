@@ -47,6 +47,8 @@ export function blankStudy(input: {
       rolloutDate: input.rolloutDate || todayISO(),
       secondWaveDate: null,
       plannedPostWeeks: 8,
+      plannedBaselineWeeks: 4,
+      baselineMode: "past",
       practicalEffectPct: 0.1,
       locked: false,
       lockedAt: null,

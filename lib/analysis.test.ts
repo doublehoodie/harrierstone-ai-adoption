@@ -6,7 +6,7 @@ import { weeksFrom } from "./dates"
 import { mapTitle, ontologyVersion } from "./ontology"
 import { readingClass } from "./format"
 import { courseOf } from "./method"
-import { weekCounts } from "./progress"
+import { baselineGap, baselineReady, weekCounts } from "./progress"
 import { blankStudy } from "./study"
 import { buildDemos, fileNextDay } from "./synthetic"
 import type { Metric, Study } from "./types"
@@ -341,5 +341,23 @@ describe("ontology and csv", () => {
     const target = study()
     const result = parseOutcomeCsv("email,value\na@example.com,10\n", target)
     assert.ok(result.errors.some((error) => error.includes("team")))
+  })
+})
+
+describe("baseline plan", () => {
+  it("blocks go-live while a forward baseline is short", () => {
+    const target = study()
+    target.design.baselineMode = "forward"
+    target.design.plannedBaselineWeeks = 4
+    assert.equal(baselineReady(target), false)
+    assert.match(baselineGap(target) ?? "", /of 4 baseline weeks/)
+  })
+
+  it("accepts past history once two weeks are on file", () => {
+    const northwind = buildDemos().find((item) => item.id === "northwind")
+    assert.ok(northwind)
+    assert.equal(northwind.design.baselineMode, "past")
+    assert.ok(weekCounts(northwind).pre >= 2)
+    assert.equal(baselineReady(northwind), true)
   })
 })

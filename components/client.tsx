@@ -17,6 +17,7 @@ import {
   resetDemoStudies,
   setArm,
   setAssumptions,
+  setBaselinePlan,
   setCondition,
   setPrimary,
   setRoleMapping,
@@ -36,6 +37,13 @@ import { Status, UploadButton, useRunner } from "@/components/use-runner"
 import { sourcesFor } from "@/lib/connectors"
 import { formatPct } from "@/lib/format"
 import { lockPhrase } from "@/lib/method"
+import {
+  baselineCountdown,
+  baselineMode,
+  plannedBaselineWeeks,
+  shortBaselineFlag,
+  weekCounts,
+} from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
 import { CONDITION_ITEMS } from "@/lib/chain"
 import type { Occupation } from "@/lib/ontology"
@@ -366,11 +374,60 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
 
 export function BaselinePanel({ study, connections }: { study: Study; connections: Record<string, Connection> }) {
   const { run, pending, error, warnings } = useRunner()
+  const [planState, planAction, planPending] = useActionState(setBaselinePlan, empty)
+  const weeks = weekCounts(study)
+  const mode = baselineMode(study)
+  const planned = plannedBaselineWeeks(study)
+  const countdown = baselineCountdown(study)
+  const shortFlag = shortBaselineFlag(study)
   return (
     <div className="stack">
+      <form action={planAction} className="card stack">
+        <h3 className="font-semibold">Baseline</h3>
+        <input type="hidden" name="id" value={study.id} />
+        <label className="field">
+          <span>Are past weeks on file?</span>
+          <select className="input" name="baselineMode" defaultValue={mode} disabled={study.design.locked}>
+            <option value="past">Yes — upload or connect history</option>
+            <option value="forward">No — capture the baseline forward before go-live</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Baseline weeks to capture</span>
+          <input
+            className="input"
+            name="plannedBaselineWeeks"
+            type="number"
+            min={2}
+            max={26}
+            defaultValue={planned}
+            disabled={study.design.locked}
+          />
+        </label>
+        <p className="form-note">
+          Four weeks is the usual default. Two is the floor because the estimate needs two weeks. Fewer than four is allowed and gets a flag on the checklist and in the power check.
+        </p>
+        {countdown && mode === "forward" && <p className="text-sm">{countdown}</p>}
+        {mode === "past" && (
+          <p className="text-sm text-muted">
+            {weeks.pre > 0 ? `${weeks.pre} weeks from before ${study.design.rolloutDate} are on file.` : "Nothing from before the rollout date is on file yet."}
+          </p>
+        )}
+        {shortFlag && <p className="text-sm">{shortFlag}</p>}
+        {planState && !planState.ok && <p className="form-error">{planState.error}</p>}
+        {!study.design.locked && (
+          <button className="btn btn-ghost" disabled={planPending} type="submit">
+            Save baseline plan
+          </button>
+        )}
+      </form>
       <div className="card stack">
-        <h3 className="font-semibold">Weeks before the rollout</h3>
-        <p className="text-sm text-muted">Bring the weeks from the system you already use, or record that account below. Columns for a file: period, team, metric, value, n.</p>
+        <h3 className="font-semibold">{mode === "forward" ? "Capture weeks before go-live" : "Weeks before the rollout"}</h3>
+        <p className="text-sm text-muted">
+          {mode === "forward"
+            ? "File outcome weeks as they arrive. Go-live waits until the planned baseline weeks are on file."
+            : "Bring the weeks from the system you already use, or record that account below. Columns for a file: period, team, metric, value, n."}
+        </p>
         <div className="row">
           <UploadButton label="Upload CSV" disabled={pending} onFile={(csv) => run(() => uploadOutcomes(study.id, csv))} />
           <a className="btn btn-ghost" href="/samples/outcomes-baseline">

@@ -8,7 +8,7 @@ import { todayISO } from "@/lib/dates"
 import { CONDITION_ITEMS, canvasEdges, connectFaces, link, refreshGraph, validateChain, type CanvasFace, type ConditionId } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
 import { installOrg, roleFromTitle } from "@/lib/org"
-import { rolloutFinished, weekCounts } from "@/lib/progress"
+import { baselineGap, baselineReady, rolloutFinished, weekCounts } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
 import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
 import { fileNextDay, fillBaseline, fillMeasurement, loadSampleOrg, writePulse } from "@/lib/synthetic"
@@ -788,6 +788,9 @@ export async function lockAndGoLive(studyId: string): Promise<ActionResult> {
     if (!study.graph) refreshGraph(study)
     const missing = validateChain(study.graph, study.privacyFloor)
     if (missing.length > 0) return { ok: false, error: missing[0] }
+    if (!baselineReady(study)) {
+      return { ok: false, error: baselineGap(study) ?? "Finish the baseline before going live." }
+    }
     if (!study.design.locked) {
       study.design.locked = true
       study.design.lockedAt = new Date().toISOString()
@@ -806,8 +809,26 @@ export async function goLive(studyId: string): Promise<ActionResult> {
     if (missing.length > 0) {
       return { ok: false, error: `Finish the canvas first: ${missing[0]}` }
     }
+    if (!baselineReady(study)) {
+      return { ok: false, error: baselineGap(study) ?? "Finish the baseline before going live." }
+    }
     if (!study.wentLiveAt) study.wentLiveAt = new Date().toISOString()
     study.pausedAt = null
+  })
+}
+
+export async function setBaselinePlan(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const id = text(formData, "id")
+  return edit(id, (study) => {
+    if (study.design.locked) return { ok: false, error: "The design is locked. Amend it before changing the baseline plan." }
+    const mode = text(formData, "baselineMode")
+    if (mode !== "past" && mode !== "forward") return { ok: false, error: "Say whether past weeks are on file, or capture the baseline forward." }
+    const weeks = Number(text(formData, "plannedBaselineWeeks"))
+    if (!Number.isFinite(weeks) || weeks < 2 || weeks > 26) {
+      return { ok: false, error: "Plan on 2 to 26 baseline weeks. Four is the usual default." }
+    }
+    study.design.baselineMode = mode
+    study.design.plannedBaselineWeeks = Math.round(weeks)
   })
 }
 

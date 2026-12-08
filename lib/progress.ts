@@ -65,6 +65,52 @@ export function weekCounts(study: Study): { pre: number; post: number } {
   return { pre: periods.pre.length, post: periods.post.length }
 }
 
+export const DEFAULT_BASELINE_WEEKS = 4
+export const MIN_BASELINE_WEEKS = 2
+
+export function plannedBaselineWeeks(study: Study): number {
+  const weeks = study.design.plannedBaselineWeeks
+  if (!Number.isFinite(weeks) || weeks < MIN_BASELINE_WEEKS) return DEFAULT_BASELINE_WEEKS
+  return Math.round(weeks)
+}
+
+export function baselineMode(study: Study): "past" | "forward" {
+  return study.design.baselineMode === "forward" ? "forward" : "past"
+}
+
+/** True when go-live may proceed on the baseline alone. */
+export function baselineReady(study: Study): boolean {
+  const weeks = weekCounts(study)
+  if (baselineMode(study) === "forward") return weeks.pre >= plannedBaselineWeeks(study)
+  return weeks.pre >= MIN_BASELINE_WEEKS
+}
+
+export function baselineGap(study: Study): string | null {
+  const weeks = weekCounts(study)
+  const planned = plannedBaselineWeeks(study)
+  if (baselineMode(study) === "forward") {
+    if (weeks.pre >= planned) return null
+    const left = planned - weeks.pre
+    return `${weeks.pre} of ${planned} baseline weeks on file. ${left} more ${left === 1 ? "week" : "weeks"} before go-live.`
+  }
+  if (weeks.pre >= MIN_BASELINE_WEEKS) return null
+  if (weeks.pre === 0) return "No weeks from before the rollout are on file yet. Upload history, or capture the baseline forward."
+  return `${weeks.pre} week on file. The estimate needs at least ${MIN_BASELINE_WEEKS}.`
+}
+
+/** Short status for the Metrics panel when waiting on a forward baseline. */
+export function baselineCountdown(study: Study): string | null {
+  if (baselineMode(study) !== "forward") return null
+  const gap = baselineGap(study)
+  if (!gap) return `Baseline ready: ${weekCounts(study).pre} weeks on file.`
+  return gap
+}
+
+export function shortBaselineFlag(study: Study): string | null {
+  if (plannedBaselineWeeks(study) >= DEFAULT_BASELINE_WEEKS) return null
+  return `Baseline is set to ${plannedBaselineWeeks(study)} weeks (below the usual ${DEFAULT_BASELINE_WEEKS}). The power check will flag a thin history.`
+}
+
 /** Calendar span of the primary metric, through the end of each recorded week. */
 export function measuredSpans(study: Study): { before: string | null; after: string | null } {
   const periods = splitPeriods(study, metricPeriods(study))

@@ -7,7 +7,7 @@ import { buildDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 7
+const VERSION = 8
 const DEMO_ORDER = ["meridian", "northwind", "brightline", "halcyon", "lumen", "keel"]
 
 interface DB {
@@ -83,6 +83,12 @@ export function getStudy(id: string): Study | null {
   if (!study.useThreshold) {
     study.useThreshold = defaultThreshold(study.investmentKind)
     if (study.design.locked) study.useThreshold.confirmed = true
+  }
+  if (!Number.isFinite(study.design.plannedBaselineWeeks) || study.design.plannedBaselineWeeks < 2) {
+    study.design.plannedBaselineWeeks = 4
+  }
+  if (study.design.baselineMode !== "past" && study.design.baselineMode !== "forward") {
+    study.design.baselineMode = "past"
   }
   if (!study.graph) refreshGraph(study)
   return study
