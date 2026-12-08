@@ -1909,6 +1909,24 @@ fieldset.stack {
   color: var(--studio-muted);
 }
 
+.studio-read {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 1.25rem 1.35rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.studio-read-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
 .study-pick-chain {
   display: block;
   margin-top: 0.25rem;

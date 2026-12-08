@@ -40,6 +40,7 @@ import {
   RolesPanel,
   SetupForm,
 } from "@/components/client"
+import { StudioRead } from "@/components/studio-read"
 import { StudyWorkspace } from "@/components/study-workspace"
 import { Status, useRunner } from "@/components/use-runner"
 import {
@@ -115,7 +116,7 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
       subtitle: node.kind === "people" && node.headcount ? `${node.title} · ${node.headcount}` : node.title,
       secondary,
       lane,
-      status: mode === "live" || mode === "read" ? liveStatusFor(node, study, report) : null,
+      status: mode === "live" ? liveStatusFor(node, study, report) : null,
     },
     draggable: true,
     connectable: true,
@@ -148,26 +149,13 @@ function LayerNode({ data }: { data: LayerNodeData }) {
 
 const nodeTypes = { layer: LayerNode }
 
-function evidenceLabel(evidence: NonNullable<ReturnType<typeof canvasEdges>[number]["evidence"]>): string {
-  if (evidence === "measured") return "Measured"
-  if (evidence === "assumed") return "Assumed"
-  if (evidence === "broken") return "Broken"
-  return "Missing"
-}
-
-function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], mode: CanvasMode): Edge {
-  // Rationale lives in the detail panel — long labels crowd the diagram.
-  const label = mode === "read" && edge.evidence ? evidenceLabel(edge.evidence) : undefined
+function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], _mode: CanvasMode): Edge {
+  // Evidence and rationale live on Read (the report), not as edge labels on the Live canvas.
   return {
     id: edge.id,
     source: edge.from,
     target: edge.to,
     animated: edge.evidence === "missing",
-    label,
-    labelStyle: { fontSize: 11, fill: "#5e5a54", fontWeight: 600 },
-    labelBgStyle: { fill: "#fcfbf9", fillOpacity: 0.92 },
-    labelBgPadding: [4, 6] as [number, number],
-    labelBgBorderRadius: 4,
     style: {
       stroke: edge.evidence === "broken" ? "#9d4328" : "#8a8f98",
       strokeWidth: 1.75,
@@ -557,6 +545,14 @@ function CanvasBoard({
       report={report}
     />
   )
+
+  if (mode === "read") {
+    return (
+      <StudyWorkspace study={study} report={report} detailOpen={false}>
+        <StudioRead study={study} report={report} />
+      </StudyWorkspace>
+    )
+  }
 
   return (
     <StudyWorkspace

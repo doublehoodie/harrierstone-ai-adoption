@@ -164,9 +164,14 @@ function WorkspaceInner({
             </button>
           )}
           {mode === "read" && (
-            <Link className="btn btn-ghost" href={`/studies/${study.id}/report`}>
-              Open report
-            </Link>
+            <>
+              <a className="btn btn-ghost" href={`/studies/${study.id}/calculations`}>
+                Calculations
+              </a>
+              <a className="btn btn-ghost" href={`/studies/${study.id}/pdf`} download>
+                PDF
+              </a>
+            </>
           )}
         </div>
       </header>

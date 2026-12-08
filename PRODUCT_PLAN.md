@@ -80,13 +80,13 @@ The model draws on long-standing training-evaluation practice, but it is our own
 
 HarrierStone is **one canvas**. A study is a diagram of the HarrierStone model, built, watched and read in the same place. The study graph is the single source of truth: the report, the PDF and every list are views of it.
 
-**Three modes on the same diagram:**
+**Three modes:**
 
-- **Design** — build and edit the chain. Everything is editable in place until lock.
-- **Live** — each node shows its data status: baseline weeks on file, use against the threshold, check-in response rate, the weekly outcome trend, open checklist items. Missing data says exactly what to upload.
-- **Read** — links show their evidence (measured, assumed, missing, broken), and the Verdict node shows the answer and its reason. Clicking any node or link shows its numbers.
+- **Design** — build and edit the chain on the canvas. Everything is editable in place until lock.
+- **Live** — the same canvas with each node's data status: baseline weeks on file, use against the threshold, check-in response rate, the weekly outcome trend, open checklist items. Missing data says exactly what to upload.
+- **Read** — the study report, not a second canvas view. While the rollout is ongoing it is a live report (war-room style: this week's reading, feed, chart, and the chain). When the rollout has ended it is the final report with the measurement model, calculations workbook, and PDF available to view and download. Before lock, Read is a preview of the chain and the reading that would appear.
 
-The checklist, node details and Kestrel open as panels over the canvas, not as separate pages. A study has one status (draft, ready to lock, live, ended), shown the same way everywhere.
+The checklist and node details open as panels over Design/Live. Kestrel stays the global dock. A study has one status (draft, ready to lock, live, ended), shown the same way everywhere.
 
 **Nodes (the names users see):** Investment · People · Use · Outcomes · Value · Verdict, plus lighter secondary nodes for Conditions and Experience. "Outcomes" is the canvas label for the Work outcomes layer; code keeps the neutral layer names.
 
@@ -197,7 +197,7 @@ The MVP aims to cover all of these. Depth per area is the builder's call.
 - **Studio shell (December 2026):** the study screen is a full-width canvas with Design / Live / Read modes. Checklist and node details open as drawers. Kestrel stays the global dock (not a studio-bar button). The old step sidebar is retired; `/studies/[id]` opens the canvas in the default mode for the study's status. "Unmarked" is replaced with "No decision yet". Headings use `modelHeading()` ("The HarrierStone model").
 - **In-place editing (December 2026):** before lock, nodes rename on the canvas panel; links carry an editable rationale and task list; a use threshold more than 20pp from 50% needs a saved reason; secondary values can be marked as not overlapping to join a total. After lock, changes go through the existing amendment path.
 - **One-minute start (December 2026):** new rollouts ask for the study question, one sentence, name, tool and function. A starter drafts the chain on the canvas. Company, owner, dates and cost are filled on the Investment node; Kestrel refines from the same sentence.
-- **Live and Read on the diagram (December 2026):** Live shows a short data-status line on each node (baseline weeks, use bar, check-in rate, outcome trend, verdict). Read labels links Measured / Assumed / Missing / Broken. The decision report and PDF open with the full Investment → People → Use → Outcomes → Value → Verdict line. Rollouts list a compact chain miniature.
+- **Live and Read (December 2026):** Live keeps the canvas with a short data-status line on each node. Read is the study report (war room while ongoing; final DecisionView with model, PDF, and calculations when ended). `/studies/[id]/report` redirects to `?mode=read`. Rollouts list a compact chain miniature.
 
 ### Still open (December 2026)
 
