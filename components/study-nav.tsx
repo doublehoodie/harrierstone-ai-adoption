@@ -20,7 +20,7 @@ export function StudyNav({
   const path = usePathname()
   const { run, pending, error, warnings } = useRunner()
   const [confirming, setConfirming] = useState(false)
-  const unmarked = steps.filter((step) => step.id !== "overview" && step.mark !== "done")
+  const unmarked = steps.filter((step) => step.id !== "live" && step.id !== "report" && step.mark !== "done")
   function sendLive() {
     setConfirming(false)
     run(() => goLive(studyId))

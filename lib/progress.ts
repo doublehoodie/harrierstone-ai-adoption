@@ -146,96 +146,43 @@ function spanThroughWeek(start: string, end: string): string {
 
 export function steps(study: Study): StepState[] {
   const id = study.id
-  const gaps = study.roles.filter((role) => !role.reviewed).length
   const weeks = weekCounts(study)
   const missing = validateChain(study.graph, study.privacyFloor).length
+  const checklistDone = missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed
+  const live = Boolean(study.wentLiveAt || liveLabel(study))
+  const phase = rolloutPhase(study)
   return [
-    {
-      id: "overview",
-      href: `/studies/${id}`,
-      label: "Status",
-      done: false,
-      mark: null,
-      hint: "Where this rollout stands",
-    },
     {
       id: "canvas",
       href: `/studies/${id}/canvas`,
       label: "Canvas",
       done: study.design.locked && missing === 0,
       mark: study.design.locked ? "done" : missing === 0 ? "saved" : null,
-      hint: missing === 0 ? (study.design.locked ? "Locked and live" : "Ready to lock") : `${missing} items missing`,
+      hint: missing === 0 ? (study.design.locked ? "Locked" : "Ready to lock") : `${missing} items missing`,
     },
     {
       id: "checklist",
       href: `/studies/${id}/checklist`,
       label: "Checklist",
-      done: missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed,
-      mark: missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed ? "done" : null,
-      hint: missing === 0 && baselineReady(study) ? "Ready to lock" : "Recommended steps for a reliable study",
+      done: checklistDone,
+      mark: checklistDone ? "done" : null,
+      hint: checklistDone ? "Required steps complete" : "Recommended steps for a reliable study",
     },
     {
-      id: "setup",
-      href: `/studies/${id}/setup`,
-      label: "Rollout",
-      done: sectionMark(study, "setup") === "done",
-      mark: sectionMark(study, "setup"),
-      hint: study.tool || "Name what is going out",
+      id: "live",
+      href: `/studies/${id}`,
+      label: "Live",
+      done: phase === "ended" || (live && weeks.post > 0),
+      mark: phase === "ended" ? "done" : live ? "saved" : null,
+      hint: liveLabel(study) ?? (live ? "Collecting" : "Not live yet"),
     },
     {
-      id: "roles",
-      href: `/studies/${id}/roles`,
-      label: "People",
-      done: sectionMark(study, "roles") === "done",
-      mark: sectionMark(study, "roles"),
-      hint:
-        study.roles.length === 0
-          ? "Add the teams"
-          : gaps === 1
-            ? "1 title to confirm"
-            : gaps
-              ? `${gaps} titles to confirm`
-              : "Titles confirmed",
-    },
-    {
-      id: "outcomes",
-      href: `/studies/${id}/outcomes`,
-      label: "Metrics",
-      done: sectionMark(study, "outcomes") === "done",
-      mark: sectionMark(study, "outcomes"),
-      hint: study.metricsLocked ? "Metric agreed" : "Pick the number that matters",
-    },
-    {
-      id: "baseline",
-      href: `/studies/${id}/baseline`,
-      label: "History",
-      done: sectionMark(study, "baseline") === "done",
-      mark: sectionMark(study, "baseline"),
-      hint: weeks.pre ? `${weeks.pre} weeks on file` : "Upload the weeks before",
-    },
-    {
-      id: "design",
-      href: `/studies/${id}/design`,
-      label: "Groups",
-      done: sectionMark(study, "design") === "done",
-      mark: sectionMark(study, "design"),
-      hint: study.design.locked ? "Groups set" : "Who gets it first",
-    },
-    {
-      id: "measure",
-      href: `/studies/${id}/measure`,
-      label: "Data",
-      done: sectionMark(study, "measure") === "done",
-      mark: sectionMark(study, "measure"),
-      hint: weeks.post ? `${weeks.post} weeks in` : "Admin export or CSV",
-    },
-    {
-      id: "decide",
-      href: `/studies/${id}/decide`,
-      label: "Outcome",
-      done: sectionMark(study, "decide") === "done",
-      mark: sectionMark(study, "decide"),
-      hint: liveLabel(study) ?? "The change and the range",
+      id: "report",
+      href: `/studies/${id}/report`,
+      label: "Report",
+      done: phase === "ended",
+      mark: phase === "ended" ? "done" : weeks.post >= 2 ? "saved" : null,
+      hint: phase === "ended" ? "Window closed" : "The change and the range",
     },
   ]
 }

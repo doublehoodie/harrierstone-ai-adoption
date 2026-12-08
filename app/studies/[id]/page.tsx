@@ -9,15 +9,15 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
   const study = getStudy(id)
   if (!study) notFound()
   const report = analyze(study)
-  const flow = steps(study).filter((step) => step.id !== "overview")
+  const flow = steps(study)
   const next = flow.find((step) => !step.done) ?? flow[flow.length - 1]
-  const collecting = Boolean(liveLabel(study)) && next.id === "decide"
+  const collecting = Boolean(liveLabel(study))
   return (
     <StatusBoard
       study={study}
       report={report}
-      nextHref={collecting ? `/studies/${study.id}/measure` : next.href}
-      nextLabel={collecting ? "Add this week's data" : next.done ? "Open the outcome" : `Continue · ${next.label}`}
+      nextHref={collecting ? `/studies/${study.id}/canvas?face=metrics` : next.href}
+      nextLabel={collecting ? "Add this week's data" : next.done ? "Open the report" : `Continue · ${next.label}`}
     />
   )
 }
