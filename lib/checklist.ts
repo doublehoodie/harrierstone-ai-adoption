@@ -21,7 +21,7 @@ export interface ChecklistItem {
 }
 
 export function studyChecklist(study: Study): ChecklistItem[] {
-  const missing = validateChain(study.graph, study.privacyFloor)
+  const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
   const weeks = weekCounts(study)
   const treatment = study.teams.filter((team) => team.arm === "treatment").reduce((sum, team) => sum + team.headcount, 0)
   const control = study.teams.filter((team) => team.arm === "control").reduce((sum, team) => sum + team.headcount, 0)
@@ -89,17 +89,17 @@ export function studyChecklist(study: Study): ChecklistItem[] {
         study.design.type === "before_after"
           ? "Before/after is set. It cannot separate the rollout from other changes."
           : control >= study.privacyFloor
-            ? "A held-back group is on the chain."
+            ? "A held-back group is linked to the outcomes it is compared on."
             : `Hold back at least ${study.privacyFloor} people, or choose everyone at once.`,
       done:
         study.design.type === "before_after" ||
-        (control >= study.privacyFloor && !missing.some((item) => item.toLowerCase().includes("comparison"))),
+        (control >= study.privacyFloor && !missing.some((item) => item.toLowerCase().includes("hold a group"))),
       face: "start",
     },
     {
       id: "chain",
       kind: "required",
-      label: "Link Start → People → Metrics → Results",
+      label: "Link Investment → People → Use → Outcomes → Value → Verdict",
       detail: missing.length === 0 ? "The chain is complete." : missing[0],
       done: missing.length === 0,
       face: "start",

@@ -29,7 +29,9 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   writer.heading("the HarrierStone model", 14)
   const use = study.graph?.nodes.find((node) => node.kind === "use")
   const outcomes = study.graph?.nodes.filter((node) => node.kind === "outcome") ?? []
-  const value = study.graph?.nodes.find((node) => node.kind === "value")
+  const value =
+    study.graph?.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId) ??
+    study.graph?.nodes.find((node) => node.kind === "value")
   writer.paragraph(
     `${use?.title ?? "Use"} → ${outcomes.map((node) => node.title).join(", ") || "work outcomes"} → ${value?.title ?? "value"}`,
   )

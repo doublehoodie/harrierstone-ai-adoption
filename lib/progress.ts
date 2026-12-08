@@ -166,7 +166,7 @@ export function steps(study: Study): StepState[] {
 export function stage(study: Study): { label: string; tone: "good" | "warn" | "neutral" } {
   if (rolloutFinished(study)) return { label: "Ended", tone: "good" }
   if (study.wentLiveAt || study.design.locked) return { label: "Live", tone: "warn" }
-  const missing = validateChain(study.graph, study.privacyFloor).length
+  const missing = validateChain(study.graph, study.privacyFloor, study.design.type).length
   if (missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed) {
     return { label: "Ready to lock", tone: "warn" }
   }

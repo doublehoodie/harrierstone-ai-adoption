@@ -86,22 +86,23 @@ export function applyStarter(study: Study, question: StudyQuestion): void {
 
   refreshGraph(study)
 
-  const value = study.graph.nodes.find((node) => node.kind === "value")
-  if (!value) return
-  if (question === "financial_return") {
-    const primary = study.metrics.find((metric) => metric.id === study.primaryMetricId)
-    if (primary?.unit === "dollars") {
-      value.conversion = { kind: "dollars" }
-      value.title = "Already in dollars"
+  for (const value of study.graph.nodes.filter((node) => node.kind === "value")) {
+    const primary = value.metricId === study.primaryMetricId
+    if (question === "financial_return" && primary) {
+      const metric = study.metrics.find((item) => item.id === study.primaryMetricId)
+      if (metric?.unit === "dollars") {
+        value.conversion = { kind: "dollars" }
+        value.title = "Already in dollars"
+      } else {
+        value.conversion = { kind: "none" }
+        value.title = "Needs a rate from finance"
+      }
+    } else if (question === "cost_per_outcome" && primary) {
+      value.conversion = { kind: "none" }
+      value.title = "Read as cost per outcome"
     } else {
       value.conversion = { kind: "none" }
-      value.title = "Needs a rate from finance"
+      value.title = "Not converted to money"
     }
-  } else if (question === "cost_per_outcome") {
-    value.conversion = { kind: "none" }
-    value.title = "Read as cost per outcome"
-  } else {
-    value.conversion = { kind: "none" }
-    value.title = "Not converted to money"
   }
 }

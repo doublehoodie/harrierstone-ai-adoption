@@ -507,7 +507,9 @@ function buildDemo(input: DemoInput): Study {
   study.useThreshold.confirmed = true
   refreshGraph(study)
   if (input.valueRate) {
-    const value = study.graph.nodes.find((node) => node.kind === "value")
+    const value =
+      study.graph.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId) ??
+      study.graph.nodes.find((node) => node.kind === "value")
     if (value) {
       const rate = input.valueRate
       value.title = `$${rate.amount} per ${rate.unit}`

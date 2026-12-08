@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { canvasEdges, connectFaces, link, refreshGraph, validateChain } from "./chain"
+import { canvasEdges, connectFaces, link, linkStaggeredJoin, refreshGraph, tidyLayout, validateChain } from "./chain"
 import { blankStudy } from "./study"
 import { buildDemos } from "./synthetic"
 import type { ChainNode, StudyGraph } from "./types"
@@ -41,6 +41,25 @@ describe("chain links", () => {
     assert.ok("edge" in result)
     assert.equal(result.edge.rationale, "Drafting gets faster.")
   })
+
+  it("keeps held-back groups off the investment unless staggered", () => {
+    const graph = emptyGraph()
+    add(graph, { id: "investment", kind: "investment", title: "Cursor" })
+    add(graph, { id: "people", kind: "people", title: "Mobile", worker: "person", headcount: 12, arm: "control" })
+    const blocked = link(graph, "investment", "people")
+    assert.ok("error" in blocked)
+    const staggered = linkStaggeredJoin(graph, "people")
+    assert.ok("edge" in staggered)
+  })
+
+  it("routes rollout groups through Use, not straight to Outcomes", () => {
+    const graph = emptyGraph()
+    add(graph, { id: "people", kind: "people", title: "Platform", worker: "person", headcount: 12, arm: "treatment" })
+    add(graph, { id: "outcome", kind: "outcome", title: "Cycle time" })
+    const result = link(graph, "people", "outcome")
+    assert.ok("error" in result)
+    assert.match(result.error, /through Use/)
+  })
 })
 
 describe("validateChain", () => {
@@ -54,7 +73,9 @@ describe("validateChain", () => {
       population: "Engineering",
       owner: "VP Engineering",
     })
-    const missing = validateChain(study.graph, study.privacyFloor)
+    study.teams = [{ id: "t1", name: "Platform", roleId: "r1", headcount: 12, arm: "treatment" }]
+    refreshGraph(study)
+    const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
     assert.ok(missing.some((item) => item.toLowerCase().includes("confirm the use threshold")))
     assert.equal(study.useThreshold.share, 0.5)
     assert.equal(study.useThreshold.origin, "harrierstone_default")
@@ -73,10 +94,10 @@ describe("validateChain", () => {
     })
     study.useThreshold.confirmed = true
     refreshGraph(study)
-    const value = study.graph.nodes.find((node) => node.kind === "value")
+    const value = study.graph.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId)
     assert.ok(value)
     value.conversion = { kind: "rate", amount: 40, unit: "hour", source: "", date: "", owner: "", isDefault: false, overrides: [] }
-    const missing = validateChain(study.graph, study.privacyFloor)
+    const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
     assert.ok(missing.some((item) => item.includes("source and an owner")))
   })
 
@@ -84,22 +105,25 @@ describe("validateChain", () => {
     const graph = emptyGraph()
     add(graph, { id: "use", kind: "use", title: "Use", threshold: { share: 0.5, basis: "seats", origin: "harrierstone_default", confirmed: true } })
     add(graph, { id: "outcome", kind: "outcome", title: "Time to fill", metricId: "hr.time_to_fill" })
-    add(graph, { id: "value", kind: "value", title: "Not converted", conversion: { kind: "none" } })
-    add(graph, { id: "comparison", kind: "comparison", title: "Held back" })
+    add(graph, { id: "value", kind: "value", title: "Not converted", conversion: { kind: "none" }, metricId: "hr.time_to_fill" })
+    add(graph, { id: "verdict", kind: "verdict", title: "Verdict" })
     add(graph, { id: "people", kind: "people", title: "Recruiting", worker: "person", headcount: 3, arm: "treatment" })
     link(graph, "use", "outcome")
     link(graph, "outcome", "value")
-    link(graph, "comparison", "people")
-    const missing = validateChain(graph, 5)
+    link(graph, "value", "verdict")
+    const missing = validateChain(graph, 5, "before_after")
     assert.ok(missing.some((item) => item.includes("Recruiting") && item.includes("5")))
   })
 
   it("clears the missing list for a locked sample study", () => {
     for (const study of buildDemos()) {
-      const missing = validateChain(study.graph, study.privacyFloor)
+      const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
       assert.deepEqual(missing, [], `${study.id}: ${missing.join("; ")}`)
       assert.equal(study.useThreshold.confirmed, true)
       assert.equal(study.graph.lockedAt, study.design.lockedAt)
+      assert.ok(study.graph.nodes.some((node) => node.kind === "verdict"))
+      assert.ok(study.graph.nodes.filter((node) => node.kind === "value").length >= study.metrics.length)
+      assert.equal(study.graph.nodes.some((node) => node.kind === "comparison"), false)
     }
   })
 
@@ -118,8 +142,8 @@ describe("validateChain", () => {
   })
 })
 
-describe("canvas faces", () => {
-  it("collapses people → use → outcome into a People → Metrics edge", () => {
+describe("canvas layout", () => {
+  it("shows Use, Value per outcome, and Verdict on the canvas", () => {
     const study = blankStudy({
       company: "Acme",
       name: "Pilot",
@@ -163,21 +187,28 @@ describe("canvas faces", () => {
     study.primaryMetricId = "cycle"
     refreshGraph(study)
     const faces = canvasEdges(study.graph)
-    assert.ok(faces.some((edge) => edge.from.startsWith("people-") && edge.to.startsWith("outcome-")))
-    assert.equal(
-      faces.some((edge) => edge.from === "use" || edge.to === "use"),
-      false,
-    )
+    assert.ok(faces.some((edge) => edge.from.startsWith("use-") && edge.to.startsWith("outcome-")))
+    assert.ok(study.graph.nodes.some((node) => node.kind === "use"))
+    assert.ok(study.graph.nodes.some((node) => node.kind === "verdict"))
+    assert.ok(study.graph.nodes.some((node) => node.id === "value-cycle"))
   })
 
-  it("connects People to Metrics through use", () => {
+  it("tidies nodes into layer columns", () => {
+    const nodes: ChainNode[] = [
+      { id: "investment", kind: "investment", title: "Cursor", x: 9, y: 9 },
+      { id: "people", kind: "people", title: "Platform", arm: "treatment", worker: "person", headcount: 10, x: 1, y: 1 },
+      { id: "use", kind: "use", title: "Use", x: 2, y: 2 },
+    ]
+    const tidied = tidyLayout(nodes)
+    assert.ok((tidied[0].x ?? 0) < (tidied[1].x ?? 0))
+    assert.ok((tidied[1].x ?? 0) < (tidied[2].x ?? 0))
+  })
+
+  it("connects People to Use through connectFaces", () => {
     const graph = emptyGraph()
     add(graph, { id: "people", kind: "people", title: "Platform", worker: "person", headcount: 10, arm: "treatment" })
     add(graph, { id: "use", kind: "use", title: "Use", threshold: { share: 0.5, basis: "seats", origin: "client", confirmed: true } })
-    add(graph, { id: "outcome", kind: "outcome", title: "Cycle time" })
-    const result = connectFaces(graph, "people", "outcome")
+    const result = connectFaces(graph, "people", "use")
     assert.ok("ok" in result)
-    assert.ok(graph.edges.some((edge) => edge.from === "people" && edge.to === "use"))
-    assert.ok(graph.edges.some((edge) => edge.from === "use" && edge.to === "outcome"))
   })
 })

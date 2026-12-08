@@ -40,52 +40,63 @@ import {
 import { StudyWorkspace } from "@/components/study-workspace"
 import { Status, useRunner } from "@/components/use-runner"
 import {
-  CANVAS_FACES,
+  CANVAS_PALETTE,
   canvasEdges,
   canvasNodes,
-  faceLabel,
   faceOf,
+  layerLabel,
+  tidyLayout,
   type CanvasFace,
+  type CanvasKind,
 } from "@/lib/chain"
 import type { Report } from "@/lib/analysis"
 import type { Occupation } from "@/lib/ontology"
-import type { Study, Template } from "@/lib/types"
+import type { ChainNode, Study, Template } from "@/lib/types"
 import type { Connection as SourceConnection } from "@/lib/workspace"
 
-type FaceNodeData = {
+type LayerNodeData = {
   label: string
-  face: CanvasFace
-  kind: string
+  kind: ChainNode["kind"]
   subtitle: string
+  secondary: boolean
+  lane?: string
 }
 
-function faceColor(face: CanvasFace): string {
-  if (face === "start") return "#e8eef5"
-  if (face === "people") return "#f3ebe1"
-  if (face === "metrics") return "#f0eee4"
-  return "#ebe6f2"
+function kindColor(kind: ChainNode["kind"], arm?: ChainNode["arm"]): string {
+  if (kind === "investment") return "#e8eef5"
+  if (kind === "people" && arm === "control") return "#eef1f4"
+  if (kind === "people") return "#f3ebe1"
+  if (kind === "use") return "#e5f0ea"
+  if (kind === "outcome") return "#f0eee4"
+  if (kind === "value") return "#ebe6f2"
+  if (kind === "verdict") return "#e7edf4"
+  if (kind === "condition" || kind === "experience") return "#f7f5f1"
+  return "#f4f4f5"
 }
 
-function toFlowNode(node: Study["graph"]["nodes"][number], selected: boolean): Node<FaceNodeData> {
-  const face = faceOf(node.kind) ?? "start"
+function toFlowNode(node: ChainNode, selected: boolean): Node<LayerNodeData> {
+  const secondary = node.kind === "condition" || node.kind === "experience"
+  const lane = node.kind === "people" ? (node.arm === "control" ? "Waits" : node.arm === "treatment" || node.worker === "agent" ? "Gets it first" : "Unassigned") : undefined
   return {
     id: node.id,
-    type: "face",
+    type: "layer",
     position: { x: node.x ?? 0, y: node.y ?? 0 },
     selected,
     data: {
-      label: faceLabel(face),
-      face,
+      label: layerLabel(node.kind),
       kind: node.kind,
-      subtitle: node.title,
+      subtitle: node.kind === "people" && node.headcount ? `${node.title} · ${node.headcount}` : node.title,
+      secondary,
+      lane,
     },
     draggable: true,
     connectable: true,
     style: {
-      border: selected ? "2px solid #243a55" : "1px solid #c9cdd4",
+      border: selected ? "2px solid #243a55" : secondary ? "1px dashed #c9cdd4" : "1px solid #c9cdd4",
       borderRadius: 12,
-      background: faceColor(face),
-      width: 220,
+      background: kindColor(node.kind, node.arm),
+      width: secondary ? 160 : 220,
+      opacity: secondary ? 0.85 : 1,
       fontSize: 13,
       padding: 12,
       boxShadow: selected ? "0 8px 24px rgba(28, 25, 22, 0.12)" : "0 1px 2px rgba(28, 25, 22, 0.04)",
@@ -93,27 +104,33 @@ function toFlowNode(node: Study["graph"]["nodes"][number], selected: boolean): N
   }
 }
 
-function FaceNode({ data }: { data: FaceNodeData }) {
+function LayerNode({ data }: { data: LayerNodeData }) {
   return (
-    <div className="stack" style={{ gap: "0.2rem", position: "relative" }}>
+    <div className="stack" style={{ gap: "0.15rem", position: "relative" }}>
       <Handle type="target" position={Position.Left} className="studio-handle" />
       <span className="studio-node-kicker">{data.label}</span>
+      {data.lane && <span className="text-xs text-muted">{data.lane}</span>}
       <strong className="studio-node-title">{data.subtitle}</strong>
       <Handle type="source" position={Position.Right} className="studio-handle" />
     </div>
   )
 }
 
-const nodeTypes = { face: FaceNode }
+const nodeTypes = { layer: LayerNode }
 
 function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number]): Edge {
+  const label = edge.rationale?.slice(0, 42) || (edge.evidence === "missing" ? undefined : edge.evidence)
   return {
     id: edge.id,
     source: edge.from,
     target: edge.to,
     animated: edge.evidence === "missing",
-    label: edge.evidence === "missing" ? undefined : edge.evidence,
-    style: { stroke: "#8a8f98", strokeWidth: 1.5 },
+    label,
+    style: {
+      stroke: edge.evidence === "broken" ? "#9d4328" : "#8a8f98",
+      strokeWidth: 1.5,
+      strokeDasharray: edge.evidence === "assumed" ? "6 4" : undefined,
+    },
   }
 }
 
@@ -255,7 +272,7 @@ function CanvasBoard({
   const { run, pending, error, warnings } = useRunner()
   const { screenToFlowPosition, fitView } = useReactFlow()
   const [selectedId, setSelectedId] = useState<string | null>(() => {
-    if (faceParam && CANVAS_FACES.some((item) => item.face === faceParam)) {
+    if (faceParam) {
       const match = graph.nodes.find((node) => faceOf(node.kind) === faceParam)
       if (match) return match.id
     }
@@ -269,7 +286,7 @@ function CanvasBoard({
   }
 
   useEffect(() => {
-    if (!faceParam || !CANVAS_FACES.some((item) => item.face === faceParam)) return
+    if (!faceParam) return
     const match = graph.nodes.find((node) => faceOf(node.kind) === faceParam)
     if (match) setSelectedId(match.id)
   }, [faceParam, graph.nodes])
@@ -324,8 +341,8 @@ function CanvasBoard({
     })
   }
 
-  function onDragStart(event: React.DragEvent, face: CanvasFace) {
-    event.dataTransfer.setData("application/harrier-face", face)
+  function onDragStart(event: React.DragEvent, kind: CanvasKind) {
+    event.dataTransfer.setData("application/harrier-kind", kind)
     event.dataTransfer.effectAllowed = "move"
   }
 
@@ -334,16 +351,35 @@ function CanvasBoard({
     event.dataTransfer.dropEffect = "move"
   }
 
+  function paletteFace(kind: CanvasKind): CanvasFace {
+    if (kind === "investment") return "start"
+    if (kind === "outcome") return "metrics"
+    if (kind === "value" || kind === "verdict") return "results"
+    return "people"
+  }
+
   function onDrop(event: React.DragEvent) {
     event.preventDefault()
     if (locked) return
-    const face = event.dataTransfer.getData("application/harrier-face") as CanvasFace
-    if (!CANVAS_FACES.some((item) => item.face === face)) return
+    const kind = event.dataTransfer.getData("application/harrier-kind") as CanvasKind
+    if (!CANVAS_PALETTE.some((item) => item.kind === kind)) return
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
     run(async () => {
-      const result = await addCanvasNode(study.id, face, position.x, position.y)
+      const result = await addCanvasNode(study.id, paletteFace(kind), position.x, position.y)
       if (result.ok && result.nodeId) setSelectedId(result.nodeId)
       return result
+    })
+  }
+
+  function tidy() {
+    if (locked) return
+    const next = tidyLayout(study.graph.nodes)
+    run(async () => {
+      for (const node of next) {
+        if (node.x == null || node.y == null) continue
+        await moveChainNode(study.id, node.id, node.x, node.y)
+      }
+      return { ok: true as const }
     })
   }
 
@@ -364,13 +400,13 @@ function CanvasBoard({
     <StudyWorkspace study={study} report={report} onSelectFace={selectFace} detail={detail}>
       <div className="studio-canvas-tools no-print">
         <div className="studio-palette">
-          {CANVAS_FACES.map((item) => (
+          {CANVAS_PALETTE.map((item) => (
             <div
-              key={item.face}
+              key={item.kind}
               className="studio-palette-item"
               draggable={!locked}
-              onDragStart={(event) => onDragStart(event, item.face)}
-              style={{ background: faceColor(item.face) }}
+              onDragStart={(event) => onDragStart(event, item.kind)}
+              style={{ background: kindColor(item.kind) }}
               title={item.hint}
             >
               <strong>{item.label}</strong>
@@ -381,13 +417,16 @@ function CanvasBoard({
           <button type="button" className="btn btn-ghost" onClick={() => fitView({ padding: 0.2, duration: 200 })}>
             Fit to screen
           </button>
+          <button type="button" className="btn btn-ghost" disabled={pending || locked} onClick={tidy}>
+            Tidy up
+          </button>
           <button type="button" className={outline ? "btn" : "btn btn-ghost"} onClick={() => setOutline((value) => !value)}>
             Outline
           </button>
           <button
             type="button"
             className="btn btn-ghost"
-            disabled={pending || locked || !selected || selected.kind === "investment" || selected.kind === "value"}
+            disabled={pending || locked || !selected || selected.kind === "investment" || selected.kind === "verdict"}
             onClick={removeSelected}
           >
             Remove
@@ -428,7 +467,7 @@ function CanvasBoard({
             {canvasNodes(graph).map((node) => (
               <li key={node.id}>
                 <button type="button" className={node.id === selectedId ? "on" : undefined} onClick={() => setSelectedId(node.id)}>
-                  {faceLabel(faceOf(node.kind) ?? "start")}: {node.title}
+                  {layerLabel(node.kind)}: {node.title}
                 </button>
               </li>
             ))}

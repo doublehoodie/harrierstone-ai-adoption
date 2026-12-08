@@ -196,7 +196,19 @@ export interface UseThreshold {
   confirmed: boolean
 }
 
-export type ChainNodeKind = "investment" | "people" | "use" | "outcome" | "value" | "condition" | "experience" | "comparison"
+export type ChainNodeKind =
+  | "investment"
+  | "people"
+  | "use"
+  | "outcome"
+  | "value"
+  | "verdict"
+  | "condition"
+  | "experience"
+  /** @deprecated Removed from the canvas; kept only while old graphs migrate. */
+  | "comparison"
+
+export type UseCadence = "daily" | "weekly" | "monthly"
 
 export interface ChainCost {
   seats: number
@@ -234,8 +246,15 @@ export interface ChainNode {
   worker?: "person" | "agent"
   arm?: "treatment" | "control" | "unassigned"
   threshold?: UseThreshold
+  /** Why the threshold differs from the HarrierStone default by more than 20pp. */
+  thresholdReason?: string
+  cadence?: UseCadence
   metricId?: string
+  /** Outcome is the primary decision metric. */
+  primary?: boolean
   conversion?: ValueConversion
+  /** When true, this value may join a total with others. Default false (no double counting). */
+  joinsValueTotal?: boolean
   conditionId?: string
   met?: boolean | null
   expandIntoControl?: boolean
@@ -247,7 +266,7 @@ export interface ChainEdge {
   to: string
   rationale?: string
   taskIds?: string[]
-  evidence?: "measured" | "assumed" | "missing"
+  evidence?: "measured" | "assumed" | "missing" | "broken"
 }
 
 export interface ChainAmendment {

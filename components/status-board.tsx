@@ -152,7 +152,7 @@ function evidenceWord(evidence: Report["chain"]["links"][number]["evidence"]): s
 function ChainCard({ study, report }: { study: Study; report: Report }) {
   const graph = study.graph
   if (!graph) return null
-  const missing = validateChain(graph, study.privacyFloor)
+  const missing = validateChain(graph, study.privacyFloor, study.design.type)
   const line = (kind: Study["graph"]["nodes"][number]["kind"], label: string) => {
     const titles = graph.nodes.filter((node) => node.kind === kind).map((node) => node.title)
     return `${label}: ${titles.join(", ") || "none yet"}`

@@ -461,7 +461,9 @@ function valueReading(
   costs: CostRow[],
   treatment: Team[],
 ): { covers: boolean; line: string } {
-  const node = study.graph?.nodes.find((item) => item.kind === "value")
+  const node =
+    study.graph?.nodes.find((item) => item.kind === "value" && item.metricId === primary?.metricId) ??
+    study.graph?.nodes.find((item) => item.kind === "value")
   const conversion = node?.conversion ?? { kind: "none" as const }
   if (conversion.kind === "none") {
     const priced = costs.filter((row) => row.cost != null)
@@ -508,7 +510,9 @@ function linkReadings(
 ): ChainLinkReading[] {
   const outcome = study.graph?.nodes.find((node) => node.kind === "outcome" && node.metricId === primary?.metricId)
   const use = study.graph?.nodes.find((node) => node.kind === "use")
-  const valueNode = study.graph?.nodes.find((node) => node.kind === "value")
+  const valueNode =
+    study.graph?.nodes.find((node) => node.kind === "value" && node.metricId === primary?.metricId) ??
+    study.graph?.nodes.find((node) => node.kind === "value")
   const outcomeTitle = outcome?.title ?? primary?.name ?? "Work outcome"
   const useTitle = use?.title ?? "Use"
   const valueTitle = valueNode?.title ?? "Value"

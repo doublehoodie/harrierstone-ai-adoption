@@ -12,10 +12,13 @@ function evidenceWord(evidence: Report["chain"]["links"][number]["evidence"]): s
 export function ChainView({ study, report }: { study: Study; report: Report }) {
   const graph = study.graph
   if (!graph) return null
-  const use = graph.nodes.find((node) => node.kind === "use")
+  const uses = graph.nodes.filter((node) => node.kind === "use")
   const outcomes = graph.nodes.filter((node) => node.kind === "outcome")
-  const value = graph.nodes.find((node) => node.kind === "value")
-  const line = `${use?.title ?? "Use"} -> ${outcomes.map((node) => node.title).join(", ") || "work outcomes"} -> ${value?.title ?? "value"}`
+  const value =
+    graph.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId) ??
+    graph.nodes.find((node) => node.kind === "value")
+  const verdict = graph.nodes.find((node) => node.kind === "verdict")
+  const line = `${uses.map((node) => node.title).join(", ") || "Use"} → ${outcomes.map((node) => node.title).join(", ") || "Outcomes"} → ${value?.title ?? "Value"} → ${verdict?.title ?? "Verdict"}`
   return (
     <section className="card stack" aria-label="Chain view">
       <h3 className="font-semibold">{modelHeading()}</h3>

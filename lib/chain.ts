@@ -20,141 +20,65 @@ export type ConditionId = (typeof CONDITION_ITEMS)[number]["id"]
 
 const ALLOWED: Record<ChainNode["kind"], ChainNode["kind"][]> = {
   investment: ["people"],
-  people: ["use"],
+  people: ["use", "outcome"],
   use: ["outcome"],
   outcome: ["value"],
+  value: ["verdict"],
+  verdict: [],
   condition: ["people", "use"],
   experience: ["people"],
   comparison: ["people"],
-  value: [],
 }
 
-/** User-facing canvas steps. Code keeps investment / people / use / outcome / value. */
-export type CanvasFace = "start" | "people" | "metrics" | "results"
+/** Palette items users can drag onto the canvas. */
+export type CanvasKind = "investment" | "people" | "use" | "outcome" | "value" | "verdict" | "condition" | "experience"
 
-export const CANVAS_FACES: { face: CanvasFace; label: string; hint: string }[] = [
-  { face: "start", label: "Start", hint: "Tool, cost, and how it rolls out" },
-  { face: "people", label: "People", hint: "Groups, arms, and the use bar" },
-  { face: "metrics", label: "Metrics", hint: "What number this rollout should move" },
-  { face: "results", label: "Results", hint: "Value and the keep / expand / cut reading" },
+export const CANVAS_PALETTE: { kind: CanvasKind; label: string; hint: string }[] = [
+  { kind: "investment", label: "Investment", hint: "Tool, cost, and rollout dates" },
+  { kind: "people", label: "People", hint: "A group that gets it first or waits" },
+  { kind: "use", label: "Use", hint: "How a rollout group uses the tool" },
+  { kind: "outcome", label: "Outcomes", hint: "A work metric this rollout should move" },
+  { kind: "value", label: "Value", hint: "Dollars, a rate, or cost per outcome" },
+  { kind: "verdict", label: "Verdict", hint: "Keep, expand, cut, or withheld" },
+  { kind: "condition", label: "Condition", hint: "What makes use possible" },
+  { kind: "experience", label: "Experience", hint: "The six-item check-in" },
 ]
 
-const FACE_OF: Partial<Record<ChainNode["kind"], CanvasFace>> = {
-  investment: "start",
-  people: "people",
-  outcome: "metrics",
-  value: "results",
-}
-
-const FACE_LABEL: Record<CanvasFace, string> = {
-  start: "Start",
-  people: "People",
-  metrics: "Metrics",
-  results: "Results",
-}
-
 const KIND_NAME: Record<ChainNode["kind"], string> = {
-  investment: "Start",
+  investment: "Investment",
   people: "People",
-  use: "use",
-  outcome: "Metrics",
-  value: "Results",
+  use: "Use",
+  outcome: "Outcomes",
+  value: "Value",
+  verdict: "Verdict",
   condition: "a condition",
-  experience: "experience",
+  experience: "Experience",
   comparison: "a comparison",
 }
 
-const KIND_X: Record<ChainNode["kind"], number> = {
+/** Layer columns left → right. */
+export const LAYER_X: Record<ChainNode["kind"], number> = {
   investment: 40,
   people: 280,
-  use: 500,
-  outcome: 520,
-  value: 760,
+  use: 520,
+  outcome: 760,
+  value: 1000,
+  verdict: 1240,
   condition: 280,
   experience: 280,
   comparison: 40,
 }
 
-export function faceOf(kind: ChainNode["kind"]): CanvasFace | null {
-  return FACE_OF[kind] ?? null
-}
+const LANE = {
+  treatmentTop: 120,
+  controlTop: 420,
+  secondaryTop: 40,
+} as const
 
-export function faceLabel(face: CanvasFace): string {
-  return FACE_LABEL[face]
-}
-
-/** Nodes shown on the editable canvas. Use, conditions, experience, and comparison stay off-canvas. */
-export function canvasNodes(graph: StudyGraph): ChainNode[] {
-  return graph.nodes.filter((node) => faceOf(node.kind) != null)
-}
-
-/**
- * Display edges for Start → People → Metrics → Results.
- * People → Metrics collapses the internal people → use → outcome path.
- */
-export function canvasEdges(graph: StudyGraph): { id: string; from: string; to: string; evidence?: ChainEdge["evidence"]; underlying: string[] }[] {
-  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
-  const shown: { id: string; from: string; to: string; evidence?: ChainEdge["evidence"]; underlying: string[] }[] = []
-
-  for (const edge of graph.edges) {
-    const from = byId.get(edge.from)
-    const to = byId.get(edge.to)
-    if (!from || !to) continue
-    if (from.kind === "investment" && to.kind === "people") {
-      shown.push({ id: edge.id, from: edge.from, to: edge.to, evidence: edge.evidence, underlying: [edge.id] })
-    }
-    if (from.kind === "outcome" && to.kind === "value") {
-      shown.push({ id: edge.id, from: edge.from, to: edge.to, evidence: edge.evidence, underlying: [edge.id] })
-    }
-  }
-
-  const use = graph.nodes.find((node) => node.kind === "use")
-  if (use) {
-    const fromPeople = graph.edges.filter((edge) => edge.to === use.id && byId.get(edge.from)?.kind === "people")
-    const toOutcomes = graph.edges.filter((edge) => edge.from === use.id && byId.get(edge.to)?.kind === "outcome")
-    for (const intoUse of fromPeople) {
-      for (const out of toOutcomes) {
-        shown.push({
-          id: `face-${intoUse.from}-${out.to}`,
-          from: intoUse.from,
-          to: out.to,
-          evidence: out.evidence,
-          underlying: [intoUse.id, out.id],
-        })
-      }
-    }
-  }
-
-  return shown
-}
-
-/** Connect two canvas nodes, creating the internal use hop when People links to Metrics. */
-export function connectFaces(graph: StudyGraph, fromId: string, toId: string): { ok: true } | { error: string } {
-  const from = graph.nodes.find((node) => node.id === fromId)
-  const to = graph.nodes.find((node) => node.id === toId)
-  if (!from || !to) return { error: "That link is missing one of its ends." }
-
-  if (from.kind === "investment" && to.kind === "people") {
-    const result = link(graph, fromId, toId)
-    return "error" in result ? result : { ok: true }
-  }
-
-  if (from.kind === "people" && to.kind === "outcome") {
-    const use = graph.nodes.find((node) => node.kind === "use")
-    if (!use) return { error: "Use is missing from the chain." }
-    const intoUse = link(graph, fromId, use.id)
-    if ("error" in intoUse && !intoUse.error.includes("already")) return intoUse
-    const out = link(graph, use.id, toId, { evidence: "missing" })
-    if ("error" in out && !out.error.includes("already")) return out
-    return { ok: true }
-  }
-
-  if (from.kind === "outcome" && to.kind === "value") {
-    const result = link(graph, fromId, toId)
-    return "error" in result ? result : { ok: true }
-  }
-
-  return { error: `${FACE_LABEL[faceOf(from.kind) ?? "start"]} connects onward from here. It does not connect to ${FACE_LABEL[faceOf(to.kind) ?? "results"]}.` }
+export function layerLabel(kind: ChainNode["kind"]): string {
+  if (kind === "outcome") return "Outcomes"
+  if (kind === "comparison") return "Comparison"
+  return KIND_NAME[kind]
 }
 
 export function defaultThreshold(kind: InvestmentKind): UseThreshold {
@@ -186,10 +110,24 @@ export function link(
   const to = graph.nodes.find((node) => node.id === toId)
   if (!from || !to) return { error: "That link is missing one of its ends." }
   if (!ALLOWED[from.kind].includes(to.kind)) {
-    return { error: `${KIND_NAME[from.kind][0].toUpperCase()}${KIND_NAME[from.kind].slice(1)} connects onward from here. It does not connect to ${KIND_NAME[to.kind]}.` }
+    return { error: `${KIND_NAME[from.kind]} connects onward from here. It does not connect to ${KIND_NAME[to.kind]}.` }
   }
   if (from.kind === "experience" && to.kind === "people" && to.worker === "agent") {
     return { error: "Experience is about people using the tool. It does not attach to an agent." }
+  }
+  if (from.kind === "investment" && to.kind === "people") {
+    if (to.arm === "unassigned") {
+      return { error: "Assign this group to the first wave or the hold-back before linking it to the investment." }
+    }
+    if (to.arm === "control" && to.worker !== "agent") {
+      return { error: "Held-back groups connect to the outcomes they are compared on, not to the investment. In a staggered design, link them when their later date arrives." }
+    }
+  }
+  if (from.kind === "people" && to.kind === "use" && from.arm === "control" && from.worker !== "agent") {
+    return { error: "Held-back groups do not have a use of the tool. Link them to the outcomes they are compared on." }
+  }
+  if (from.kind === "people" && to.kind === "outcome" && (from.arm === "treatment" || from.worker === "agent")) {
+    return { error: "Rollout groups connect through Use, not straight to Outcomes." }
   }
   if (graph.edges.some((edge) => edge.from === fromId && edge.to === toId)) {
     return { error: "That link is already on the chain." }
@@ -199,22 +137,74 @@ export function link(
   return { edge }
 }
 
+/** Link Investment → waiting group for a staggered later date. */
+export function linkStaggeredJoin(graph: StudyGraph, peopleId: string): { edge: ChainEdge } | { error: string } {
+  const people = graph.nodes.find((node) => node.id === peopleId)
+  if (!people || people.kind !== "people") return { error: "Pick a people group." }
+  if (people.arm !== "control") return { error: "Only a waiting group joins the investment on a later date." }
+  const from = graph.nodes.find((node) => node.kind === "investment")
+  if (!from) return { error: "Investment is missing." }
+  if (graph.edges.some((edge) => edge.from === from.id && edge.to === peopleId)) {
+    return { error: "That link is already on the chain." }
+  }
+  if (!ALLOWED.investment.includes("people")) return { error: "Investment cannot link to People." }
+  const edge: ChainEdge = {
+    id: `e-${from.id}-${peopleId}-stagger`,
+    from: from.id,
+    to: peopleId,
+    rationale: "Joins on the later wave date.",
+    evidence: "assumed",
+  }
+  graph.edges.push(edge)
+  return { edge }
+}
+
 function node(partial: ChainNode): ChainNode {
   return partial
 }
 
-function place(nodes: ChainNode[]): ChainNode[] {
-  const byKind = new Map<ChainNode["kind"], number>()
+/** Place nodes in layer columns, with rollout and hold-back lanes. */
+export function layoutGraph(nodes: ChainNode[]): ChainNode[] {
+  const treatment = nodes.filter((item) => item.kind === "people" && (item.arm === "treatment" || item.worker === "agent"))
+  const control = nodes.filter((item) => item.kind === "people" && item.arm === "control")
+  const unassigned = nodes.filter((item) => item.kind === "people" && item.arm === "unassigned")
+  const uses = nodes.filter((item) => item.kind === "use")
+  const outcomes = nodes.filter((item) => item.kind === "outcome")
+  const values = nodes.filter((item) => item.kind === "value")
+  const conditions = nodes.filter((item) => item.kind === "condition")
+  const experiences = nodes.filter((item) => item.kind === "experience")
+
+  const placed = new Map<string, { x: number; y: number }>()
+
+  for (const item of nodes.filter((n) => n.kind === "investment")) {
+    placed.set(item.id, { x: LAYER_X.investment, y: LANE.treatmentTop + 40 })
+  }
+  treatment.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.treatmentTop + index * 100 }))
+  control.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.controlTop + index * 100 }))
+  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.controlTop + 220 + index * 100 }))
+  uses.forEach((item, index) => placed.set(item.id, { x: LAYER_X.use, y: LANE.treatmentTop + index * 100 }))
+  outcomes.forEach((item, index) => placed.set(item.id, { x: LAYER_X.outcome, y: LANE.treatmentTop + index * 110 }))
+  values.forEach((item, index) => placed.set(item.id, { x: LAYER_X.value, y: LANE.treatmentTop + index * 110 }))
+  for (const item of nodes.filter((n) => n.kind === "verdict")) {
+    placed.set(item.id, { x: LAYER_X.verdict, y: LANE.treatmentTop + 40 })
+  }
+  conditions.forEach((item, index) => placed.set(item.id, { x: LAYER_X.condition - 40, y: LANE.secondaryTop + index * 72 }))
+  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience + 120, y: LANE.secondaryTop + index * 72 }))
+
   return nodes.map((item) => {
-    const index = byKind.get(item.kind) ?? 0
-    byKind.set(item.kind, index + 1)
-    const row = item.kind === "condition" ? 40 + index * 90 : 180 + index * 90
-    return { ...item, x: item.x ?? KIND_X[item.kind], y: item.y ?? row }
+    const spot = placed.get(item.id) ?? { x: LAYER_X[item.kind], y: 180 }
+    return { ...item, x: item.x ?? spot.x, y: item.y ?? spot.y }
   })
+}
+
+/** Force positions into lanes (Tidy up). */
+export function tidyLayout(nodes: ChainNode[]): ChainNode[] {
+  return layoutGraph(nodes.map((item) => ({ ...item, x: undefined, y: undefined })))
 }
 
 export function graphForStudy(study: Study): StudyGraph {
   const threshold = study.useThreshold ?? defaultThreshold(study.investmentKind)
+  const floor = study.privacyFloor
   const nodes: ChainNode[] = [
     node({
       id: "investment",
@@ -224,76 +214,129 @@ export function graphForStudy(study: Study): StudyGraph {
       rolloutDate: study.design.rolloutDate,
       cost: { seats: study.weeklyLoadedCost, tokens: 0, agents: 0, training: study.otherSpend },
     }),
-    node({
-      id: "use",
-      kind: "use",
-      title: study.investmentKind === "agent" ? `${study.tool} runs` : `Weekly use of ${study.tool}`,
-      threshold,
-    }),
-    node({ id: "value", kind: "value", title: "Not converted to money", conversion: { kind: "none" } }),
-    node({
-      id: "comparison",
-      kind: "comparison",
-      title: study.design.type === "before_after" ? "Before and after" : "Held-back comparison",
-      expandIntoControl: study.design.expandIntoControl,
-    }),
     node({ id: "experience", kind: "experience", title: "Experience" }),
+    node({ id: "verdict", kind: "verdict", title: "Verdict" }),
   ]
   for (const item of CONDITION_ITEMS) {
     nodes.push(node({ id: `condition-${item.id}`, kind: "condition", title: item.title, conditionId: item.id, met: null }))
   }
-  for (const metric of study.metrics) {
-    nodes.push(node({ id: `outcome-${metric.id}`, kind: "outcome", title: metric.name, metricId: metric.id }))
-  }
-  const floor = study.privacyFloor
+
+  const people: ChainNode[] = []
   for (const team of study.teams) {
     if (team.headcount < floor) continue
+    const group = node({
+      id: `people-${team.id}`,
+      kind: "people",
+      title: team.name,
+      teamId: team.id,
+      roleId: team.roleId,
+      headcount: team.headcount,
+      worker: "person",
+      arm: team.arm,
+    })
+    people.push(group)
+    nodes.push(group)
+  }
+  if (study.investmentKind === "agent") {
+    const agent = node({
+      id: "people-agent",
+      kind: "people",
+      title: study.tool,
+      teamId: "",
+      roleId: null,
+      headcount: 0,
+      worker: "agent",
+      arm: "treatment",
+    })
+    people.push(agent)
+    nodes.push(agent)
+  }
+
+  const rollout = people.filter((group) => group.arm === "treatment" || group.worker === "agent")
+  for (const group of rollout) {
     nodes.push(
       node({
-        id: `people-${team.id}`,
-        kind: "people",
-        title: team.name,
-        teamId: team.id,
-        roleId: team.roleId,
-        headcount: team.headcount,
-        worker: "person",
-        arm: team.arm,
+        id: `use-${group.id}`,
+        kind: "use",
+        title: group.worker === "agent" ? `${study.tool} runs` : `Use · ${group.title}`,
+        teamId: group.teamId,
+        threshold: { ...threshold },
+        cadence: "weekly",
       }),
     )
   }
-  if (study.investmentKind === "agent") {
-    nodes.push(node({ id: "people-agent", kind: "people", title: study.tool, teamId: "", roleId: null, headcount: 0, worker: "agent", arm: "treatment" }))
+
+  for (const metric of study.metrics) {
+    nodes.push(
+      node({
+        id: `outcome-${metric.id}`,
+        kind: "outcome",
+        title: metric.name,
+        metricId: metric.id,
+        primary: metric.id === study.primaryMetricId,
+      }),
+    )
+    nodes.push(
+      node({
+        id: `value-${metric.id}`,
+        kind: "value",
+        title: "Not converted to money",
+        metricId: metric.id,
+        conversion: { kind: "none" },
+        joinsValueTotal: false,
+      }),
+    )
   }
 
   const graph: StudyGraph = {
     version: 1,
     lockedAt: study.design.locked ? study.design.lockedAt : null,
     amendments: study.amendments.map((item) => ({ at: item.at, note: item.note })),
-    nodes: place(nodes),
+    nodes: layoutGraph(nodes),
     edges: [],
   }
 
-  const people = nodes.filter((item) => item.kind === "people")
   const taskIds = study.roles
     .filter((role) => role.headcount >= floor)
     .flatMap((role) => role.tasks.map((task) => task.name))
     .slice(0, 8)
 
   for (const group of people) {
-    link(graph, "investment", group.id)
-    link(graph, "comparison", group.id)
+    if (group.arm === "treatment" || group.worker === "agent") {
+      link(graph, "investment", group.id)
+      const useId = `use-${group.id}`
+      link(graph, group.id, useId)
+      for (const metric of study.metrics) {
+        link(graph, useId, `outcome-${metric.id}`, {
+          rationale: `Use of ${study.tool} is expected to move ${metric.name}.`,
+          taskIds,
+          evidence: "missing",
+        })
+      }
+    } else if (group.arm === "control") {
+      for (const metric of study.metrics) {
+        link(graph, group.id, `outcome-${metric.id}`, {
+          rationale: `${group.title} is the comparison for ${metric.name}.`,
+          evidence: "missing",
+        })
+      }
+      if (study.design.type === "staggered" && study.design.secondWaveDate) {
+        linkStaggeredJoin(graph, group.id)
+      }
+    }
     if (group.worker === "person") link(graph, "experience", group.id)
-    if (group.arm === "treatment" || group.worker === "agent") link(graph, group.id, "use")
   }
-  for (const item of CONDITION_ITEMS) link(graph, `condition-${item.id}`, "use")
+
+  for (const item of CONDITION_ITEMS) {
+    const firstUse = graph.nodes.find((n) => n.kind === "use")
+    if (firstUse) link(graph, `condition-${item.id}`, firstUse.id)
+  }
+
   for (const metric of study.metrics) {
-    link(graph, "use", `outcome-${metric.id}`, {
-      rationale: `Use of ${study.tool} is expected to move ${metric.name}.`,
-      taskIds,
-      evidence: "missing",
-    })
-    link(graph, `outcome-${metric.id}`, "value")
+    link(graph, `outcome-${metric.id}`, `value-${metric.id}`)
+    link(graph, `value-${metric.id}`, "verdict")
   }
+
   return graph
 }
 
@@ -303,9 +346,23 @@ export function refreshGraph(study: Study): void {
   const next = graphForStudy(study)
   if (previous) {
     const prior = new Map(previous.nodes.map((item) => [item.id, item]))
+    // Migrate old single value node onto primary value.
+    const oldValue = previous.nodes.find((item) => item.kind === "value" && item.id === "value")
     next.nodes = next.nodes.map((item) => {
       const was = prior.get(item.id)
-      if (!was) return item
+      if (!was) {
+        if (item.kind === "value" && oldValue && item.metricId === study.primaryMetricId) {
+          return {
+            ...item,
+            x: oldValue.x ?? item.x,
+            y: oldValue.y ?? item.y,
+            conversion: oldValue.conversion ?? item.conversion,
+            title: oldValue.conversion ? oldValue.title : item.title,
+            joinsValueTotal: oldValue.joinsValueTotal ?? false,
+          }
+        }
+        return item
+      }
       return {
         ...item,
         x: was.x ?? item.x,
@@ -313,23 +370,48 @@ export function refreshGraph(study: Study): void {
         met: item.kind === "condition" ? (was.met ?? item.met) : item.met,
         conversion: item.kind === "value" ? (was.conversion ?? item.conversion) : item.conversion,
         title: item.kind === "value" && was.conversion ? was.title : item.title,
-        threshold: item.kind === "use" ? (was.threshold ?? item.threshold) : item.threshold,
+        threshold:
+          item.kind === "use"
+            ? {
+                ...(was.threshold ?? item.threshold ?? study.useThreshold),
+                // Study-level confirmation and share win when the owner updates the bar.
+                share: study.useThreshold.share,
+                basis: study.useThreshold.basis,
+                origin: study.useThreshold.origin,
+                confirmed: study.useThreshold.confirmed,
+              }
+            : item.threshold,
+        thresholdReason: item.kind === "use" ? (was.thresholdReason ?? item.thresholdReason) : item.thresholdReason,
+        cadence: item.kind === "use" ? (was.cadence ?? item.cadence) : item.cadence,
+        joinsValueTotal: item.kind === "value" ? (was.joinsValueTotal ?? item.joinsValueTotal) : item.joinsValueTotal,
       }
     })
   }
   study.graph = next
 }
 
-export function validateChain(graph: StudyGraph, privacyFloor = 5): string[] {
+export function validateChain(
+  graph: StudyGraph,
+  privacyFloor = 5,
+  designType: "comparison" | "staggered" | "before_after" = "comparison",
+): string[] {
   const missing: string[] = []
-  const use = graph.nodes.find((item) => item.kind === "use")
-  if (!use?.threshold) {
-    missing.push("Set a use threshold. The HarrierStone default is 50% until you change it.")
-  } else if (!use.threshold.confirmed) {
-    missing.push("Confirm the use threshold. It stays on this list until you do, including the HarrierStone default of 50%.")
-  } else if (use.threshold.share <= 0 || use.threshold.share > 1) {
-    missing.push("The use threshold has to be above 0% and no more than 100%.")
+  const uses = graph.nodes.filter((item) => item.kind === "use")
+  if (uses.length === 0) missing.push("Add Use for each rollout group.")
+  for (const use of uses) {
+    if (!use.threshold) {
+      missing.push(`Set a use threshold on ${use.title}. The HarrierStone default is 50% until you change it.`)
+    } else if (!use.threshold.confirmed) {
+      missing.push(`Confirm the use threshold on ${use.title}.`)
+    } else if (use.threshold.share <= 0 || use.threshold.share > 1) {
+      missing.push(`The use threshold on ${use.title} has to be above 0% and no more than 100%.`)
+    } else if (Math.abs(use.threshold.share - 0.5) > 0.2 && !use.thresholdReason?.trim()) {
+      missing.push(`Give a one-line reason for the use threshold on ${use.title}. It differs from the HarrierStone default by more than 20 percentage points.`)
+    }
   }
+
+  // Study-level confirmation still gates go-live when uses inherit study.useThreshold.
+  const anyConfirmed = uses.some((use) => use.threshold?.confirmed) || graph.nodes.some((n) => n.kind === "use" && n.threshold?.confirmed)
 
   const outcomes = graph.nodes.filter((item) => item.kind === "outcome")
   if (outcomes.length === 0) missing.push("Add a work outcome the use should move.")
@@ -347,15 +429,31 @@ export function validateChain(graph: StudyGraph, privacyFloor = 5): string[] {
     }
   }
 
+  if (!graph.nodes.some((item) => item.kind === "verdict")) {
+    missing.push("Add a Verdict at the end of the chain.")
+  } else {
+    const verdict = graph.nodes.find((item) => item.kind === "verdict")!
+    const intoVerdict = graph.edges.some((edge) => edge.to === verdict.id && graph.nodes.find((item) => item.id === edge.from)?.kind === "value")
+    if (!intoVerdict) missing.push("Link at least one Value to the Verdict.")
+  }
+
   for (const group of graph.nodes.filter((item) => item.kind === "people" && item.worker !== "agent")) {
     if ((group.headcount ?? 0) < privacyFloor) {
       missing.push(`${group.title} has fewer than ${privacyFloor} people. Groups under ${privacyFloor} stay out of the chain.`)
     }
   }
 
-  const comparison = graph.nodes.find((item) => item.kind === "comparison")
-  const comparisonLinks = comparison ? graph.edges.some((edge) => edge.from === comparison.id) : false
-  if (!comparison || !comparisonLinks) missing.push("Add a comparison.")
+  const treatment = graph.nodes.filter((item) => item.kind === "people" && (item.arm === "treatment" || item.worker === "agent"))
+  const control = graph.nodes.filter((item) => item.kind === "people" && item.arm === "control")
+  if (treatment.length === 0) missing.push("Add at least one group that gets the tool first.")
+  if (designType !== "before_after") {
+    const hasComparison = control.some((group) =>
+      graph.edges.some((edge) => edge.from === group.id && graph.nodes.find((n) => n.id === edge.to)?.kind === "outcome"),
+    )
+    if (!hasComparison) {
+      missing.push("Hold a group back and link it to the outcomes it is compared on.")
+    }
+  }
 
   for (const edge of graph.edges) {
     const from = graph.nodes.find((item) => item.id === edge.from)
@@ -365,5 +463,57 @@ export function validateChain(graph: StudyGraph, privacyFloor = 5): string[] {
     }
   }
 
+  void anyConfirmed
   return missing
+}
+
+/** Nodes shown on the canvas (everything except deprecated comparison). */
+export function canvasNodes(graph: StudyGraph): ChainNode[] {
+  return graph.nodes.filter((node) => node.kind !== "comparison")
+}
+
+export function canvasEdges(graph: StudyGraph): { id: string; from: string; to: string; evidence?: ChainEdge["evidence"]; rationale?: string; underlying: string[] }[] {
+  const byId = new Map(graph.nodes.map((node) => [node.id, node]))
+  return graph.edges
+    .filter((edge) => {
+      const from = byId.get(edge.from)
+      const to = byId.get(edge.to)
+      return from && to && from.kind !== "comparison" && to.kind !== "comparison"
+    })
+    .map((edge) => ({
+      id: edge.id,
+      from: edge.from,
+      to: edge.to,
+      evidence: edge.evidence,
+      rationale: edge.rationale,
+      underlying: [edge.id],
+    }))
+}
+
+/** @deprecated Face helpers kept for older checklist links during the vision pass. */
+export type CanvasFace = "start" | "people" | "metrics" | "results"
+
+export const CANVAS_FACES: { face: CanvasFace; label: string; hint: string }[] = [
+  { face: "start", label: "Investment", hint: "Tool, cost, and how it rolls out" },
+  { face: "people", label: "People", hint: "Groups and the use bar" },
+  { face: "metrics", label: "Outcomes", hint: "What number this rollout should move" },
+  { face: "results", label: "Value", hint: "Value and the verdict" },
+]
+
+export function faceOf(kind: ChainNode["kind"]): CanvasFace | null {
+  if (kind === "investment") return "start"
+  if (kind === "people" || kind === "use" || kind === "condition" || kind === "experience") return "people"
+  if (kind === "outcome") return "metrics"
+  if (kind === "value" || kind === "verdict") return "results"
+  return null
+}
+
+export function faceLabel(face: CanvasFace): string {
+  return CANVAS_FACES.find((item) => item.face === face)?.label ?? face
+}
+
+export function connectFaces(graph: StudyGraph, fromId: string, toId: string): { ok: true } | { error: string } {
+  const connected = link(graph, fromId, toId)
+  if ("error" in connected) return connected
+  return { ok: true }
 }

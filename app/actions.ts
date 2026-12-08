@@ -758,8 +758,11 @@ export async function setValueConversion(_prev: ActionResult | null, formData: F
   return edit(id, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing value." }
     if (!study.graph) refreshGraph(study)
-    const value = study.graph.nodes.find((item) => item.kind === "value")
-    if (!value) return { ok: false, error: "Results is missing from the chain." }
+    const metricId = text(formData, "metricId") || study.primaryMetricId
+    const value =
+      study.graph.nodes.find((item) => item.kind === "value" && item.metricId === metricId) ??
+      study.graph.nodes.find((item) => item.kind === "value")
+    if (!value) return { ok: false, error: "Value is missing from the chain." }
     if (kind === "none") {
       value.conversion = { kind: "none" }
       value.title = "Not converted to money"
