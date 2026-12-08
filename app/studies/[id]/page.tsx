@@ -1,23 +1,11 @@
-import { notFound } from "next/navigation"
-import { analyze } from "@/lib/analysis"
-import { StatusBoard } from "@/components/status-board"
-import { liveLabel, steps } from "@/lib/progress"
+import { redirect } from "next/navigation"
+import { defaultMode } from "@/lib/status"
 import { getStudy } from "@/lib/store"
+import { notFound } from "next/navigation"
 
-export default async function OverviewPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StudyHome({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const study = getStudy(id)
   if (!study) notFound()
-  const report = analyze(study)
-  const flow = steps(study)
-  const next = flow.find((step) => !step.done) ?? flow[flow.length - 1]
-  const collecting = Boolean(liveLabel(study))
-  return (
-    <StatusBoard
-      study={study}
-      report={report}
-      nextHref={collecting ? `/studies/${study.id}/canvas?face=metrics` : next.href}
-      nextLabel={collecting ? "Add this week's data" : next.done ? "Open the report" : `Continue · ${next.label}`}
-    />
-  )
+  redirect(`/studies/${id}/canvas?mode=${defaultMode(study)}`)
 }

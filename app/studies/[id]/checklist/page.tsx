@@ -1,10 +1,6 @@
-import { notFound } from "next/navigation"
-import { ChecklistPanel } from "@/components/checklist-panel"
-import { getStudy } from "@/lib/store"
+import { redirect } from "next/navigation"
 
-export default async function ChecklistPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ChecklistRedirect({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const study = getStudy(id)
-  if (!study) notFound()
-  return <ChecklistPanel study={study} />
+  redirect(`/studies/${id}/canvas?mode=design&panel=checklist`)
 }

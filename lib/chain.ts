@@ -1,6 +1,12 @@
 import type { ChainEdge, ChainNode, InvestmentKind, Study, StudyGraph, UseThreshold } from "./types"
 
+/** Lowercase lead for mid-sentence use. Prefer modelHeading() when it starts a sentence or heading. */
 export const MODEL_NAME = "the HarrierStone model"
+
+/** Capitalized for the start of a sentence or heading. */
+export function modelHeading(): string {
+  return "The HarrierStone model"
+}
 
 export const CONDITION_ITEMS = [
   { id: "manager", title: "Manager support" },

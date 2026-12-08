@@ -1,5 +1,5 @@
 import type { Report } from "@/lib/analysis"
-import { MODEL_NAME } from "@/lib/chain"
+import { modelHeading } from "@/lib/chain"
 import type { Study } from "@/lib/types"
 
 function evidenceWord(evidence: Report["chain"]["links"][number]["evidence"]): string {
@@ -18,7 +18,7 @@ export function ChainView({ study, report }: { study: Study; report: Report }) {
   const line = `${use?.title ?? "Use"} -> ${outcomes.map((node) => node.title).join(", ") || "work outcomes"} -> ${value?.title ?? "value"}`
   return (
     <section className="card stack" aria-label="Chain view">
-      <h3 className="font-semibold">{MODEL_NAME}</h3>
+      <h3 className="font-semibold">{modelHeading()}</h3>
       <p className="text-sm">{line}</p>
       {report.chain.reason ? (
         <p className="text-sm">

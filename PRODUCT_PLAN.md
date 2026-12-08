@@ -27,10 +27,11 @@ The model measures what **each client defines** as productivity and value. Not e
 **Linking rules (the chain):**
 
 1. **People -> Use -> Work outcome.** Every work outcome is linked to the people whose use is expected to move it, and is measured on those same teams. An outcome with no linked use is not part of the study.
-2. **Work outcome -> Value.** Every work outcome reaches value in exactly one of three ways:
+2. **Work outcome -> Value.** Every work outcome has its own Value, reached in exactly one of three ways:
    - **Already in dollars** (for example, contractor or overtime spend).
    - **Converted:** outcome change x a rate. Every rate has a unit, a source, a date and a named owner who agreed to it (usually finance). Product defaults are labeled as defaults; clients can override them, and overrides are logged.
    - **Not converted:** the study reports cost per unit of outcome (cost-effectiveness) and lists the outcome as a non-dollar benefit. This is an honest end state, not a failure. Never invent a rate.
+   - **No double counting.** Values are not added together by default. The verdict's value check uses the primary outcome; other outcomes' values show beside it and join a total only when the study owner marks them as not overlapping (time to fill and recruiter hours per hire, for example, overlap).
 3. **Cost** attaches to the investment (seats, tokens, agent spend, training fees) and flows into Value.
 4. **Every link carries** a one-line rationale ("why we expect this use to move this outcome"), the mapped tasks it runs through, and, at Decide, an evidence status: **measured** (against a comparison group), **assumed** (an agreed rate, not measured) or **missing**.
 5. **The whole chain is pre-registered.** Nodes, links, the use threshold and conversion rates lock at go-live, not just the metrics. Amendments are logged and trigger the existing withhold rule.
@@ -57,6 +58,8 @@ Keep / expand / cut stays, and is still withheld under the existing rules. Every
 
 Use is never the headline result (principle 1 still holds). It is what makes a null result readable.
 
+The verdict sits at the end of the chain as its own **Verdict** node: keep / expand / cut, or withheld, with its reason. It is a node, not a new kind of verdict. Withheld verdicts are worded in plain language, never with internal labels.
+
 ### Agents
 
 An agent is a worker on the Use layer. Its "use" is its runs and its completion and hand-off rates; it is measured on the same work outcomes as people; its spend is its cost.
@@ -75,21 +78,37 @@ The model draws on long-standing training-evaluation practice, but it is our own
 
 ## 4. The core flow
 
-A study is built on **one continuous canvas**, not a series of pages. The user drags nodes onto the canvas and connects them, and the product checks the chain as they go. The study graph is the single source of truth: every other screen (team list, report, PDF) is a view of it.
+HarrierStone is **one canvas**. A study is a diagram of the HarrierStone model, built, watched and read in the same place. The study graph is the single source of truth: the report, the PDF and every list are views of it.
 
-**Node types:** Investment (what is rolled out, when, and its cost) · People (team, mapped role or agent) · Use · Work outcome · Value · Condition · Experience · Comparison (who goes first, who waits, staggered dates, power check).
+**Three modes on the same diagram:**
 
-**Allowed links:** Investment -> People · People -> Use -> Work outcome -> Value · Condition -> People or Use · Experience -> People · Comparison -> People. Anything else is refused with a plain-language reason.
+- **Design** — build and edit the chain. Everything is editable in place until lock.
+- **Live** — each node shows its data status: baseline weeks on file, use against the threshold, check-in response rate, the weekly outcome trend, open checklist items. Missing data says exactly what to upload.
+- **Read** — links show their evidence (measured, assumed, missing, broken), and the Verdict node shows the answer and its reason. Clicking any node or link shows its numbers.
 
-The same seven steps happen on the canvas:
+The checklist, node details and Kestrel open as panels over the canvas, not as separate pages. A study has one status (draft, ready to lock, live, ended), shown the same way everywhere.
 
-1. **Set up the study** — Investment node; a function template or Kestrel drafts a starter graph from a plain-language description.
-2. **Map roles** — People nodes come from the role map (the ontology: O*NET and ESCO tasks); the user reviews matches.
-3. **Choose outcomes and value** — Work outcome nodes from function templates or custom; each is connected to Use and to Value.
-4. **Capture the baseline** — nodes show baseline status as data arrives; baseline pulse.
-5. **Design the comparison** — Comparison node; warn when groups are too small; the power check shows on the node.
-6. **Lock and measure** — a "what's missing" panel must be clear before **Lock and go live**: every outcome linked to use and to value (or marked not converted), every group at 5 or more, a comparison exists, every rate has a source and an owner, the use threshold is set. After lock, the canvas is read-only and shows data status on each node.
-7. **Decide** — links show their evidence status and effect with a range; the verdict and its reason sit on the chain; the report opens with a one-page chain view.
+**Nodes (the names users see):** Investment · People · Use · Outcomes · Value · Verdict, plus lighter secondary nodes for Conditions and Experience. "Outcomes" is the canvas label for the Work outcomes layer; code keeps the neutral layer names.
+
+- **Investment:** the tool, agent or training; its cost; rollout dates; the study question.
+- **People:** groups in two visibly different lanes: rollout groups ("gets it first") and comparison groups ("waits"). Group size shows on the node, and the privacy floor is enforced.
+- **Use:** one per rollout group or agent, with its measure, cadence and use threshold.
+- **Outcomes:** unit, which direction is good, data source, primary or secondary. The power check shows on the outcome it applies to.
+- **Value:** one per outcome (already in dollars, converted with a rate, or not converted).
+- **Verdict:** the end of the chain.
+
+**Allowed links:**
+
+- Investment -> People: rollout groups only. In a staggered design, a waiting group joins on its later date.
+- People (rollout) -> Use -> Outcomes -> Value -> Verdict.
+- People (comparison) -> Outcomes: the outcomes that group is compared on.
+- Condition -> People or Use · Experience -> People.
+
+Anything else is refused with a plain-language reason. There is no separate Comparison node: the lanes and their dates are the comparison design.
+
+**Starting a rollout:** pick what the rollout is trying to learn, describe it in a sentence, and Kestrel or a starter template drafts the whole chain on the canvas. Company, owner, dates and other details are filled in on the Investment node, not in a long form up front.
+
+**Lock and go live:** a "what's missing" panel must be clear first: every outcome linked to use and to value (or marked not converted), every group at 5 or more, a comparison exists, every rate has a source and an owner, the use threshold is confirmed, the baseline is ready. After lock, Design is read-only; any change goes through a logged amendment that withholds the verdict.
 
 Provide a keyboard-usable outline view of the same graph for accessibility.
 
@@ -105,7 +124,7 @@ The MVP aims to cover all of these. Depth per area is the builder's call.
 | **Role mapping** | Map client roles to tasks automatically using the ontology (O*NET and ESCO task data); human review screen. Keep the mapping layer modular so the ontology can grow. |
 | **Pulse surveys** | Up to six items (quality, effectiveness, cognitive load, autonomy, usefulness, confidence), fixed across waves; validated I/O measures where possible; baseline + follow-up waves; delivered via email or Slack/Teams. Secondary: they explain the verdict, never decide it. |
 | **Study design** | Comparison groups or staggered rollout; sample-size/power check; the whole chain pre-registered (nodes, links, use threshold, conversion rates). |
-| **Study canvas** | One drag-and-drop canvas to build, lock, monitor and read a study. Templates and Kestrel produce starter graphs. Outline view for keyboard users. |
+| **Study canvas** | One canvas with three modes (Design, Live, Read) to build, lock, monitor and read a study. Templates and Kestrel produce starter graphs. Outline view for keyboard users. |
 | **Value conversion** | A rates library: unit, source, date and owner for every rate; defaults labeled; client overrides logged; cost-effectiveness when no credible rate exists. |
 | **Analysis** | Before/after with comparison (e.g., difference-in-differences); adoption segments (behavioral clustering of usage); cost per outcome for **human / human + AI / agent-only** work. Show ranges and confidence, not just point estimates. Per-link evidence status (measured / assumed / missing) and a verdict reason (use gap, outcome gap, value gap, chain holds). |
 | **Decision report** | Opens with a one-page chain view. One-page executive summary + drill-downs. Three lenses on the same data: people/adoption (CHRO), portfolio/spend (Head of AI), operations/throughput (COO). Export to PDF/slides. |
@@ -160,16 +179,22 @@ The MVP aims to cover all of these. Depth per area is the builder's call.
 - **Measurement model (December 2026):** HarrierStone's own three linked layers (Use -> Work outcomes -> Value) plus two secondary layers (Conditions, Experience). See section 2.
 - **Setup experience (December 2026):** one canvas; the study graph is the source of truth; pages become views of it.
 - **Verdict reasons (December 2026):** every keep / expand / cut names a use gap, outcome gap, value gap, or that the chain holds. A use gap is a reason on that verdict, not a separate verdict.
-- **Use threshold (December 2026):** every new study starts at 50%. For people, that means at least half of the group that got the tool uses it in a typical week, averaged over the measurement weeks. For an agent, the agent handles at least half of the eligible work items. The label is "HarrierStone default" (a judgment call, not a research standard). The user can change it. It stays on the "what's missing" list until the user confirms it. Locking the chain locks the threshold.
+- **Use threshold (December 2026):** every new study starts at 50%. For people, that means at least half of the group that got the tool uses it in a typical week, averaged over the measurement weeks. For an agent, the agent handles at least half of the eligible work items. The label is "HarrierStone default" (a judgment call, not a research standard). The user can change it. It stays on the "what's missing" list until the user confirms it. Locking the chain locks the threshold. The study owner also sets what counts as use (daily, weekly or monthly, matched to how often the work happens). A threshold more than 20 percentage points from the default needs a one-line reason, saved with the study; the report shows the threshold, the default, who set it and when, any reason, and the actual use rate.
 - **Conditions (December 2026):** the six check-in items stay the experience items (quality, effectiveness, cognitive load, autonomy, usefulness, confidence). Conditions are a setup checklist only.
 - **Ontology build (December 2026):** `OntologyThesis/` at the repo root is Paul Zhou's thesis ontology. He owns the intellectual property; HarrierStone uses it with his permission. The folder is gitignored. A build script reads the thesis files and writes one compact JSON into `data/ontology.json`, including the ontology git commit as its version. The role-mapping module reads that JSON. A title that matches an occupation in the JSON uses it; every other title uses the existing O*NET list. The role map shows the source as "Ontology" or "O*NET". Coverage grows by rerunning the script.
 - **Chain reason (December 2026):** a keep, expand, or cut names one reason. A use gap comes first, when use is under the confirmed bar. An outcome gap is next, when use cleared the bar and the outcome did not move in the agreed direction. A value gap is when the outcome moved and an agreed rate, or a metric already in dollars, does not cover the cost. A value marked not converted is a finished reading (cost per outcome) and can hold the chain. No reason is named while the verdict is withheld, including after an amendment.
 - **Report and check-ins (December 2026):** the decision report and PDF open with a one-page chain view. Experience check-ins are six fixed items (quality, effectiveness, cognitive load, autonomy, usefulness, confidence). Conditions are a study-owner checklist only. The public demo opens on a study canvas.
-- **Canvas-first rollout (December 2026):** a new rollout opens on the canvas. Users drag nodes from a palette, connect them, and edit each node in a side panel. The seven step pages become node panels and leave the sidebar; the sidebar is Canvas, Checklist, Live, and Report. Node names users see are Start, People, Metrics, and Results. Start holds the study question, the tool and its cost, and the comparison design. Use and the use threshold are fields inside People, not a separate node. Code keeps the neutral layer names. Implemented: sidebar is those four; old step routes redirect into the matching canvas face or report.
+- **Canvas-first rollout (December 2026, revised in the vision pass):** a new rollout opens on the canvas; users drag nodes from a palette, connect them, and edit each node in a panel; old step routes redirect. Superseded: the user-facing names Start / People / Metrics / Results, Use as a field inside People, the Comparison -> People link, and the four-item sidebar. Section 4 now governs: Investment · People · Use · Outcomes · Value · Verdict, Use as its own layer, comparison groups wired to outcomes, and one canvas with Design, Live and Read modes, with the checklist, node details and Kestrel as panels.
 - **Study questions (December 2026):** Start offers financial return, time to productivity, cost per outcome, and a work metric moved. Time to productivity is a new metric family (ramp time for new hires or new tool users). Implemented: `study.question`, `lib/starters.ts` (`applyStarter`, TTP metrics), new rollouts open on the canvas with a starter.
 - **Baseline (December 2026):** History and Data merge into the Metrics node, which asks whether past weeks are on file. With none, HarrierStone captures the baseline forward and go-live waits. The default is 4 weeks; the user can change it. Fewer than 4 weeks is allowed down to 2 (the estimate needs two) and is flagged on the checklist and in the power check. Implemented: `design.baselineMode` (`past` | `forward`), `design.plannedBaselineWeeks`, go-live gates on `baselineReady`, and the Metrics panel hosts Outcomes + Baseline + Measure.
 - **Checklist (December 2026):** one panel lists the recommended steps with check marks. Required items gate Lock and go live; recommended items (conditions, employee notice) show but do not block. Clicking an item selects the node that needs work. Implemented: `lib/checklist.ts`, `/checklist` route, canvas Checklist toggle, and `requiredChecklistGaps` on lock/go-live.
 - **Consulting in the product (December 2026):** not in the product yet. HarrierStone's guidance happens outside it.
+
+- **Value per outcome (December 2026):** one Value node per outcome. Values are not summed by default: the verdict's value check uses the primary outcome; other outcomes' values show beside it and join a total only when the study owner marks them as not overlapping.
+- **Verdict node (December 2026):** the end of the chain is a Verdict node showing keep / expand / cut or withheld, with its reason. It is a node, not a fifth verdict. Withheld verdicts are worded in plain language (no internal labels such as "Unmarked").
+- **Comparison wiring (December 2026):** only rollout groups connect to the Investment; comparison groups connect to the outcomes they are compared on. In a staggered design, the waiting group joins the Investment on its later date. There is no separate Comparison node.
+- **One status (December 2026):** a study has one status (draft, ready to lock, live, ended), and every screen shows the same label. Implemented: `lib/status.ts` (`studyStatus`, `statusLabel`), `stage()` aligned, Rollouts and the study chrome use the same four labels. Week progress and paused sit as detail under Live, not as a second status.
+- **Studio shell (December 2026):** the study screen is a full-width canvas with Design / Live / Read modes. Checklist, node details and Kestrel open as drawers. The old step sidebar is retired; `/studies/[id]` opens the canvas in the default mode for the study's status. "Unmarked" is replaced with "No decision yet". Headings use `modelHeading()` ("The HarrierStone model").
 
 ### Still open (December 2026)
 

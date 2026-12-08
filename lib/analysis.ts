@@ -147,7 +147,7 @@ function readingTitle(effect: Effect | null): string {
 
 function reportTitle(rules: string[], decision: Decision, effect: Effect | null): string {
   if (rules.includes("window_open")) return "Still measuring"
-  if (decision === "inconclusive") return effect?.did == null ? "Not enough on file" : "Unmarked"
+  if (decision === "inconclusive") return effect?.did == null ? "Not enough on file" : "No decision yet"
   return readingTitle(effect)
 }
 

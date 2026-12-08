@@ -276,7 +276,7 @@ function EffectTable({ effects, mark }: { effects: Effect[]; mark: boolean }) {
 function readEffect(effect: Effect, settled: boolean): string {
   if (effect.did == null) return "Not enough weeks"
   if (!effect.detectable) return "Range includes no change"
-  if (!settled) return "Unmarked"
+  if (!settled) return "No decision yet"
   return effect.favorable ? "Agreed direction" : "Other direction"
 }
 

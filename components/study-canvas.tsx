@@ -18,18 +18,16 @@ import {
   type OnNodeDrag,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
-import { Suspense, useCallback, useEffect, useMemo, useState, useActionState } from "react"
+import { useCallback, useEffect, useMemo, useState, useActionState } from "react"
 import { useSearchParams } from "next/navigation"
 import {
   addCanvasNode,
   connectChain,
   disconnectChain,
-  lockAndGoLive,
   moveChainNode,
   removeCanvasNode,
   setValueConversion,
 } from "@/app/actions"
-import { ChecklistPanel } from "@/components/checklist-panel"
 import {
   BaselinePanel,
   ConditionsPanel,
@@ -39,6 +37,7 @@ import {
   RolesPanel,
   SetupForm,
 } from "@/components/client"
+import { StudyWorkspace } from "@/components/study-workspace"
 import { Status, useRunner } from "@/components/use-runner"
 import {
   CANVAS_FACES,
@@ -48,7 +47,6 @@ import {
   faceOf,
   type CanvasFace,
 } from "@/lib/chain"
-import { requiredChecklistGaps, studyChecklist } from "@/lib/checklist"
 import type { Report } from "@/lib/analysis"
 import type { Occupation } from "@/lib/ontology"
 import type { Study, Template } from "@/lib/types"
@@ -62,16 +60,17 @@ type FaceNodeData = {
 }
 
 function faceColor(face: CanvasFace): string {
-  if (face === "start") return "#e4eef8"
-  if (face === "people") return "#f8efe4"
-  if (face === "metrics") return "#f6f2e2"
-  return "#ece4f8"
+  if (face === "start") return "#e8eef5"
+  if (face === "people") return "#f3ebe1"
+  if (face === "metrics") return "#f0eee4"
+  return "#ebe6f2"
 }
 
 function toFlowNode(node: Study["graph"]["nodes"][number], selected: boolean): Node<FaceNodeData> {
   const face = faceOf(node.kind) ?? "start"
   return {
     id: node.id,
+    type: "face",
     position: { x: node.x ?? 0, y: node.y ?? 0 },
     selected,
     data: {
@@ -83,23 +82,24 @@ function toFlowNode(node: Study["graph"]["nodes"][number], selected: boolean): N
     draggable: true,
     connectable: true,
     style: {
-      border: selected ? "2px solid #1f3a5f" : "1px solid #d8d8db",
-      borderRadius: 10,
+      border: selected ? "2px solid #243a55" : "1px solid #c9cdd4",
+      borderRadius: 12,
       background: faceColor(face),
-      width: 200,
+      width: 220,
       fontSize: 13,
-      padding: 10,
+      padding: 12,
+      boxShadow: selected ? "0 8px 24px rgba(28, 25, 22, 0.12)" : "0 1px 2px rgba(28, 25, 22, 0.04)",
     },
   }
 }
 
 function FaceNode({ data }: { data: FaceNodeData }) {
   return (
-    <div className="stack" style={{ gap: "0.15rem", position: "relative" }}>
-      <Handle type="target" position={Position.Left} />
-      <strong>{data.label}</strong>
-      <span className="text-xs text-muted">{data.subtitle}</span>
-      <Handle type="source" position={Position.Right} />
+    <div className="stack" style={{ gap: "0.2rem", position: "relative" }}>
+      <Handle type="target" position={Position.Left} className="studio-handle" />
+      <span className="studio-node-kicker">{data.label}</span>
+      <strong className="studio-node-title">{data.subtitle}</strong>
+      <Handle type="source" position={Position.Right} className="studio-handle" />
     </div>
   )
 }
@@ -112,7 +112,8 @@ function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number]): Edge {
     source: edge.from,
     target: edge.to,
     animated: edge.evidence === "missing",
-    label: edge.evidence === "missing" ? "link" : edge.evidence,
+    label: edge.evidence === "missing" ? undefined : edge.evidence,
+    style: { stroke: "#8a8f98", strokeWidth: 1.5 },
   }
 }
 
@@ -122,8 +123,8 @@ function ValuePanel({ study }: { study: Study }) {
   const [state, action, pending] = useActionState(setValueConversion, null)
   const rate = conversion.kind === "rate" ? conversion : null
   return (
-    <form action={action} className="card stack">
-      <h2 className="font-semibold">Results</h2>
+    <form action={action} className="stack">
+      <h2 className="font-semibold">Value</h2>
       <input type="hidden" name="id" value={study.id} />
       <label className="field">
         <span>How value is read</span>
@@ -136,7 +137,7 @@ function ValuePanel({ study }: { study: Study }) {
       <div className="grid-2">
         <label className="field">
           <span>Rate amount</span>
-          <input className="input" name="amount" type="number" min={0.01} step={0.01} defaultValue={rate?.amount ?? ""} placeholder="Only if using a rate" />
+          <input className="input" name="amount" type="number" min={0.01} step={0.01} defaultValue={rate?.amount ?? ""} />
         </label>
         <label className="field">
           <span>Unit</span>
@@ -144,24 +145,89 @@ function ValuePanel({ study }: { study: Study }) {
         </label>
         <label className="field">
           <span>Source</span>
-          <input className="input" name="source" defaultValue={rate?.source ?? ""} placeholder="Finance note, payroll export…" />
+          <input className="input" name="source" defaultValue={rate?.source ?? ""} />
         </label>
         <label className="field">
           <span>Owner</span>
-          <input className="input" name="owner" defaultValue={rate?.owner ?? ""} placeholder="Who stands behind this rate" />
+          <input className="input" name="owner" defaultValue={rate?.owner ?? ""} />
         </label>
         <label className="field">
           <span>Date</span>
           <input className="input" name="date" type="date" defaultValue={rate?.date?.slice(0, 10) ?? ""} />
         </label>
       </div>
-      <p className="form-note">HarrierStone never invents a dollar rate. Leave value unconverted when finance has not supplied one.</p>
+      <p className="form-note">HarrierStone never invents a dollar rate.</p>
       {state && !state.ok && <p className="form-error">{state.error}</p>}
-      {state?.ok && <p className="form-note">Saved.</p>}
       <button className="btn btn-ghost" disabled={pending || study.design.locked} type="submit">
         Save value
       </button>
     </form>
+  )
+}
+
+function DetailBody({
+  study,
+  selectedFace,
+  occupations,
+  templates,
+  connections,
+  balance,
+  postAlreadyIn,
+  report,
+}: {
+  study: Study
+  selectedFace: CanvasFace | null
+  occupations: Occupation[]
+  templates: Template[]
+  connections: Record<string, SourceConnection>
+  balance: string | null
+  postAlreadyIn: boolean
+  report: Report
+}) {
+  if (!selectedFace) {
+    return <p className="text-sm text-muted">Select a node on the canvas to edit it here.</p>
+  }
+  if (selectedFace === "start") {
+    return (
+      <div className="stack">
+        <SetupForm study={study} />
+        <DesignPanel study={study} balance={balance} postAlreadyIn={postAlreadyIn} />
+      </div>
+    )
+  }
+  if (selectedFace === "people") {
+    return (
+      <div className="stack">
+        <RolesPanel study={study} occupations={occupations} />
+        <ConditionsPanel study={study} />
+      </div>
+    )
+  }
+  if (selectedFace === "metrics") {
+    return (
+      <div className="stack">
+        <OutcomesPanel study={study} templates={templates} />
+        <BaselinePanel study={study} connections={connections} />
+        <MeasurePanel study={study} connections={connections} />
+      </div>
+    )
+  }
+  return (
+    <div className="stack">
+      <ValuePanel study={study} />
+      <article className="stack">
+        <h2 className="font-semibold">Chain reading</h2>
+        <p className="text-sm">
+          {report.chain.reason ? (
+            <>
+              <strong>{report.chain.label}.</strong> {report.chain.detail}
+            </>
+          ) : (
+            "The reason appears once this rollout reaches keep, expand, or cut."
+          )}
+        </p>
+      </article>
+    </div>
   )
 }
 
@@ -184,12 +250,10 @@ function CanvasBoard({
 }) {
   const graph = study.graph
   const locked = Boolean(study.design.locked)
-  const requiredGaps = requiredChecklistGaps(study)
-  const checklist = studyChecklist(study)
   const search = useSearchParams()
   const faceParam = search.get("face") as CanvasFace | null
   const { run, pending, error, warnings } = useRunner()
-  const { screenToFlowPosition } = useReactFlow()
+  const { screenToFlowPosition, fitView } = useReactFlow()
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (faceParam && CANVAS_FACES.some((item) => item.face === faceParam)) {
       const match = graph.nodes.find((node) => faceOf(node.kind) === faceParam)
@@ -197,12 +261,11 @@ function CanvasBoard({
     }
     return graph.nodes.find((node) => node.kind === "investment")?.id ?? null
   })
-  const [showChecklist, setShowChecklist] = useState(false)
+  const [outline, setOutline] = useState(false)
 
-  function selectFace(face: CanvasFace) {
+  function selectFace(face: string) {
     const match = graph.nodes.find((node) => faceOf(node.kind) === face)
     if (match) setSelectedId(match.id)
-    setShowChecklist(false)
   }
 
   useEffect(() => {
@@ -212,12 +275,8 @@ function CanvasBoard({
   }, [faceParam, graph.nodes])
 
   const initialNodes = useMemo(
-    () =>
-      canvasNodes(graph).map((node) => ({
-        ...toFlowNode(node, node.id === selectedId),
-        type: "face" as const,
-      })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once; sync via effect when study graph changes
+    () => canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once
     [],
   )
   const initialEdges = useMemo(() => canvasEdges(graph).map(toFlowEdge), [])
@@ -225,7 +284,7 @@ function CanvasBoard({
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
 
   useEffect(() => {
-    setNodes(canvasNodes(graph).map((node) => ({ ...toFlowNode(node, node.id === selectedId), type: "face" as const })))
+    setNodes(canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId)))
     setEdges(canvasEdges(graph).map(toFlowEdge))
   }, [graph, selectedId, setNodes, setEdges])
 
@@ -235,10 +294,7 @@ function CanvasBoard({
   const onConnect = useCallback(
     (conn: Connection) => {
       if (!conn.source || !conn.target || locked) return
-      run(async () => {
-        const result = await connectChain(study.id, conn.source!, conn.target!)
-        return result
-      })
+      run(async () => connectChain(study.id, conn.source!, conn.target!))
     },
     [locked, run, study.id],
   )
@@ -291,160 +347,96 @@ function CanvasBoard({
     })
   }
 
+  const detail = (
+    <DetailBody
+      study={study}
+      selectedFace={selectedFace}
+      occupations={occupations}
+      templates={templates}
+      connections={connections}
+      balance={balance}
+      postAlreadyIn={postAlreadyIn}
+      report={report}
+    />
+  )
+
   return (
-    <div className="stack">
-      <header className="row justify-between">
-        <div>
-          <h1 className="screen-title">Canvas</h1>
-          <p className="screen-note">Drag Start → People → Metrics → Results. Click a node to edit it. Positions are saved.</p>
+    <StudyWorkspace study={study} report={report} onSelectFace={selectFace} detail={detail}>
+      <div className="studio-canvas-tools no-print">
+        <div className="studio-palette">
+          {CANVAS_FACES.map((item) => (
+            <div
+              key={item.face}
+              className="studio-palette-item"
+              draggable={!locked}
+              onDragStart={(event) => onDragStart(event, item.face)}
+              style={{ background: faceColor(item.face) }}
+              title={item.hint}
+            >
+              <strong>{item.label}</strong>
+            </div>
+          ))}
         </div>
         <div className="row">
-          <button className="btn btn-ghost" disabled={pending || locked || !selected || selected.kind === "investment" || selected.kind === "value"} onClick={removeSelected}>
-            Remove node
+          <button type="button" className="btn btn-ghost" onClick={() => fitView({ padding: 0.2, duration: 200 })}>
+            Fit to screen
           </button>
-          <button className="btn btn-ghost" type="button" onClick={() => setShowChecklist((open) => !open)}>
-            {showChecklist ? "Hide checklist" : "Checklist"}
+          <button type="button" className={outline ? "btn" : "btn btn-ghost"} onClick={() => setOutline((value) => !value)}>
+            Outline
           </button>
-          <button className="btn" disabled={pending || locked || requiredGaps.length > 0} onClick={() => run(() => lockAndGoLive(study.id))}>
-            {locked ? "Locked" : "Lock and go live"}
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={pending || locked || !selected || selected.kind === "investment" || selected.kind === "value"}
+            onClick={removeSelected}
+          >
+            Remove
           </button>
         </div>
-      </header>
-
-      <div className="row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
-        {CANVAS_FACES.map((item) => (
-          <div
-            key={item.face}
-            className="card"
-            draggable={!locked}
-            onDragStart={(event) => onDragStart(event, item.face)}
-            style={{
-              cursor: locked ? "default" : "grab",
-              padding: "0.65rem 0.9rem",
-              background: faceColor(item.face),
-              minWidth: 140,
-            }}
-            title={item.hint}
-          >
-            <strong>{item.label}</strong>
-            <p className="text-xs text-muted">{item.hint}</p>
-          </div>
-        ))}
       </div>
 
-      <div className="grid-2" style={{ alignItems: "start" }}>
-        <section className="card stack" style={{ minHeight: 560 }}>
-          <div style={{ height: 520 }} onDragOver={onDragOver} onDrop={onDrop}>
-            <ReactFlow
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              onNodesChange={onNodesChange}
-              onEdgesChange={onEdgesChange}
-              onConnect={onConnect}
-              onNodeClick={onNodeClick}
-              onNodeDragStop={onNodeDragStop}
-              onEdgeDoubleClick={(_, edge) => removeEdge(edge.id)}
-              onPaneClick={() => setSelectedId(null)}
-              fitView
-              panOnScroll
-              nodesDraggable={!locked}
-              nodesConnectable={!locked}
-              edgesReconnectable={!locked}
-            >
-              <MiniMap zoomable pannable />
-              <Controls />
-              <Background />
-            </ReactFlow>
-          </div>
-          <p className="form-note">Drag a step from the palette onto the board. Double-click a link to remove it. The canvas is read-only after lock.</p>
-        </section>
-
-        <section className="stack">
-          {showChecklist ? (
-            <ChecklistPanel study={study} onSelectFace={selectFace} />
-          ) : (
-            <article className="card stack">
-              <h2 className="font-semibold">Checklist</h2>
-              {requiredGaps.length === 0 ? (
-                <p className="text-sm">Required steps are complete. Recommended items still help a reliable study.</p>
-              ) : (
-                <ul className="list-disc space-y-1 pl-5 text-sm">
-                  {checklist
-                    .filter((item) => item.kind === "required" && !item.done)
-                    .map((item) => (
-                      <li key={item.id}>
-                        <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => selectFace(item.face)}>
-                          {item.label}: {item.detail}
-                        </button>
-                      </li>
-                    ))}
-                </ul>
-              )}
-              <button type="button" className="btn btn-ghost" onClick={() => setShowChecklist(true)}>
-                Open full checklist
-              </button>
-            </article>
-          )}
-
-          {!selectedFace && !showChecklist && (
-            <article className="card stack">
-              <h2 className="font-semibold">Edit a node</h2>
-              <p className="text-sm">Click Start, People, Metrics, or Results on the canvas to open its panel.</p>
-            </article>
-          )}
-
-          {selectedFace === "start" && (
-            <div className="stack">
-              <article className="card stack">
-                <h2 className="font-semibold">Start</h2>
-                <SetupForm study={study} />
-              </article>
-              <DesignPanel study={study} balance={balance} postAlreadyIn={postAlreadyIn} />
-            </div>
-          )}
-
-          {selectedFace === "people" && (
-            <div className="stack">
-              <article className="card stack">
-                <h2 className="font-semibold">People</h2>
-                <p className="form-note">Use sits with the people who got the tool. Confirm the use bar when you confirm groups.</p>
-              </article>
-              <RolesPanel study={study} occupations={occupations} />
-              <ConditionsPanel study={study} />
-            </div>
-          )}
-
-          {selectedFace === "metrics" && (
-            <div className="stack">
-              <OutcomesPanel study={study} templates={templates} />
-              <BaselinePanel study={study} connections={connections} />
-              <MeasurePanel study={study} connections={connections} />
-            </div>
-          )}
-
-          {selectedFace === "results" && (
-            <div className="stack">
-              <ValuePanel study={study} />
-              <article className="card stack">
-                <h2 className="font-semibold">Chain reading</h2>
-                <p className="text-sm">
-                  {report.chain.reason ? (
-                    <>
-                      <strong>{report.chain.label}.</strong> {report.chain.detail}
-                    </>
-                  ) : (
-                    "The reason appears once this rollout reaches keep, expand, or cut."
-                  )}
-                </p>
-              </article>
-            </div>
-          )}
-
-          <Status error={error} warnings={warnings} />
-        </section>
+      <div className="studio-flow" onDragOver={onDragOver} onDrop={onDrop}>
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onConnect={onConnect}
+          onNodeClick={onNodeClick}
+          onNodeDragStop={onNodeDragStop}
+          onEdgeDoubleClick={(_, edge) => removeEdge(edge.id)}
+          onPaneClick={() => setSelectedId(null)}
+          fitView
+          panOnScroll
+          minZoom={0.25}
+          nodesDraggable={!locked}
+          nodesConnectable={!locked}
+          edgesReconnectable={!locked}
+          proOptions={{ hideAttribution: true }}
+        >
+          <MiniMap pannable zoomable />
+          <Controls showInteractive={false} />
+          <Background gap={22} size={1} color="#d8d6d0" />
+        </ReactFlow>
       </div>
-    </div>
+
+      {outline && (
+        <nav className="studio-outline" aria-label="Chain outline">
+          <h2 className="font-semibold">Outline</h2>
+          <ul>
+            {canvasNodes(graph).map((node) => (
+              <li key={node.id}>
+                <button type="button" className={node.id === selectedId ? "on" : undefined} onClick={() => setSelectedId(node.id)}>
+                  {faceLabel(faceOf(node.kind) ?? "start")}: {node.title}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      <Status error={error} warnings={warnings} />
+    </StudyWorkspace>
   )
 }
 
@@ -459,9 +451,7 @@ export function StudyCanvas(props: {
 }) {
   return (
     <ReactFlowProvider>
-      <Suspense fallback={<p className="screen-note">Loading the canvas…</p>}>
-        <CanvasBoard {...props} />
-      </Suspense>
+      <CanvasBoard {...props} />
     </ReactFlowProvider>
   )
 }

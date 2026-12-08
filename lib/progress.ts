@@ -38,7 +38,7 @@ export type RolloutPhase = "draft" | "live" | "paused" | "ended"
 export function rolloutPhase(study: Study): RolloutPhase {
   if (rolloutFinished(study)) return "ended"
   if (study.pausedAt) return "paused"
-  if (study.wentLiveAt || liveLabel(study)) return "live"
+  if (study.wentLiveAt || study.design.locked) return "live"
   return "draft"
 }
 
@@ -144,58 +144,31 @@ function spanThroughWeek(start: string, end: string): string {
   return `${shortDate(start)}, ${start.slice(0, 4)} – ${shortDate(last)}, ${last.slice(0, 4)}`
 }
 
+/** @deprecated Sidebar steps retired. Canvas modes replace them. Kept for any deep links. */
 export function steps(study: Study): StepState[] {
   const id = study.id
-  const weeks = weekCounts(study)
-  const missing = validateChain(study.graph, study.privacyFloor).length
-  const checklistDone = missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed
-  const live = Boolean(study.wentLiveAt || liveLabel(study))
-  const phase = rolloutPhase(study)
   return [
     {
       id: "canvas",
       href: `/studies/${id}/canvas`,
       label: "Canvas",
-      done: study.design.locked && missing === 0,
-      mark: study.design.locked ? "done" : missing === 0 ? "saved" : null,
-      hint: missing === 0 ? (study.design.locked ? "Locked" : "Ready to lock") : `${missing} items missing`,
-    },
-    {
-      id: "checklist",
-      href: `/studies/${id}/checklist`,
-      label: "Checklist",
-      done: checklistDone,
-      mark: checklistDone ? "done" : null,
-      hint: checklistDone ? "Required steps complete" : "Recommended steps for a reliable study",
-    },
-    {
-      id: "live",
-      href: `/studies/${id}`,
-      label: "Live",
-      done: phase === "ended" || (live && weeks.post > 0),
-      mark: phase === "ended" ? "done" : live ? "saved" : null,
-      hint: liveLabel(study) ?? (live ? "Collecting" : "Not live yet"),
-    },
-    {
-      id: "report",
-      href: `/studies/${id}/report`,
-      label: "Report",
-      done: phase === "ended",
-      mark: phase === "ended" ? "done" : weeks.post >= 2 ? "saved" : null,
-      hint: phase === "ended" ? "Window closed" : "The change and the range",
+      done: study.design.locked,
+      mark: study.design.locked ? "done" : null,
+      hint: "The study diagram",
     },
   ]
 }
 
+/**
+ * Same label everywhere: Draft · Ready to lock · Live · Ended.
+ * Kept in sync with studyStatus in lib/status.ts (avoids a circular import with checklist).
+ */
 export function stage(study: Study): { label: string; tone: "good" | "warn" | "neutral" } {
-  const weeks = weekCounts(study)
-  if (windowClosed(study) && study.metricsLocked && study.design.locked && weeks.pre >= 2 && weeks.post >= 2) {
-    return { label: "Outcome ready", tone: "good" }
+  if (rolloutFinished(study)) return { label: "Ended", tone: "good" }
+  if (study.wentLiveAt || study.design.locked) return { label: "Live", tone: "warn" }
+  const missing = validateChain(study.graph, study.privacyFloor).length
+  if (missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed) {
+    return { label: "Ready to lock", tone: "warn" }
   }
-  const live = liveLabel(study)
-  if (live) return { label: live, tone: "warn" }
-  if (study.design.locked) return { label: "Measuring", tone: "warn" }
-  if (study.metricsLocked) return { label: "Set the groups", tone: "neutral" }
-  if (study.roles.length > 0) return { label: "Choose metrics", tone: "neutral" }
-  return { label: "Setting up", tone: "neutral" }
+  return { label: "Draft", tone: "neutral" }
 }

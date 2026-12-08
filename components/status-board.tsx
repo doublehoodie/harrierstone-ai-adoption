@@ -1,6 +1,6 @@
 import Link from "next/link"
 import type { Report } from "@/lib/analysis"
-import { MODEL_NAME, thresholdLabel, validateChain } from "@/lib/chain"
+import { modelHeading, thresholdLabel, validateChain } from "@/lib/chain"
 import { ChartLegend, CompareChart } from "@/components/charts"
 import { DecisionBanner } from "@/components/decision-view"
 import { WarRoom } from "@/components/war-room"
@@ -60,7 +60,7 @@ export function StatusBoard({
         <Stat
           label="Change"
           value={primary?.did == null ? "—" : formatChange(primary.did, primary.unit)}
-          note={unmarked ? (live ? "Still measuring" : "Unmarked") : (primary?.name ?? "No metric yet")}
+          note={unmarked ? (live ? "Still measuring" : "No decision yet") : (primary?.name ?? "No metric yet")}
           tone={readingClass(primary, !unmarked)}
         />
         <Stat
@@ -159,7 +159,7 @@ function ChainCard({ study, report }: { study: Study; report: Report }) {
   }
   return (
     <section className="card stack">
-      <h2 className="font-semibold">{MODEL_NAME}</h2>
+      <h2 className="font-semibold">{modelHeading()}</h2>
       <p className="text-sm">{thresholdLabel(study.useThreshold)}</p>
       <ul className="list-disc space-y-1 pl-5 text-sm">
         <li>{line("investment", "Investment")}</li>

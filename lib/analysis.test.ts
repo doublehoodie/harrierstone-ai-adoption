@@ -231,7 +231,7 @@ describe("demo studies", () => {
     assert.ok(study)
     const report = analyze(study)
     assert.equal(report.decision, "inconclusive")
-    assert.equal(report.title, "Unmarked")
+    assert.equal(report.title, "No decision yet")
     assert.equal(readingClass(report.primary, report.decision !== "inconclusive"), "")
   })
 

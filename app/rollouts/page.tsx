@@ -6,7 +6,8 @@ import { StudyMenu } from "@/components/study-menu"
 import { WarRoom } from "@/components/war-room"
 import { formatChange, formatRange, readingClass } from "@/lib/format"
 import { lockedBeforeGoLive } from "@/lib/method"
-import { liveLabel, rolloutPhase, rolloutWindow, stage } from "@/lib/progress"
+import { liveLabel, rolloutPhase, rolloutWindow } from "@/lib/progress"
+import { statusLabel, statusTone, studyStatus } from "@/lib/status"
 import { listStudies } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Study } from "@/lib/types"
@@ -37,11 +38,11 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
         <div className="study-shell">
           <nav className="study-nav" aria-label="Studies">
             {studies.map((study) => {
-              const where = stage(study)
+              const status = studyStatus(study)
               const phase = rolloutPhase(study)
               const active = study.id === selected?.id
-              const flag = phase === "ended" ? "Ended" : phase === "paused" ? "Paused" : phase === "live" ? "Live" : where.label
-              const tone = phase === "ended" ? "ended" : phase === "paused" ? "warn" : phase === "live" ? "good" : where.tone
+              const flag = study.pausedAt && status === "live" ? "Paused" : statusLabel(status)
+              const tone = statusTone(status)
               return (
                 <div key={study.id} className={active ? "study-pick active" : "study-pick"}>
                   <Link href={`/rollouts?study=${study.id}`} className="study-pick-link" aria-current={active ? "page" : undefined}>
@@ -91,7 +92,7 @@ function FinishedStudy({ study, report }: { study: Study; report: Report }) {
       {when ? <p className="text-sm text-muted">{when}</p> : null}
       {primary?.did != null &&
         (report.decision === "inconclusive" ? (
-          <p>{`Unmarked. ${primary.name} is ${formatChange(primary.did, primary.unit)}${primary.ciLow != null && primary.ciHigh != null ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})` : ""}.`}</p>
+          <p>{`No decision yet. ${primary.name} is ${formatChange(primary.did, primary.unit)}${primary.ciLow != null && primary.ciHigh != null ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})` : ""}.`}</p>
         ) : (
           <p className={readingClass(primary, true)}>{`${primary.name} is ${formatChange(primary.did, primary.unit)}${primary.ciLow != null && primary.ciHigh != null ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})` : ""}.`}</p>
         ))}
