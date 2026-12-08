@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState } from "react"
+import { useActionState, useState } from "react"
 import {
   acceptHighConfidence,
   acceptRole,
@@ -83,12 +83,71 @@ export function ResetDemos() {
 
 export function NewStudyForm({ defaultDate }: { defaultDate: string }) {
   const [state, action, pending] = useActionState(createStudy, empty)
+  const [question, setQuestion] = useState("")
+  const hint = STUDY_QUESTIONS.find((item) => item.id === question)?.hint
   return (
     <form action={action} className="stack">
-      <StudyFields defaultDate={defaultDate} requireQuestion />
+      <input type="hidden" name="rolloutDate" value={defaultDate} />
+      <input type="hidden" name="company" value="Your company" />
+      <input type="hidden" name="owner" value="Study owner" />
+      <input type="hidden" name="population" value="The people in this rollout" />
+      <input type="hidden" name="investmentKind" value="seats" />
+      <label className="field">
+        <span>What this rollout is trying to learn</span>
+        <select
+          className="input"
+          name="question"
+          required
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+        >
+          <option value="" disabled>
+            Choose…
+          </option>
+          {STUDY_QUESTIONS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {hint && <p className="form-note">{hint}</p>}
+      <label className="field">
+        <span>Describe the rollout in one sentence</span>
+        <textarea
+          className="input"
+          name="summary"
+          required
+          placeholder="Cursor for platform engineering; hold mobile and security back."
+        />
+      </label>
+      <div className="grid-2">
+        <label className="field">
+          <span>Study name</span>
+          <input className="input" name="name" required placeholder="Cursor for platform" />
+        </label>
+        <label className="field">
+          <span>Tool or agent</span>
+          <input className="input" name="tool" required placeholder="Cursor" />
+        </label>
+        <label className="field">
+          <span>Function</span>
+          <select className="input" name="functionId" defaultValue="engineering">
+            <option value="hr">HR</option>
+            <option value="engineering">Engineering</option>
+            <option value="support">Customer support</option>
+            <option value="sales">Sales</option>
+            <option value="finance">Finance and ops</option>
+            <option value="marketing">Marketing</option>
+          </select>
+        </label>
+      </div>
+      <p className="form-note">
+        A starter drafts the chain. Company, owner, dates and cost live on the Investment node. Open Kestrel from the canvas to refine the same sentence.
+      </p>
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       <button className="btn" disabled={pending} type="submit">
-        {pending ? "Creating…" : "Open on the canvas"}
+        {pending ? "Opening…" : "Open starter on the canvas"}
       </button>
     </form>
   )
