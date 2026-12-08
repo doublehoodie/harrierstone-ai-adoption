@@ -1774,30 +1774,52 @@ fieldset.stack {
 }
 
 .studio-handle {
-  width: 8px !important;
-  height: 8px !important;
+  width: 9px !important;
+  height: 9px !important;
   background: #fff !important;
   border: 1.5px solid var(--studio-accent) !important;
 }
 
+.studio-node-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  position: relative;
+  min-height: 100%;
+}
+
 .studio-node-kicker {
-  font-size: 0.68rem;
-  letter-spacing: 0.06em;
+  font-size: 0.72rem;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
   color: var(--studio-muted);
 }
 
+.studio-node-lane {
+  font-size: 0.75rem;
+  color: var(--studio-muted);
+}
+
 .studio-node-title {
-  font-size: 0.95rem;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
+  font-size: 1.05rem;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .studio-node-status {
-  margin-top: 0.2rem;
-  font-size: 0.72rem;
+  margin-top: 0.1rem;
+  font-size: 0.78rem;
   color: #5e5a54;
   letter-spacing: 0.01em;
+}
+
+.studio-flow .react-flow__edge-text {
+  font-size: 11px;
+}
+
+.studio-flow .react-flow__edge-textbg {
+  fill: #fcfbf9;
 }
 
 .studio-outline {

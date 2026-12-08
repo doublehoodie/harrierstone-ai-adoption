@@ -56,23 +56,26 @@ const KIND_NAME: Record<ChainNode["kind"], string> = {
   comparison: "a comparison",
 }
 
-/** Layer columns left → right. */
+/** Layer columns left → right. Spaced for readable node cards (~260px wide). */
 export const LAYER_X: Record<ChainNode["kind"], number> = {
-  investment: 40,
-  people: 280,
-  use: 520,
-  outcome: 760,
-  value: 1000,
-  verdict: 1240,
-  condition: 280,
-  experience: 280,
-  comparison: 40,
+  investment: 48,
+  people: 360,
+  use: 680,
+  outcome: 1000,
+  value: 1320,
+  verdict: 1640,
+  condition: 360,
+  experience: 360,
+  comparison: 48,
 }
 
+const ROW = 148
+const SECONDARY_ROW = 100
+
 const LANE = {
-  treatmentTop: 120,
-  controlTop: 420,
-  secondaryTop: 40,
+  treatmentTop: 140,
+  controlTop: 520,
+  secondaryTop: 36,
 } as const
 
 export function layerLabel(kind: ChainNode["kind"]): string {
@@ -177,19 +180,19 @@ export function layoutGraph(nodes: ChainNode[]): ChainNode[] {
   const placed = new Map<string, { x: number; y: number }>()
 
   for (const item of nodes.filter((n) => n.kind === "investment")) {
-    placed.set(item.id, { x: LAYER_X.investment, y: LANE.treatmentTop + 40 })
+    placed.set(item.id, { x: LAYER_X.investment, y: LANE.treatmentTop + 56 })
   }
-  treatment.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.treatmentTop + index * 100 }))
-  control.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.controlTop + index * 100 }))
-  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.controlTop + 220 + index * 100 }))
-  uses.forEach((item, index) => placed.set(item.id, { x: LAYER_X.use, y: LANE.treatmentTop + index * 100 }))
-  outcomes.forEach((item, index) => placed.set(item.id, { x: LAYER_X.outcome, y: LANE.treatmentTop + index * 110 }))
-  values.forEach((item, index) => placed.set(item.id, { x: LAYER_X.value, y: LANE.treatmentTop + index * 110 }))
+  treatment.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.treatmentTop + index * ROW }))
+  control.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.controlTop + index * ROW }))
+  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.controlTop + 280 + index * ROW }))
+  uses.forEach((item, index) => placed.set(item.id, { x: LAYER_X.use, y: LANE.treatmentTop + index * ROW }))
+  outcomes.forEach((item, index) => placed.set(item.id, { x: LAYER_X.outcome, y: LANE.treatmentTop + index * ROW }))
+  values.forEach((item, index) => placed.set(item.id, { x: LAYER_X.value, y: LANE.treatmentTop + index * ROW }))
   for (const item of nodes.filter((n) => n.kind === "verdict")) {
-    placed.set(item.id, { x: LAYER_X.verdict, y: LANE.treatmentTop + 40 })
+    placed.set(item.id, { x: LAYER_X.verdict, y: LANE.treatmentTop + 56 })
   }
-  conditions.forEach((item, index) => placed.set(item.id, { x: LAYER_X.condition - 40, y: LANE.secondaryTop + index * 72 }))
-  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience + 120, y: LANE.secondaryTop + index * 72 }))
+  conditions.forEach((item, index) => placed.set(item.id, { x: LAYER_X.condition - 48, y: LANE.secondaryTop + index * SECONDARY_ROW }))
+  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience + 160, y: LANE.secondaryTop + index * SECONDARY_ROW }))
 
   return nodes.map((item) => {
     const spot = placed.get(item.id) ?? { x: LAYER_X[item.kind], y: 180 }

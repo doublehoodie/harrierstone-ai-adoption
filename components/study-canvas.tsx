@@ -121,23 +121,24 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
     connectable: true,
     style: {
       border: selected ? "2px solid #243a55" : secondary ? "1px dashed #c9cdd4" : "1px solid #c9cdd4",
-      borderRadius: 12,
+      borderRadius: 14,
       background: kindColor(node.kind, node.arm),
-      width: secondary ? 160 : 220,
-      opacity: secondary ? 0.85 : 1,
-      fontSize: 13,
-      padding: 12,
-      boxShadow: selected ? "0 8px 24px rgba(28, 25, 22, 0.12)" : "0 1px 2px rgba(28, 25, 22, 0.04)",
+      width: secondary ? 188 : 268,
+      minHeight: secondary ? 72 : 92,
+      opacity: secondary ? 0.9 : 1,
+      fontSize: 14,
+      padding: secondary ? "12px 14px" : "14px 16px",
+      boxShadow: selected ? "0 10px 28px rgba(28, 25, 22, 0.14)" : "0 2px 6px rgba(28, 25, 22, 0.06)",
     },
   }
 }
 
 function LayerNode({ data }: { data: LayerNodeData }) {
   return (
-    <div className="stack" style={{ gap: "0.15rem", position: "relative" }}>
+    <div className="studio-node-body">
       <Handle type="target" position={Position.Left} className="studio-handle" />
       <span className="studio-node-kicker">{data.label}</span>
-      {data.lane && <span className="text-xs text-muted">{data.lane}</span>}
+      {data.lane && <span className="studio-node-lane">{data.lane}</span>}
       <strong className="studio-node-title">{data.subtitle}</strong>
       {data.status && <span className="studio-node-status">{data.status}</span>}
       <Handle type="source" position={Position.Right} className="studio-handle" />
@@ -155,20 +156,21 @@ function evidenceLabel(evidence: NonNullable<ReturnType<typeof canvasEdges>[numb
 }
 
 function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], mode: CanvasMode): Edge {
-  const evidence = edge.evidence ? evidenceLabel(edge.evidence) : null
-  const label =
-    mode === "read"
-      ? evidence ?? edge.rationale?.slice(0, 42)
-      : edge.rationale?.slice(0, 42) || (edge.evidence === "missing" ? undefined : evidence ?? undefined)
+  // Rationale lives in the detail panel — long labels crowd the diagram.
+  const label = mode === "read" && edge.evidence ? evidenceLabel(edge.evidence) : undefined
   return {
     id: edge.id,
     source: edge.from,
     target: edge.to,
     animated: edge.evidence === "missing",
     label,
+    labelStyle: { fontSize: 11, fill: "#5e5a54", fontWeight: 600 },
+    labelBgStyle: { fill: "#fcfbf9", fillOpacity: 0.92 },
+    labelBgPadding: [4, 6] as [number, number],
+    labelBgBorderRadius: 4,
     style: {
       stroke: edge.evidence === "broken" ? "#9d4328" : "#8a8f98",
-      strokeWidth: 1.5,
+      strokeWidth: 1.75,
       strokeDasharray: edge.evidence === "assumed" ? "6 4" : undefined,
     },
   }
@@ -580,7 +582,7 @@ function CanvasBoard({
           ))}
         </div>
         <div className="row">
-          <button type="button" className="btn btn-ghost" onClick={() => fitView({ padding: 0.2, duration: 200 })}>
+          <button type="button" className="btn btn-ghost" onClick={() => fitView({ padding: 0.22, maxZoom: 0.9, duration: 200 })}>
             Fit to screen
           </button>
           <button type="button" className="btn btn-ghost" disabled={pending || locked} onClick={tidy}>
@@ -620,8 +622,10 @@ function CanvasBoard({
             setSelectedEdgeId(null)
           }}
           fitView
+          fitViewOptions={{ padding: 0.22, maxZoom: 0.9 }}
           panOnScroll
-          minZoom={0.25}
+          minZoom={0.4}
+          maxZoom={1.4}
           nodesDraggable={!locked}
           nodesConnectable={!locked}
           edgesReconnectable={!locked}
