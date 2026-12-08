@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib"
 import { analyze } from "./analysis"
+import { modelHeading } from "./chain"
 import { formatDelta, formatMoney, formatPct, formatRange, formatValue, plural } from "./format"
 import { FUNCTION_LABEL } from "./templates"
 import type { Study } from "./types"
@@ -26,14 +27,24 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
     report.decision !== "inconclusive" && report.primary?.detectable ? (report.primary.favorable ? UP : DOWN) : INK
   writer.heading(report.title, 22, report.rules.includes("window_open") ? INK : tone)
   writer.paragraph(report.lede)
-  writer.heading("the HarrierStone model", 14)
+  writer.heading(modelHeading(), 14)
+  const investment = study.graph?.nodes.find((node) => node.kind === "investment")
+  const people = study.graph?.nodes.filter((node) => node.kind === "people" && node.arm === "treatment") ?? []
   const use = study.graph?.nodes.find((node) => node.kind === "use")
   const outcomes = study.graph?.nodes.filter((node) => node.kind === "outcome") ?? []
   const value =
     study.graph?.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId) ??
     study.graph?.nodes.find((node) => node.kind === "value")
+  const verdict = study.graph?.nodes.find((node) => node.kind === "verdict")
   writer.paragraph(
-    `${use?.title ?? "Use"} → ${outcomes.map((node) => node.title).join(", ") || "work outcomes"} → ${value?.title ?? "value"}`,
+    [
+      investment?.title ?? study.tool ?? "Investment",
+      people.map((node) => node.title).join(", ") || "People",
+      use?.title ?? "Use",
+      outcomes.map((node) => node.title).join(", ") || "Outcomes",
+      value?.title ?? "Value",
+      verdict?.title ?? "Verdict",
+    ].join(" → "),
   )
   if (report.chain.reason) writer.paragraph(`${report.chain.label}. ${report.chain.detail}`)
   if (report.chain.valueLine) writer.paragraph(report.chain.valueLine)

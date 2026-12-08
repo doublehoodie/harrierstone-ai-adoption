@@ -54,6 +54,14 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
                     <span className="study-pick-meta">
                       {study.company} · {FUNCTION_LABEL[study.functionId]}
                     </span>
+                    <span className="study-pick-chain">
+                      {[
+                        study.tool || "Investment",
+                        `${study.teams.filter((team) => team.arm === "treatment").length} groups`,
+                        study.metrics.find((metric) => metric.id === study.primaryMetricId)?.name ?? "Outcome",
+                        "Verdict",
+                      ].join(" → ")}
+                    </span>
                   </Link>
                   <StudyMenu studyId={study.id} name={study.name} phase={phase} canDelete />
                 </div>

@@ -54,6 +54,8 @@ import {
 } from "@/lib/chain"
 import type { Report } from "@/lib/analysis"
 import type { Occupation } from "@/lib/ontology"
+import { baselineReady, weekCounts } from "@/lib/progress"
+import { defaultMode, isCanvasMode, type CanvasMode } from "@/lib/status"
 import type { ChainNode, Study, Template } from "@/lib/types"
 import type { Connection as SourceConnection } from "@/lib/workspace"
 
@@ -63,6 +65,28 @@ type LayerNodeData = {
   subtitle: string
   secondary: boolean
   lane?: string
+  status?: string | null
+}
+
+function liveStatusFor(node: ChainNode, study: Study, report: Report): string | null {
+  const weeks = weekCounts(study)
+  if (node.kind === "investment") return baselineReady(study) ? `Baseline ${weeks.pre} weeks` : "Baseline short"
+  if (node.kind === "use") {
+    const share = node.threshold?.share ?? study.useThreshold.share
+    return `Bar ${Math.round(share * 100)}%`
+  }
+  if (node.kind === "outcome") {
+    const effect = report.effects.find((item) => item.metricId === node.metricId)
+    if (!effect || effect.did == null) return `${weeks.post} weeks in`
+    return "Trend on file"
+  }
+  if (node.kind === "experience") {
+    const rate = study.pulses[0] ? study.pulses[0].responses / Math.max(1, study.pulses[0].invited) : 0
+    return rate >= 0.4 ? `Check-in ${Math.round(rate * 100)}%` : `Check-in below 40%`
+  }
+  if (node.kind === "verdict") return report.chain.reason ? report.chain.label : report.title
+  if (node.kind === "value") return node.conversion?.kind === "none" ? "Cost per outcome" : "Value set"
+  return null
 }
 
 function kindColor(kind: ChainNode["kind"], arm?: ChainNode["arm"]): string {
@@ -77,7 +101,7 @@ function kindColor(kind: ChainNode["kind"], arm?: ChainNode["arm"]): string {
   return "#f4f4f5"
 }
 
-function toFlowNode(node: ChainNode, selected: boolean): Node<LayerNodeData> {
+function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study: Study, report: Report): Node<LayerNodeData> {
   const secondary = node.kind === "condition" || node.kind === "experience"
   const lane = node.kind === "people" ? (node.arm === "control" ? "Waits" : node.arm === "treatment" || node.worker === "agent" ? "Gets it first" : "Unassigned") : undefined
   return {
@@ -91,6 +115,7 @@ function toFlowNode(node: ChainNode, selected: boolean): Node<LayerNodeData> {
       subtitle: node.kind === "people" && node.headcount ? `${node.title} · ${node.headcount}` : node.title,
       secondary,
       lane,
+      status: mode === "live" || mode === "read" ? liveStatusFor(node, study, report) : null,
     },
     draggable: true,
     connectable: true,
@@ -114,6 +139,7 @@ function LayerNode({ data }: { data: LayerNodeData }) {
       <span className="studio-node-kicker">{data.label}</span>
       {data.lane && <span className="text-xs text-muted">{data.lane}</span>}
       <strong className="studio-node-title">{data.subtitle}</strong>
+      {data.status && <span className="studio-node-status">{data.status}</span>}
       <Handle type="source" position={Position.Right} className="studio-handle" />
     </div>
   )
@@ -121,8 +147,19 @@ function LayerNode({ data }: { data: LayerNodeData }) {
 
 const nodeTypes = { layer: LayerNode }
 
-function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number]): Edge {
-  const label = edge.rationale?.slice(0, 42) || (edge.evidence === "missing" ? undefined : edge.evidence)
+function evidenceLabel(evidence: NonNullable<ReturnType<typeof canvasEdges>[number]["evidence"]>): string {
+  if (evidence === "measured") return "Measured"
+  if (evidence === "assumed") return "Assumed"
+  if (evidence === "broken") return "Broken"
+  return "Missing"
+}
+
+function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], mode: CanvasMode): Edge {
+  const evidence = edge.evidence ? evidenceLabel(edge.evidence) : null
+  const label =
+    mode === "read"
+      ? evidence ?? edge.rationale?.slice(0, 42)
+      : edge.rationale?.slice(0, 42) || (edge.evidence === "missing" ? undefined : evidence ?? undefined)
   return {
     id: edge.id,
     source: edge.from,
@@ -383,6 +420,8 @@ function CanvasBoard({
   const locked = Boolean(study.design.locked)
   const search = useSearchParams()
   const faceParam = search.get("face") as CanvasFace | null
+  const modeParam = search.get("mode")
+  const mode: CanvasMode = isCanvasMode(modeParam) ? modeParam : defaultMode(study)
   const { run, pending, error, warnings } = useRunner()
   const { screenToFlowPosition, fitView } = useReactFlow()
   const [selectedId, setSelectedId] = useState<string | null>(() => {
@@ -410,18 +449,18 @@ function CanvasBoard({
   }, [faceParam, graph.nodes])
 
   const initialNodes = useMemo(
-    () => canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId)),
+    () => canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId, mode, study, report)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once
     [],
   )
-  const initialEdges = useMemo(() => canvasEdges(graph).map(toFlowEdge), [])
+  const initialEdges = useMemo(() => canvasEdges(graph).map((edge) => toFlowEdge(edge, mode)), [])
   const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
 
   useEffect(() => {
-    setNodes(canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId)))
-    setEdges(canvasEdges(graph).map(toFlowEdge))
-  }, [graph, selectedId, setNodes, setEdges])
+    setNodes(canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId, mode, study, report)))
+    setEdges(canvasEdges(graph).map((edge) => toFlowEdge(edge, mode)))
+  }, [graph, selectedId, mode, study, report, setNodes, setEdges])
 
   const selected = graph.nodes.find((node) => node.id === selectedId) ?? null
   const selectedFace = selected ? faceOf(selected.kind) : null

@@ -1793,6 +1793,13 @@ fieldset.stack {
   line-height: 1.25;
 }
 
+.studio-node-status {
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  color: #5e5a54;
+  letter-spacing: 0.01em;
+}
+
 .studio-outline {
   position: absolute;
   left: 1rem;
@@ -1878,6 +1885,14 @@ fieldset.stack {
 .studio-loading {
   padding: 2rem 1.25rem;
   color: var(--studio-muted);
+}
+
+.study-pick-chain {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+  color: var(--color-muted);
+  line-height: 1.35;
 }
 
 @media (max-width: 860px) {
