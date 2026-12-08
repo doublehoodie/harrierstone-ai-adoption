@@ -1,5 +1,6 @@
 import Link from "next/link"
 import type { Report } from "@/lib/analysis"
+import { MODEL_NAME, thresholdLabel, validateChain } from "@/lib/chain"
 import { ChartLegend, CompareChart } from "@/components/charts"
 import { DecisionBanner } from "@/components/decision-view"
 import { WarRoom } from "@/components/war-room"
@@ -75,6 +76,8 @@ export function StatusBoard({
         <Stat label="Spend" value={formatMoney(report.spend.total)} note={report.spend.activeRate == null ? "No usage yet" : `${formatPct(report.spend.activeRate)} of seats used`} />
       </div>
 
+      <ChainCard study={study} />
+
       <section className="card stack">
         <h2 className="font-semibold">How this was set</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">
@@ -137,6 +140,39 @@ function Stat({ label, value, note, tone = "" }: { label: string; value: string;
       <p className={`stat-value ${tone}`}>{value}</p>
       <p className="text-sm text-muted">{note}</p>
     </div>
+  )
+}
+
+function ChainCard({ study }: { study: Study }) {
+  const graph = study.graph
+  if (!graph) return null
+  const missing = validateChain(graph, study.privacyFloor)
+  const line = (kind: Study["graph"]["nodes"][number]["kind"], label: string) => {
+    const titles = graph.nodes.filter((node) => node.kind === kind).map((node) => node.title)
+    return `${label}: ${titles.join(", ") || "none yet"}`
+  }
+  return (
+    <section className="card stack">
+      <h2 className="font-semibold">{MODEL_NAME}</h2>
+      <p className="text-sm">{thresholdLabel(study.useThreshold)}</p>
+      <ul className="list-disc space-y-1 pl-5 text-sm">
+        <li>{line("investment", "Investment")}</li>
+        <li>{line("people", "People")}</li>
+        <li>{line("use", "Use")}</li>
+        <li>{line("outcome", "Work outcomes")}</li>
+        <li>{line("value", "Value")}</li>
+      </ul>
+      {missing.length > 0 && (
+        <>
+          <h3 className="font-semibold">What&apos;s missing</h3>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {missing.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   )
 }
 

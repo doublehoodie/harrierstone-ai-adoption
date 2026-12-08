@@ -194,6 +194,7 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
                 {role.headcount < study.privacyFloor ? ` · under ${study.privacyFloor}, so this title stays out of results` : ""}
                 {role.onetTitle ? ` · ${role.onetTitle}` : " · no match yet"}
                 {role.onetCode ? ` · ${role.onetCode}` : ""}
+                {role.mapSource === "ontology" ? " · Ontology" : role.mapSource === "onet" ? " · O*NET" : ""}
               </p>
             </div>
             <div className="row">
@@ -232,11 +233,12 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
           </div>
           {role.tasks.length > 0 && (
             <div className="row">
-              {role.tasks.map((task) => (
-                <span key={task.name} className={`pill exposure-${task.exposure}`} title={`AI exposure: ${task.exposure}`}>
-                  {task.name}
+              {role.tasks.slice(0, 4).map((task) => (
+                <span key={task.name} className={`pill exposure-${task.exposure}`} title={task.name}>
+                  {task.name.length > 72 ? `${task.name.slice(0, 69)}…` : task.name}
                 </span>
               ))}
+              {role.tasks.length > 4 && <span className="pill">{role.tasks.length - 4} more</span>}
             </div>
           )}
         </article>
@@ -468,6 +470,18 @@ export function DesignPanel({
             <input type="checkbox" name="expandIntoControl" defaultChecked={study.design.expandIntoControl} />
             The held-back group can receive this later.
           </label>
+          <label className="field">
+            <span>Use threshold, %</span>
+            <input className="input" name="useShare" type="number" min={1} max={100} step={1} defaultValue={Math.round(study.useThreshold.share * 100)} />
+          </label>
+          <p className="form-note">
+            HarrierStone default is 50%: at least half of the people who got the tool use it in a typical week. For an agent, the agent handles at least half of the eligible work items. This is a judgment call, not a research standard. It stays on the what&apos;s missing list until you confirm it. Locking the groups locks this bar.
+          </p>
+          <label className="row text-sm">
+            <input type="checkbox" name="useConfirmed" defaultChecked={study.useThreshold.confirmed} />
+            I confirm this use threshold.
+          </label>
+          {!study.useThreshold.confirmed && <p className="text-sm">This use threshold is still on the what&apos;s missing list.</p>}
           {state && !state.ok && <p className="form-error">{state.error}</p>}
           <button className="btn btn-ghost" disabled={formPending} type="submit">
             Save
@@ -490,7 +504,9 @@ export function DesignPanel({
           </div>
         )}
         {study.design.locked && (
-          <p className="text-sm">{lockPhrase(study.design.lockedAt, study.design.rolloutDate, study.design.retrospective)}.</p>
+          <p className="text-sm">
+            {lockPhrase(study.design.lockedAt, study.design.rolloutDate, study.design.retrospective)}. Use threshold: {Math.round(study.useThreshold.share * 100)}%, locked with the groups.
+          </p>
         )}
         {study.teams.map((team) => (
           <div key={team.id} className="row justify-between border-t border-line py-2">

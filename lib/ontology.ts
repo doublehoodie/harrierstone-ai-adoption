@@ -1,3 +1,4 @@
+import catalogJson from "../data/ontology.json"
 import type { Exposure, Task } from "./types"
 
 /**
@@ -5,10 +6,13 @@ import type { Exposure, Task } from "./types"
  * reading of the task, not an O*NET field. Swap this module later without
  * touching the rest of the product: callers only use mapTitle and listOccupations.
  */
+export type MapSource = "ontology" | "onet"
+
 export interface Occupation {
   code: string
   title: string
   tasks: Task[]
+  source: MapSource
 }
 
 export interface Mapping {
@@ -16,11 +20,12 @@ export interface Mapping {
   title: string
   confidence: number
   tasks: Task[]
+  source: MapSource
 }
 
 const t = (name: string, exposure: Exposure): Task => ({ name, exposure })
 
-const OCCUPATIONS: Occupation[] = [
+const OCCUPATIONS: Omit<Occupation, "source">[] = [
   {
     code: "15-1252.00",
     title: "Software Developers",
@@ -328,8 +333,6 @@ const OCCUPATIONS: Occupation[] = [
   },
 ]
 
-const BY_CODE = new Map(OCCUPATIONS.map((o) => [o.code, o]))
-
 /** First match wins, so keep specific titles above general ones. */
 const RULES: { re: RegExp; code: string; confidence: number }[] = [
   { re: /developer advocate|devrel|developer relations/i, code: "27-3031.00", confidence: 0.46 },
@@ -365,26 +368,96 @@ const RULES: { re: RegExp; code: string; confidence: number }[] = [
   { re: /programmer/i, code: "15-1251.00", confidence: 0.8 },
 ]
 
+interface CatalogTask {
+  id: string
+  text: string
+  activities: { id: string; name: string }[]
+  skills: { id: string; name: string }[]
+  esco: { id: string; label: string; uri: string }[]
+}
+
+interface CatalogOccupation {
+  code: string
+  title: string
+  titles: { title: string }[]
+  tasks: CatalogTask[]
+}
+
+interface Catalog {
+  version: string
+  occupations: CatalogOccupation[]
+}
+
+const CATALOG = catalogJson as Catalog
+
+function tasksFromCatalog(tasks: CatalogTask[]): Task[] {
+  return tasks.map((task) => ({ name: task.text, exposure: "medium" as const }))
+}
+
+function aliases(title: string): string[] {
+  const names = [title]
+  const paren = title.match(/^(.*?)\s*\((.*?)\)\s*$/)
+  if (paren) {
+    names.push(paren[1], paren[2])
+  }
+  return names.map((name) => name.trim().toLowerCase()).filter(Boolean)
+}
+
+const ONTOLOGY_BY_CODE = new Map<string, Occupation>()
+const ONTOLOGY_TITLES = new Map<string, Occupation>()
+
+for (const entry of CATALOG.occupations) {
+  const occupation: Occupation = {
+    code: entry.code,
+    title: entry.title,
+    tasks: tasksFromCatalog(entry.tasks),
+    source: "ontology",
+  }
+  ONTOLOGY_BY_CODE.set(entry.code, occupation)
+  for (const name of [entry.title, ...entry.titles.map((item) => item.title)]) {
+    for (const alias of aliases(name)) ONTOLOGY_TITLES.set(alias, occupation)
+  }
+}
+
+const HAND: Occupation[] = OCCUPATIONS.map((item) => ({ ...item, source: "onet" as const }))
+
+function mergedOccupations(): Occupation[] {
+  const byCode = new Map<string, Occupation>()
+  for (const item of HAND) byCode.set(item.code, item)
+  for (const item of ONTOLOGY_BY_CODE.values()) byCode.set(item.code, item)
+  return [...byCode.values()]
+}
+
+const BY_CODE = new Map(mergedOccupations().map((item) => [item.code, item]))
+
+export function ontologyVersion(): string {
+  return CATALOG.version
+}
+
 export function listOccupations(): Occupation[] {
-  return [...OCCUPATIONS].sort((a, b) => a.title.localeCompare(b.title))
+  return mergedOccupations().sort((a, b) => a.title.localeCompare(b.title))
 }
 
 export function occupation(code: string): Occupation | undefined {
   return BY_CODE.get(code)
 }
 
+function fromOccupation(occ: Occupation, confidence: number): Mapping {
+  return { code: occ.code, title: occ.title, confidence, tasks: occ.tasks, source: occ.source }
+}
+
 export function mapTitle(title: string): Mapping | null {
   const trimmed = title.trim()
   if (!trimmed) return null
-  const exact = OCCUPATIONS.find((o) => o.title.toLowerCase() === trimmed.toLowerCase())
-  if (exact) {
-    return { code: exact.code, title: exact.title, confidence: 0.97, tasks: exact.tasks }
-  }
+  const known = ONTOLOGY_TITLES.get(trimmed.toLowerCase())
+  if (known) return fromOccupation(known, known.title.toLowerCase() === trimmed.toLowerCase() ? 0.97 : 0.92)
+  const exact = BY_CODE.get([...BY_CODE.values()].find((item) => item.title.toLowerCase() === trimmed.toLowerCase())?.code ?? "")
+  if (exact) return fromOccupation(exact, 0.97)
   for (const rule of RULES) {
     if (rule.re.test(trimmed)) {
       const occ = BY_CODE.get(rule.code)
       if (!occ) continue
-      return { code: occ.code, title: occ.title, confidence: rule.confidence, tasks: occ.tasks }
+      return fromOccupation(occ, rule.confidence)
     }
   }
   return null

@@ -3,7 +3,7 @@ import { describe, it } from "node:test"
 import { analyze, calculation } from "./analysis"
 import { parseCsv, parseOrgCsv, parseOutcomeCsv } from "./csv"
 import { weeksFrom } from "./dates"
-import { mapTitle } from "./ontology"
+import { mapTitle, ontologyVersion } from "./ontology"
 import { readingClass } from "./format"
 import { courseOf } from "./method"
 import { weekCounts } from "./progress"
@@ -269,8 +269,13 @@ describe("ontology and csv", () => {
     const software = mapTitle("Senior Software Engineer")
     assert.ok(software && software.confidence >= 0.75)
     assert.equal(software?.code, "15-1252.00")
+    assert.equal(software?.source, "ontology")
+    assert.equal(mapTitle("Software Engineer")?.source, "ontology")
+    assert.equal(mapTitle("Accountant")?.source, "onet")
+    assert.match(ontologyVersion(), /^[0-9a-f]{7,}$/)
     const sre = mapTitle("Site Reliability Engineer")
     assert.ok(sre && sre.confidence < 0.75)
+    assert.equal(sre?.source, "onet")
     assert.equal(mapTitle("Chief Happiness Officer"), null)
   })
 

@@ -1,5 +1,6 @@
 import { addDays, daysBetween, mondayOf, todayISO, weeksFrom } from "./dates"
 import { gaussian, hashSeed, mulberry32 } from "./rng"
+import { refreshGraph } from "./chain"
 import { addExtraRole, installOrg } from "./org"
 import { getTemplate } from "./templates"
 import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type Origin, type SegmentId, type Study, type TemplateMetric } from "./types"
@@ -69,6 +70,7 @@ export function loadSampleOrg(study: Study): void {
     addExtraRole(study, "QA Engineer", 10)
     addExtraRole(study, "Developer Advocate", 4)
   }
+  refreshGraph(study)
 }
 
 export function fillBaseline(study: Study): void {
@@ -487,6 +489,8 @@ function buildDemo(input: DemoInput): Study {
     study.openWeek = { period, index: weeks, day, invited, replies: repliesFor(day, invited) }
     if (day >= 2 && invited > 0) writePulse(study, "followup", addDays(period, 1), study.openWeek.replies / invited)
   }
+  study.useThreshold.confirmed = true
+  refreshGraph(study)
   return study
 }
 

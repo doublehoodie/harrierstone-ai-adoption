@@ -97,7 +97,12 @@ export function EnginePanel({ study }: { study: Study }) {
               <span className="font-semibold">{role.title}</span>
               <span className="text-sm text-muted">
                 {role.onetTitle ? ` ${role.onetCode} ${role.onetTitle}` : " Waiting for a person"}
-                {role.tasks.length > 0 ? ` · ${role.tasks.map((task) => task.name).slice(0, 3).join(", ")}` : ""}
+                {role.tasks.length > 0
+                  ? ` · ${role.tasks
+                      .slice(0, 3)
+                      .map((task) => (task.name.length > 72 ? `${task.name.slice(0, 69)}…` : task.name))
+                      .join(", ")}`
+                  : ""}
               </span>
             </li>
           ))}

@@ -1,3 +1,4 @@
+import { defaultThreshold, refreshGraph } from "./chain"
 import { todayISO } from "./dates"
 import { getTemplate, toMetric } from "./templates"
 import type { FunctionId, InvestmentKind, Study } from "./types"
@@ -20,7 +21,7 @@ export function blankStudy(input: {
 }): Study {
   const template = getTemplate(input.functionId)
   const now = new Date().toISOString()
-  return {
+  const study: Study = {
     id: crypto.randomUUID(),
     demo: false,
     company: input.company.trim(),
@@ -65,7 +66,11 @@ export function blankStudy(input: {
     sections: {},
     wentLiveAt: null,
     pausedAt: null,
+    useThreshold: defaultThreshold(input.investmentKind),
+    graph: { version: 1, lockedAt: null, amendments: [], nodes: [], edges: [] },
   }
+  refreshGraph(study)
+  return study
 }
 
 export function applyTemplateMetrics(study: Study): void {

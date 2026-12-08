@@ -1,3 +1,4 @@
+import { refreshGraph } from "./chain"
 import { AUTO_MAP_THRESHOLD, mapTitle } from "./ontology"
 import { slug } from "./study"
 import type { Origin, Role, Study, Team } from "./types"
@@ -40,6 +41,7 @@ export function installOrg(study: Study, rows: OrgInput[], origin: Origin): void
   study.bands = []
   study.design.locked = false
   study.design.lockedAt = null
+  refreshGraph(study)
 }
 
 export function roleFromTitle(id: string, title: string): Role {
@@ -55,6 +57,7 @@ export function roleFromTitle(id: string, title: string): Role {
     reviewed: false,
     autoMapped: (mapped?.confidence ?? 0) >= AUTO_MAP_THRESHOLD,
     overridden: false,
+    mapSource: mapped?.source ?? null,
   }
 }
 

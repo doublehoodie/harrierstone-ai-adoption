@@ -5,7 +5,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "tsx --test lib/*.test.ts"
+    "test": "tsx --test lib/*.test.ts",
+    "ontology:build": "tsx scripts/build-ontology.ts"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

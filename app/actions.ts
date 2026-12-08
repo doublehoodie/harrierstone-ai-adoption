@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
+import { refreshGraph } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
 import { installOrg } from "@/lib/org"
 import { rolloutFinished, weekCounts } from "@/lib/progress"
@@ -110,6 +111,10 @@ export async function updateSetup(_prev: ActionResult | null, formData: FormData
     study.investmentKind = investmentKind
     study.design.rolloutDate = rolloutDate
     study.privacyFloor = Math.round(floor)
+    if (!study.design.locked && study.useThreshold.origin === "harrierstone_default") {
+      study.useThreshold.basis = investmentKind === "agent" ? "work_items" : "seats"
+    }
+    refreshGraph(study)
   })
 }
 
@@ -178,7 +183,9 @@ export async function setRoleMapping(studyId: string, roleId: string, code: stri
     role.onetCode = occ.code
     role.onetTitle = occ.title
     role.tasks = occ.tasks
+    role.mapSource = occ.source
     role.reviewed = true
+    refreshGraph(study)
   })
 }
 
@@ -254,8 +261,10 @@ export async function amendStudy(_prev: ActionResult | null, formData: FormData)
     if (what === "design") {
       study.design.locked = false
       study.design.retrospective = false
+      study.useThreshold.confirmed = false
     }
     study.amendments.push({ at: new Date().toISOString(), what, note })
+    refreshGraph(study)
     return { ok: true, warnings: ["This study is now exploratory. The estimate describes what is on file."] }
   })
 }
@@ -323,6 +332,7 @@ export async function setArm(studyId: string, teamId: string, arm: Arm | "unassi
       return { ok: false, error: `${team.name} is under ${study.privacyFloor}. Groups under ${study.privacyFloor} stay out of the results.` }
     }
     team.arm = arm
+    refreshGraph(study)
   })
 }
 
@@ -334,6 +344,7 @@ export async function applyProposal(studyId: string): Promise<ActionResult> {
       const team = study.teams.find((item) => item.id === row.teamId)
       if (team) team.arm = row.arm
     }
+    refreshGraph(study)
   })
 }
 
@@ -360,12 +371,23 @@ export async function updateDesign(_prev: ActionResult | null, formData: FormDat
         if (team.arm === "control") team.arm = "treatment"
       }
     }
+    const sharePct = Number(text(formData, "useShare"))
+    if (!Number.isFinite(sharePct) || sharePct <= 0 || sharePct > 100) {
+      return { ok: false, error: "The use threshold has to be above 0% and no more than 100%." }
+    }
+    study.useThreshold.share = sharePct / 100
+    study.useThreshold.origin = sharePct === 50 ? "harrierstone_default" : "client"
+    study.useThreshold.confirmed = formData.get("useConfirmed") === "on"
+    refreshGraph(study)
   })
 }
 
 export async function lockDesign(studyId: string): Promise<ActionResult> {
   return edit(studyId, (study) => {
     if (!study.metricsLocked) return { ok: false, error: "Lock the metrics first." }
+    if (!study.useThreshold.confirmed) {
+      return { ok: false, error: "Confirm the use threshold before locking. The HarrierStone default is 50% until you change it." }
+    }
     const floor = study.privacyFloor
     const treatment = study.teams.filter((team) => team.arm === "treatment").reduce((sum, team) => sum + team.headcount, 0)
     const control = study.teams.filter((team) => team.arm === "control").reduce((sum, team) => sum + team.headcount, 0)
@@ -381,6 +403,7 @@ export async function lockDesign(studyId: string): Promise<ActionResult> {
     study.design.retrospective = weeks.post >= 2
     study.design.locked = true
     study.design.lockedAt = new Date().toISOString()
+    refreshGraph(study)
     if (study.design.retrospective) {
       return { ok: true, warnings: ["Measurement data was already loaded, so this lock is retrospective. The estimate describes what is on file."] }
     }

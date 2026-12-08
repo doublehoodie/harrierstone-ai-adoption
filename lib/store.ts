@@ -2,11 +2,12 @@ import "server-only"
 import fs from "fs"
 import path from "path"
 import { unstable_noStore as noStore } from "next/cache"
+import { defaultThreshold, refreshGraph } from "./chain"
 import { buildDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 3
+const VERSION = 4
 const DEMO_ORDER = ["meridian", "northwind", "brightline", "halcyon", "lumen"]
 
 interface DB {
@@ -77,7 +78,14 @@ export function listStudies(): Study[] {
 }
 
 export function getStudy(id: string): Study | null {
-  return readDb().studies.find((study) => study.id === id) ?? null
+  const study = readDb().studies.find((item) => item.id === id) ?? null
+  if (!study) return null
+  if (!study.useThreshold) {
+    study.useThreshold = defaultThreshold(study.investmentKind)
+    if (study.design.locked) study.useThreshold.confirmed = true
+  }
+  if (!study.graph) refreshGraph(study)
+  return study
 }
 
 export function saveStudy(study: Study): void {

@@ -37,6 +37,8 @@ export interface Role {
   /** First automatic match cleared 75% and was not replaced by hand. */
   autoMapped: boolean
   overridden: boolean
+  /** "ontology" when the thesis catalog matched this title. "onet" for the built-in list. */
+  mapSource: "ontology" | "onet" | null
 }
 
 export interface Team {
@@ -178,6 +180,81 @@ export const SECTION_IDS = ["setup", "roles", "outcomes", "baseline", "design", 
 export type SectionId = (typeof SECTION_IDS)[number]
 export type SectionMark = "saved" | "done"
 
+/** Pre-registered bar for "used it." 0.5 means half. */
+export interface UseThreshold {
+  share: number
+  /** Seats: share of people using the tool in a typical week. Work items: share an agent handles. */
+  basis: "seats" | "work_items"
+  origin: "harrierstone_default" | "client"
+  confirmed: boolean
+}
+
+export type ChainNodeKind = "investment" | "people" | "use" | "outcome" | "value" | "condition" | "experience" | "comparison"
+
+export interface ChainCost {
+  seats: number
+  tokens: number
+  agents: number
+  training: number
+}
+
+export type ValueConversion =
+  | { kind: "dollars" }
+  | { kind: "none" }
+  | {
+      kind: "rate"
+      amount: number
+      unit: string
+      source: string
+      date: string
+      owner: string
+      isDefault: boolean
+      overrides: { at: string; note: string }[]
+    }
+
+export interface ChainNode {
+  id: string
+  kind: ChainNodeKind
+  title: string
+  tool?: string
+  rolloutDate?: string
+  cost?: ChainCost
+  teamId?: string
+  roleId?: string | null
+  headcount?: number
+  worker?: "person" | "agent"
+  arm?: "treatment" | "control" | "unassigned"
+  threshold?: UseThreshold
+  metricId?: string
+  conversion?: ValueConversion
+  conditionId?: string
+  met?: boolean | null
+  expandIntoControl?: boolean
+}
+
+export interface ChainEdge {
+  id: string
+  from: string
+  to: string
+  rationale?: string
+  taskIds?: string[]
+  evidence?: "measured" | "assumed" | "missing"
+}
+
+export interface ChainAmendment {
+  at: string
+  note: string
+}
+
+/** The study graph. Pages read this. */
+export interface StudyGraph {
+  version: 1
+  lockedAt: string | null
+  amendments: ChainAmendment[]
+  nodes: ChainNode[]
+  edges: ChainEdge[]
+}
+
 export interface Study {
   id: string
   demo: boolean
@@ -204,6 +281,10 @@ export interface Study {
   registeredAt: string | null
 
   design: StudyDesign
+  /** Pre-registered use bar. Unconfirmed until the study owner says so. */
+  useThreshold: UseThreshold
+  /** Linked layers for this study. */
+  graph: StudyGraph
   /** Set while the current measurement week is still arriving day by day. */
   openWeek?: OpenWeek
 
