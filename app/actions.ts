@@ -11,6 +11,7 @@ import { installOrg, roleFromTitle } from "@/lib/org"
 import { requiredChecklistGaps } from "@/lib/checklist"
 import { rolloutFinished, weekCounts } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
+import { applyStarter, isStudyQuestion } from "@/lib/starters"
 import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
 import { fileNextDay, fillBaseline, fillMeasurement, loadSampleOrg, writePulse } from "@/lib/synthetic"
 import { askKestrel, kestrelTokenCap, type KestrelMessage } from "@/lib/kestrel"
@@ -69,12 +70,17 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
   }
   if (!functionId || !investmentKind) return { ok: false, error: "Choose a function and an investment type." }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rolloutDate)) return { ok: false, error: "Choose a rollout date." }
+  const questionRaw = text(formData, "question")
+  if (!isStudyQuestion(questionRaw)) {
+    return { ok: false, error: "Choose what this rollout is trying to learn." }
+  }
   const study = blankStudy({ company, name, functionId, investmentKind, tool, population, owner, summary, rolloutDate })
   const workspace = getWorkspace()
   study.privacyFloor = workspace.privacyFloor
   study.design.practicalEffectPct = workspace.practicalEffectPct / 100
+  applyStarter(study, questionRaw)
   saveStudy(study)
-  redirect(`/studies/${study.id}/roles`)
+  redirect(`/studies/${study.id}/canvas`)
 }
 
 export async function updateSetup(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
@@ -112,6 +118,12 @@ export async function updateSetup(_prev: ActionResult | null, formData: FormData
     study.investmentKind = investmentKind
     study.design.rolloutDate = rolloutDate
     study.privacyFloor = Math.round(floor)
+    const questionRaw = text(formData, "question")
+    if (questionRaw && isStudyQuestion(questionRaw) && questionRaw !== study.question && !study.metricsLocked) {
+      applyStarter(study, questionRaw)
+    } else if (questionRaw && isStudyQuestion(questionRaw)) {
+      study.question = questionRaw
+    }
     if (!study.design.locked && study.useThreshold.origin === "harrierstone_default") {
       study.useThreshold.basis = investmentKind === "agent" ? "work_items" : "seats"
     }

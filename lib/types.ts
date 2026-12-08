@@ -264,6 +264,8 @@ export interface StudyGraph {
   edges: ChainEdge[]
 }
 
+export type StudyQuestion = "financial_return" | "time_to_productivity" | "cost_per_outcome" | "work_metric"
+
 export interface Study {
   id: string
   demo: boolean
@@ -275,6 +277,8 @@ export interface Study {
   summary: string
   population: string
   owner: string
+  /** What this rollout is trying to learn. Drives the starter canvas. */
+  question: StudyQuestion | null
   privacyFloor: number
   weeklyLoadedCost: number
   /** Training, services, or anything that is not seats, tokens, or agent spend. */

@@ -472,6 +472,7 @@ function buildDemo(input: DemoInput): Study {
   study.design.plannedPostWeeks = 10
   study.design.plannedBaselineWeeks = 4
   study.design.baselineMode = "past"
+  study.question = "work_metric"
   installOrg(
     study,
     ROSTERS[input.functionId].map((row) => ({ ...row, headcount: row.headcount })),

@@ -32,6 +32,7 @@ export function blankStudy(input: {
     summary: (input.summary ?? "").trim(),
     population: input.population.trim(),
     owner: input.owner.trim(),
+    question: null,
     privacyFloor: 5,
     weeklyLoadedCost: template.defaultWeeklyLoadedCost,
     otherSpend: 0,

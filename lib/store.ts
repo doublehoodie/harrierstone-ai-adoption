@@ -7,7 +7,7 @@ import { buildDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 8
+const VERSION = 9
 const DEMO_ORDER = ["meridian", "northwind", "brightline", "halcyon", "lumen", "keel"]
 
 interface DB {
@@ -90,6 +90,7 @@ export function getStudy(id: string): Study | null {
   if (study.design.baselineMode !== "past" && study.design.baselineMode !== "forward") {
     study.design.baselineMode = "past"
   }
+  if (study.question === undefined) study.question = null
   if (!study.graph) refreshGraph(study)
   return study
 }

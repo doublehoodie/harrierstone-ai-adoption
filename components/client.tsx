@@ -47,6 +47,7 @@ import {
 import type { ActionResult } from "@/lib/result"
 import { CONDITION_ITEMS } from "@/lib/chain"
 import type { Occupation } from "@/lib/ontology"
+import { STUDY_QUESTIONS } from "@/lib/starters"
 import type { Arm, Study, Template } from "@/lib/types"
 import type { Connection } from "@/lib/workspace"
 
@@ -84,10 +85,10 @@ export function NewStudyForm({ defaultDate }: { defaultDate: string }) {
   const [state, action, pending] = useActionState(createStudy, empty)
   return (
     <form action={action} className="stack">
-      <StudyFields defaultDate={defaultDate} />
+      <StudyFields defaultDate={defaultDate} requireQuestion />
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       <button className="btn" disabled={pending} type="submit">
-        {pending ? "Creating…" : "Create study"}
+        {pending ? "Creating…" : "Open on the canvas"}
       </button>
     </form>
   )
@@ -115,7 +116,15 @@ export function SetupForm({ study }: { study: Study }) {
   )
 }
 
-function StudyFields({ study, defaultDate }: { study?: Study; defaultDate?: string }) {
+function StudyFields({
+  study,
+  defaultDate,
+  requireQuestion = false,
+}: {
+  study?: Study
+  defaultDate?: string
+  requireQuestion?: boolean
+}) {
   return (
     <>
       <div className="grid-2">
@@ -164,6 +173,22 @@ function StudyFields({ study, defaultDate }: { study?: Study; defaultDate?: stri
           </select>
         </label>
       </div>
+      <label className="field">
+        <span>What this rollout is trying to learn</span>
+        <select className="input" name="question" required={requireQuestion} defaultValue={study?.question ?? ""}>
+          <option value="" disabled={requireQuestion}>
+            Choose…
+          </option>
+          {STUDY_QUESTIONS.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="form-note">
+        {STUDY_QUESTIONS.map((item) => `${item.label}: ${item.hint}`).join(" ")}
+      </p>
       <label className="field">
         <span>What is being rolled out</span>
         <textarea className="input" name="summary" defaultValue={study?.summary ?? ""} placeholder="Who gets it, who is held back, and which number this study will read." />
