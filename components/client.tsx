@@ -143,7 +143,7 @@ export function NewStudyForm({ defaultDate }: { defaultDate: string }) {
         </label>
       </div>
       <p className="form-note">
-        A starter drafts the chain. Company, owner, dates and cost live on the Investment node. Open Kestrel from the canvas to refine the same sentence.
+        A starter drafts the chain. Company, owner, dates and cost live on the Investment node. Use the floating Kestrel to refine the same sentence.
       </p>
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       <button className="btn" disabled={pending} type="submit">
