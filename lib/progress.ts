@@ -167,6 +167,14 @@ export function steps(study: Study): StepState[] {
       hint: missing === 0 ? (study.design.locked ? "Locked and live" : "Ready to lock") : `${missing} items missing`,
     },
     {
+      id: "checklist",
+      href: `/studies/${id}/checklist`,
+      label: "Checklist",
+      done: missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed,
+      mark: missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed ? "done" : null,
+      hint: missing === 0 && baselineReady(study) ? "Ready to lock" : "Recommended steps for a reliable study",
+    },
+    {
       id: "setup",
       href: `/studies/${id}/setup`,
       label: "Rollout",

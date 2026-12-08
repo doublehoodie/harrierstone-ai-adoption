@@ -5,10 +5,11 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
-import { CONDITION_ITEMS, canvasEdges, connectFaces, link, refreshGraph, validateChain, type CanvasFace, type ConditionId } from "@/lib/chain"
+import { CONDITION_ITEMS, canvasEdges, connectFaces, link, refreshGraph, type CanvasFace, type ConditionId } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
 import { installOrg, roleFromTitle } from "@/lib/org"
-import { baselineGap, baselineReady, rolloutFinished, weekCounts } from "@/lib/progress"
+import { requiredChecklistGaps } from "@/lib/checklist"
+import { rolloutFinished, weekCounts } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
 import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
 import { fileNextDay, fillBaseline, fillMeasurement, loadSampleOrg, writePulse } from "@/lib/synthetic"
@@ -784,13 +785,9 @@ export async function setValueConversion(_prev: ActionResult | null, formData: F
 
 export async function lockAndGoLive(studyId: string): Promise<ActionResult> {
   return edit(studyId, (study) => {
-    if (!study.metricsLocked) return { ok: false, error: "Lock the metrics before going live from the canvas." }
     if (!study.graph) refreshGraph(study)
-    const missing = validateChain(study.graph, study.privacyFloor)
-    if (missing.length > 0) return { ok: false, error: missing[0] }
-    if (!baselineReady(study)) {
-      return { ok: false, error: baselineGap(study) ?? "Finish the baseline before going live." }
-    }
+    const gaps = requiredChecklistGaps(study)
+    if (gaps.length > 0) return { ok: false, error: gaps[0] }
     if (!study.design.locked) {
       study.design.locked = true
       study.design.lockedAt = new Date().toISOString()
@@ -805,13 +802,8 @@ export async function goLive(studyId: string): Promise<ActionResult> {
   return edit(studyId, (study) => {
     if (rolloutFinished(study)) return { ok: false, error: "This rollout has ended." }
     if (!study.graph) refreshGraph(study)
-    const missing = validateChain(study.graph, study.privacyFloor)
-    if (missing.length > 0) {
-      return { ok: false, error: `Finish the canvas first: ${missing[0]}` }
-    }
-    if (!baselineReady(study)) {
-      return { ok: false, error: baselineGap(study) ?? "Finish the baseline before going live." }
-    }
+    const gaps = requiredChecklistGaps(study)
+    if (gaps.length > 0) return { ok: false, error: gaps[0] }
     if (!study.wentLiveAt) study.wentLiveAt = new Date().toISOString()
     study.pausedAt = null
   })

@@ -18,7 +18,8 @@ import {
   type OnNodeDrag,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
-import { useCallback, useEffect, useMemo, useState, useActionState } from "react"
+import { Suspense, useCallback, useEffect, useMemo, useState, useActionState } from "react"
+import { useSearchParams } from "next/navigation"
 import {
   addCanvasNode,
   connectChain,
@@ -28,6 +29,7 @@ import {
   removeCanvasNode,
   setValueConversion,
 } from "@/app/actions"
+import { ChecklistPanel } from "@/components/checklist-panel"
 import {
   BaselinePanel,
   ConditionsPanel,
@@ -44,9 +46,9 @@ import {
   canvasNodes,
   faceLabel,
   faceOf,
-  validateChain,
   type CanvasFace,
 } from "@/lib/chain"
+import { requiredChecklistGaps, studyChecklist } from "@/lib/checklist"
 import type { Report } from "@/lib/analysis"
 import type { Occupation } from "@/lib/ontology"
 import type { Study, Template } from "@/lib/types"
@@ -182,10 +184,32 @@ function CanvasBoard({
 }) {
   const graph = study.graph
   const locked = Boolean(study.design.locked)
-  const missing = validateChain(graph, study.privacyFloor)
+  const requiredGaps = requiredChecklistGaps(study)
+  const checklist = studyChecklist(study)
+  const search = useSearchParams()
+  const faceParam = search.get("face") as CanvasFace | null
   const { run, pending, error, warnings } = useRunner()
   const { screenToFlowPosition } = useReactFlow()
-  const [selectedId, setSelectedId] = useState<string | null>(() => graph.nodes.find((node) => node.kind === "investment")?.id ?? null)
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (faceParam && CANVAS_FACES.some((item) => item.face === faceParam)) {
+      const match = graph.nodes.find((node) => faceOf(node.kind) === faceParam)
+      if (match) return match.id
+    }
+    return graph.nodes.find((node) => node.kind === "investment")?.id ?? null
+  })
+  const [showChecklist, setShowChecklist] = useState(false)
+
+  function selectFace(face: CanvasFace) {
+    const match = graph.nodes.find((node) => faceOf(node.kind) === face)
+    if (match) setSelectedId(match.id)
+    setShowChecklist(false)
+  }
+
+  useEffect(() => {
+    if (!faceParam || !CANVAS_FACES.some((item) => item.face === faceParam)) return
+    const match = graph.nodes.find((node) => faceOf(node.kind) === faceParam)
+    if (match) setSelectedId(match.id)
+  }, [faceParam, graph.nodes])
 
   const initialNodes = useMemo(
     () =>
@@ -278,7 +302,10 @@ function CanvasBoard({
           <button className="btn btn-ghost" disabled={pending || locked || !selected || selected.kind === "investment" || selected.kind === "value"} onClick={removeSelected}>
             Remove node
           </button>
-          <button className="btn" disabled={pending || locked || missing.length > 0} onClick={() => run(() => lockAndGoLive(study.id))}>
+          <button className="btn btn-ghost" type="button" onClick={() => setShowChecklist((open) => !open)}>
+            {showChecklist ? "Hide checklist" : "Checklist"}
+          </button>
+          <button className="btn" disabled={pending || locked || requiredGaps.length > 0} onClick={() => run(() => lockAndGoLive(study.id))}>
             {locked ? "Locked" : "Lock and go live"}
           </button>
         </div>
@@ -334,20 +361,33 @@ function CanvasBoard({
         </section>
 
         <section className="stack">
-          <article className="card stack">
-            <h2 className="font-semibold">What&apos;s missing</h2>
-            {missing.length === 0 ? (
-              <p className="text-sm">The chain is complete and can be locked.</p>
-            ) : (
-              <ul className="list-disc space-y-1 pl-5 text-sm">
-                {missing.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            )}
-          </article>
+          {showChecklist ? (
+            <ChecklistPanel study={study} onSelectFace={selectFace} />
+          ) : (
+            <article className="card stack">
+              <h2 className="font-semibold">Checklist</h2>
+              {requiredGaps.length === 0 ? (
+                <p className="text-sm">Required steps are complete. Recommended items still help a reliable study.</p>
+              ) : (
+                <ul className="list-disc space-y-1 pl-5 text-sm">
+                  {checklist
+                    .filter((item) => item.kind === "required" && !item.done)
+                    .map((item) => (
+                      <li key={item.id}>
+                        <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => selectFace(item.face)}>
+                          {item.label}: {item.detail}
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              )}
+              <button type="button" className="btn btn-ghost" onClick={() => setShowChecklist(true)}>
+                Open full checklist
+              </button>
+            </article>
+          )}
 
-          {!selectedFace && (
+          {!selectedFace && !showChecklist && (
             <article className="card stack">
               <h2 className="font-semibold">Edit a node</h2>
               <p className="text-sm">Click Start, People, Metrics, or Results on the canvas to open its panel.</p>
@@ -419,7 +459,9 @@ export function StudyCanvas(props: {
 }) {
   return (
     <ReactFlowProvider>
-      <CanvasBoard {...props} />
+      <Suspense fallback={<p className="screen-note">Loading the canvas…</p>}>
+        <CanvasBoard {...props} />
+      </Suspense>
     </ReactFlowProvider>
   )
 }
