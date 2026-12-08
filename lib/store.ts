@@ -7,8 +7,8 @@ import { buildDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 4
-const DEMO_ORDER = ["meridian", "northwind", "brightline", "halcyon", "lumen"]
+const VERSION = 6
+const DEMO_ORDER = ["meridian", "northwind", "brightline", "halcyon", "lumen", "keel"]
 
 interface DB {
   version: number

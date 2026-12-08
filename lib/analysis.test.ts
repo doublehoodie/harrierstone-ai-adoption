@@ -163,7 +163,7 @@ describe("decisions", () => {
   it("does not claim causation in the copy", () => {
     for (const demo of buildDemos()) {
       const report = analyze(demo)
-      const blob = `${report.title} ${report.lede} ${report.reasons.join(" ")} ${report.warnings.join(" ")}`
+      const blob = `${report.title} ${report.lede} ${report.reasons.join(" ")} ${report.warnings.join(" ")} ${report.chain.detail} ${report.chain.valueLine}`
       assert.doesNotMatch(blob, /proves|caused by|statistically significant/i)
     }
   })
@@ -254,6 +254,40 @@ describe("demo studies", () => {
     assert.equal(calc.fit.did, report.primary?.did)
     assert.equal(calc.fit.ciLow, report.primary?.ciLow)
     assert.equal(calc.fit.ciHigh, report.primary?.ciHigh)
+  })
+
+  it("names each chain reason once across the sample studies", () => {
+    const named = new Map<string, string>()
+    for (const demo of buildDemos()) {
+      const report = analyze(demo)
+      if (report.decision === "inconclusive") {
+        assert.equal(report.chain.reason, null, demo.id)
+        continue
+      }
+      assert.ok(report.chain.reason, demo.id)
+      named.set(demo.id, report.chain.reason)
+    }
+    assert.equal(named.get("northwind"), "chain_holds")
+    assert.equal(named.get("lumen"), "outcome_gap")
+    assert.equal(named.get("brightline"), "use_gap")
+    assert.equal(named.get("keel"), "value_gap")
+    assert.equal(analyze(buildDemos().find((demo) => demo.id === "brightline")!).decision, "keep")
+    const keel = buildDemos().find((demo) => demo.id === "keel")
+    const value = keel?.graph.nodes.find((node) => node.kind === "value")
+    assert.equal(value?.conversion?.kind, "rate")
+    if (value?.conversion?.kind === "rate") {
+      assert.equal(value.conversion.owner, "VP Finance")
+      assert.equal(value.conversion.source, "Finance note")
+    }
+  })
+
+  it("withholds the chain reason after an amendment", () => {
+    const study = structuredClone(buildDemos().find((demo) => demo.id === "northwind"))
+    assert.ok(study)
+    study.amendments.push({ at: "2026-09-01T00:00:00.000Z", note: "Changed the metric after lock.", what: "metrics" })
+    const report = analyze(study)
+    assert.equal(report.decision, "inconclusive")
+    assert.equal(report.chain.reason, null)
   })
 
   it("maps at least 70% of Northwind roles without a manual edit", () => {

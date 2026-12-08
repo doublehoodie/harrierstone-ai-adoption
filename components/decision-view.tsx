@@ -12,6 +12,14 @@ export function DecisionBanner({ report, study }: { report: Report; study: Study
       </p>
       <h2 className={readingClass(report.primary, report.decision !== "inconclusive")}>{report.title}</h2>
       <p className="max-w-3xl text-[1.05rem] leading-relaxed">{report.lede}</p>
+      {report.chain.reason && (
+        <div className="mt-4 max-w-3xl space-y-1 text-sm">
+          <p>
+            <span className="font-semibold">{report.chain.label}.</span> {report.chain.detail}
+          </p>
+          {report.chain.valueLine && <p>{report.chain.valueLine}</p>}
+        </div>
+      )}
       {report.reasons.length > 0 && (
         <ul className="mt-4 max-w-3xl list-disc space-y-1 pl-5 text-sm">
           {report.reasons.map((reason) => (

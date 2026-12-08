@@ -76,7 +76,7 @@ export function StatusBoard({
         <Stat label="Spend" value={formatMoney(report.spend.total)} note={report.spend.activeRate == null ? "No usage yet" : `${formatPct(report.spend.activeRate)} of seats used`} />
       </div>
 
-      <ChainCard study={study} />
+      <ChainCard study={study} report={report} />
 
       <section className="card stack">
         <h2 className="font-semibold">How this was set</h2>
@@ -143,7 +143,13 @@ function Stat({ label, value, note, tone = "" }: { label: string; value: string;
   )
 }
 
-function ChainCard({ study }: { study: Study }) {
+function evidenceWord(evidence: Report["chain"]["links"][number]["evidence"]): string {
+  if (evidence === "measured") return "Measured"
+  if (evidence === "assumed") return "Assumed"
+  return "Missing"
+}
+
+function ChainCard({ study, report }: { study: Study; report: Report }) {
   const graph = study.graph
   if (!graph) return null
   const missing = validateChain(graph, study.privacyFloor)
@@ -162,6 +168,22 @@ function ChainCard({ study }: { study: Study }) {
         <li>{line("outcome", "Work outcomes")}</li>
         <li>{line("value", "Value")}</li>
       </ul>
+      {report.chain.reason && (
+        <>
+          <h3 className="font-semibold">{report.chain.label}</h3>
+          <p className="text-sm">{report.chain.detail}</p>
+        </>
+      )}
+      {report.chain.valueLine && <p className="text-sm">{report.chain.valueLine}</p>}
+      {report.chain.links.length > 0 && (
+        <ul className="list-disc space-y-1 pl-5 text-sm">
+          {report.chain.links.map((link) => (
+            <li key={link.title}>
+              {link.title}: {evidenceWord(link.evidence)}. {link.note}
+            </li>
+          ))}
+        </ul>
+      )}
       {missing.length > 0 && (
         <>
           <h3 className="font-semibold">What&apos;s missing</h3>

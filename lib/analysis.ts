@@ -1,3 +1,4 @@
+import { defaultThreshold } from "./chain"
 import { isPost, isPre } from "./dates"
 import { weekCounts, windowClosed } from "./progress"
 import { formatChange, formatDelta, formatMoney, formatNumber, formatPct, formatRange, formatValue, plural } from "./format"
@@ -113,6 +114,24 @@ export interface Report {
   }
   suppressed: string[]
   autoMapRate: number | null
+  chain: ChainReading
+}
+
+export type ChainReason = "use_gap" | "outcome_gap" | "value_gap" | "chain_holds"
+
+export interface ChainLinkReading {
+  title: string
+  evidence: "measured" | "assumed" | "missing"
+  note: string
+}
+
+export interface ChainReading {
+  reason: ChainReason | null
+  label: string
+  detail: string
+  useRate: number | null
+  valueLine: string
+  links: ChainLinkReading[]
 }
 
 const SEGMENT_LABEL: Record<SegmentId, string> = {
@@ -312,6 +331,14 @@ export function analyze(study: Study): Report {
 
   const autoMapped = study.roles.filter((role) => role.autoMapped).length
   const autoMapRate = study.roles.length ? autoMapped / study.roles.length : null
+  const costs = costsFor(study, treatment, comparison ? control : [])
+  const chain = readChain(study, {
+    decision,
+    primary,
+    spend,
+    costs,
+    treatment,
+  })
 
   return {
     decision,
@@ -328,7 +355,7 @@ export function analyze(study: Study): Report {
     power,
     preTrendNote,
     segments: segmentsFor(study, visible, floor, suppressed),
-    costs: costsFor(study, treatment, comparison ? control : []),
+    costs,
     costNote: costNote(study),
     pulses: pulseRows(study, floor),
     pulseInvited: study.pulses.reduce((sum, wave) => sum + wave.invited, 0),
@@ -337,7 +364,181 @@ export function analyze(study: Study): Report {
     spend,
     suppressed,
     autoMapRate,
+    chain,
   }
+}
+
+function readChain(
+  study: Study,
+  input: {
+    decision: Decision
+    primary: Effect | null
+    spend: Report["spend"]
+    costs: CostRow[]
+    treatment: Team[]
+  },
+): ChainReading {
+  const threshold = study.useThreshold ?? defaultThreshold(study.investmentKind)
+  const useRate = threshold.basis === "work_items" ? workItemRate(study, input.treatment) : input.spend.activeRate
+  const useKnown = useRate != null && Number.isFinite(useRate)
+  const useMet = useKnown && useRate >= threshold.share
+  const value = valueReading(study, input.primary, input.spend, input.costs, input.treatment)
+  const links = linkReadings(study, input.primary, useKnown, value)
+  const bar = formatPct(threshold.share)
+  const seen = useKnown ? formatPct(Math.min(useRate, 9.99)) : "not on file"
+  const useSentence =
+    threshold.basis === "work_items"
+      ? `The bar is ${bar} of eligible work items. Use on file is ${useRate != null && useRate > 1 ? "above the full set of eligible work items" : seen}.`
+      : `The bar is ${bar} of people using it in a typical week. Use on file is ${seen}.`
+
+  let reason: ChainReason | null = null
+  if (input.decision === "keep" || input.decision === "expand" || input.decision === "cut") {
+    if (!useMet) reason = "use_gap"
+    else if (!(input.primary?.detectable && input.primary.favorable)) reason = "outcome_gap"
+    else if (!value.covers) reason = "value_gap"
+    else reason = "chain_holds"
+  }
+
+  const label =
+    reason === "use_gap"
+      ? "Use gap"
+      : reason === "outcome_gap"
+        ? "Outcome gap"
+        : reason === "value_gap"
+          ? "Value gap"
+          : reason === "chain_holds"
+            ? "Chain holds"
+            : ""
+
+  let detail = ""
+  if (reason === "use_gap") {
+    detail = `${useSentence} Use stayed under the pre-registered bar, so this reading starts there.`
+  } else if (reason === "outcome_gap") {
+    detail = `${useSentence} Use cleared the bar. ${outcomeGapSentence(input.primary)}`
+  } else if (reason === "value_gap") {
+    detail = `${useSentence} The outcome moved, and the value does not cover the cost.`
+  } else if (reason === "chain_holds") {
+    detail = `${useSentence} The outcome moved in the agreed direction.`
+  }
+
+  return { reason, label, detail, useRate, valueLine: value.line, links }
+}
+
+function outcomeGapSentence(primary: Effect | null): string {
+  if (primary?.detectable && !primary.favorable) {
+    return `${primary.name} moved the other way, and the 95% range does not include zero.`
+  }
+  if (primary?.rulesOutPractical) {
+    return "A gain of the size that would matter sits outside the 95% range."
+  }
+  return `${primary?.name ?? "The outcome"} did not move in the agreed direction against the comparison group.`
+}
+
+function workItemRate(study: Study, treatment: Team[]): number | null {
+  const denominator = study.metrics.find((metric) => metric.costDenominator)
+  if (!denominator || treatment.length === 0) return null
+  const weeks = countPhaseWeeks(study, denominator.id, "post")
+  const weekly = weeklyVolume(study, denominator, treatment, "post")
+  if (!weekly || weeks === 0) return null
+  const eligible = weekly * weeks
+  const ids = new Set(treatment.map((team) => team.id))
+  const staggered = study.design.type === "staggered"
+  const units = study.agents
+    .filter(
+      (point) =>
+        ids.has(point.teamId) &&
+        isPost(point.period, study.design.rolloutDate, study.design.secondWaveDate, staggered),
+    )
+    .reduce((sum, point) => sum + point.units, 0)
+  if (eligible <= 0) return null
+  return units / eligible
+}
+
+function valueReading(
+  study: Study,
+  primary: Effect | null,
+  spend: Report["spend"],
+  costs: CostRow[],
+  treatment: Team[],
+): { covers: boolean; line: string } {
+  const node = study.graph?.nodes.find((item) => item.kind === "value")
+  const conversion = node?.conversion ?? { kind: "none" as const }
+  if (conversion.kind === "none") {
+    const priced = costs.filter((row) => row.cost != null)
+    const line =
+      priced.length > 0
+        ? `Not converted to money. ${priced.map((row) => `${row.label}: ${formatMoney(row.cost ?? 0)} per ${row.unit}`).join(". ")}.`
+        : "Not converted to money. There is no volume metric, so this stays a non-dollar benefit."
+    return { covers: true, line }
+  }
+  if (conversion.kind === "rate" && (!conversion.source.trim() || !conversion.owner.trim())) {
+    return { covers: false, line: "A rate is on the chain without a source and an owner, so the value cannot be read." }
+  }
+  const benefit = dollarBenefit(study, primary, conversion.kind === "rate" ? conversion.amount : 1, treatment)
+  const spent = formatMoney(spend.total)
+  if (benefit == null) {
+    return { covers: false, line: `The change cannot be turned into dollars yet. Spend on file is ${spent}.` }
+  }
+  const money = formatMoney(benefit)
+  const covers = benefit + 0.5 >= spend.total
+  if (conversion.kind === "rate") {
+    const dated = conversion.date ? `, dated ${conversion.date.slice(0, 10)}` : ""
+    const line = `At ${formatMoney(conversion.amount)} per ${conversion.unit} (source: ${conversion.source}, owner: ${conversion.owner}${dated}), the change comes to about ${money} against ${spent} spent.`
+    return { covers, line }
+  }
+  return { covers, line: `The outcome is already in dollars: about ${money} against ${spent} spent.` }
+}
+
+function dollarBenefit(study: Study, primary: Effect | null, amount: number, treatment: Team[]): number | null {
+  if (!primary || primary.did == null || !primary.favorable) return null
+  const weeks = primary.weeksPost
+  if (weeks <= 0) return null
+  const denominator = study.metrics.find((metric) => metric.costDenominator)
+  const weekly = denominator ? weeklyVolume(study, denominator, treatment, "post") : null
+  const volume = weekly && weekly > 0 ? weekly : sumHead(treatment)
+  if (!volume) return null
+  return Math.abs(primary.did) * amount * volume * weeks
+}
+
+function linkReadings(
+  study: Study,
+  primary: Effect | null,
+  useKnown: boolean,
+  value: { covers: boolean; line: string },
+): ChainLinkReading[] {
+  const outcome = study.graph?.nodes.find((node) => node.kind === "outcome" && node.metricId === primary?.metricId)
+  const use = study.graph?.nodes.find((node) => node.kind === "use")
+  const valueNode = study.graph?.nodes.find((node) => node.kind === "value")
+  const outcomeTitle = outcome?.title ?? primary?.name ?? "Work outcome"
+  const useTitle = use?.title ?? "Use"
+  const valueTitle = valueNode?.title ?? "Value"
+  const outcomeEvidence: ChainLinkReading["evidence"] = !useKnown || primary?.did == null ? "missing" : "measured"
+  const conversion = valueNode?.conversion
+  let valueEvidence: ChainLinkReading["evidence"] = "missing"
+  let valueNote = "The value is not on file yet."
+  if (conversion?.kind === "rate" && conversion.source.trim() && conversion.owner.trim()) {
+    valueEvidence = "assumed"
+    valueNote = "Agreed rate, not a measured price."
+  } else if (conversion?.kind === "dollars") {
+    valueEvidence = primary?.did == null ? "missing" : "measured"
+    valueNote = "The outcome is already in dollars."
+  } else if (!conversion || conversion.kind === "none") {
+    const priced = value.line.includes(" per ")
+    valueEvidence = priced ? "measured" : "missing"
+    valueNote = priced ? "Cost per outcome is calculated from the weeks on file." : "No volume metric is on file, so this stays a non-dollar benefit."
+  }
+  return [
+    {
+      title: `${useTitle} → ${outcomeTitle}`,
+      evidence: outcomeEvidence,
+      note: outcomeEvidence === "measured" ? "Use and the outcome are both on file." : "Use or the outcome is not on file yet.",
+    },
+    {
+      title: `${outcomeTitle} → ${valueTitle}`,
+      evidence: valueEvidence,
+      note: valueNote,
+    },
+  ]
 }
 
 function ledeFor(effect: Effect | null, comparison: boolean): string {

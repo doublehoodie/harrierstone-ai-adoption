@@ -26,6 +26,12 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
     report.decision !== "inconclusive" && report.primary?.detectable ? (report.primary.favorable ? UP : DOWN) : INK
   writer.heading(report.title, 22, report.rules.includes("window_open") ? INK : tone)
   writer.paragraph(report.lede)
+  if (report.chain.reason) writer.paragraph(`${report.chain.label}. ${report.chain.detail}`)
+  if (report.chain.valueLine) writer.paragraph(report.chain.valueLine)
+  for (const link of report.chain.links) {
+    const word = link.evidence === "measured" ? "Measured" : link.evidence === "assumed" ? "Assumed" : "Missing"
+    writer.bullet(`${link.title}: ${word}. ${link.note}`)
+  }
   for (const reason of report.reasons) writer.bullet(reason)
 
   if (study.demo) writer.paragraph("These are sample numbers. Replace them with an admin export or CSV.")

@@ -131,6 +131,13 @@ export function fillMeasurement(study: Study, weeks?: number): void {
 }
 
 const REPLY_RATE = [0, 0, 0.18, 0.33, 0.47]
+const USE_CENTER = new Map<string, number>()
+
+function usageRate(studyId: string, teamId: string, index: number): number {
+  const jitter = gaussian(mulberry32(hashSeed(`${teamId}:use:${index}`)))
+  const center = USE_CENTER.get(studyId) ?? 0.7
+  return Math.min(0.95, Math.max(0.05, center + jitter * 0.04))
+}
 
 export function repliesFor(day: number, invited: number): number {
   return Math.round(invited * (REPLY_RATE[day] ?? 0))
@@ -142,8 +149,7 @@ export function seatSnapshot(study: Study, index: number): { active: number; sea
   let seats = 0
   for (const team of study.teams) {
     if (team.arm !== "treatment") continue
-    const jitter = gaussian(mulberry32(hashSeed(`${team.id}:use:${index}`)))
-    const rate = Math.min(0.95, Math.max(0.35, 0.7 + jitter * 0.04))
+    const rate = usageRate(study.id, team.id, index)
     active += Math.round(team.headcount * rate)
     seats += team.headcount
   }
@@ -181,7 +187,7 @@ function appendUsageWeek(study: Study, period: string, index: number): void {
   for (const team of study.teams) {
     if (team.arm !== "treatment") continue
     const jitter = gaussian(mulberry32(hashSeed(`${team.id}:use:${index}`)))
-    const rate = Math.min(0.95, Math.max(0.35, 0.7 + jitter * 0.04))
+    const rate = usageRate(study.id, team.id, index)
     study.usage.push({
       period,
       teamId: team.id,
@@ -346,7 +352,7 @@ function writeUsage(study: Study, periods: string[]): void {
     if (team.arm !== "treatment") continue
     periods.forEach((period, index) => {
       const jitter = gaussian(mulberry32(hashSeed(`${team.id}:use:${index}`)))
-      const rate = Math.min(0.95, Math.max(0.35, 0.7 + jitter * 0.04))
+      const rate = usageRate(study.id, team.id, index)
       study.usage.push({
         period,
         teamId: team.id,
@@ -441,6 +447,10 @@ interface DemoInput {
   responseRate: number
   /** Measurement weeks to store now. Omit to fill the whole planned window. */
   postWeeks?: number
+  /** Center of weekly seat use. Defaults to 0.7. */
+  useRate?: number
+  /** A rate the sample study's owner already supplied. */
+  valueRate?: { amount: number; unit: string; source: string; owner: string }
 }
 
 function buildDemo(input: DemoInput): Study {
@@ -476,6 +486,7 @@ function buildDemo(input: DemoInput): Study {
   study.noticePlanned = true
   study.sections = Object.fromEntries(SECTION_IDS.map((id) => [id, "done"]))
   const weeks = input.postWeeks ?? study.design.plannedPostWeeks
+  if (input.useRate != null) USE_CENTER.set(study.id, input.useRate)
   fillBaseline(study)
   fillMeasurement(study, weeks)
   writeCheckIns(study, input.responseRate, weeks)
@@ -491,6 +502,23 @@ function buildDemo(input: DemoInput): Study {
   }
   study.useThreshold.confirmed = true
   refreshGraph(study)
+  if (input.valueRate) {
+    const value = study.graph.nodes.find((node) => node.kind === "value")
+    if (value) {
+      const rate = input.valueRate
+      value.title = `$${rate.amount} per ${rate.unit}`
+      value.conversion = {
+        kind: "rate",
+        amount: rate.amount,
+        unit: rate.unit,
+        source: rate.source,
+        date: (study.design.lockedAt ?? study.design.rolloutDate).slice(0, 10),
+        owner: rate.owner,
+        isDefault: false,
+        overrides: [],
+      }
+    }
+  }
   return study
 }
 
@@ -577,6 +605,21 @@ export function buildDemos(): Study[] {
       rolloutDate: "2026-08-17",
       expandIntoControl: true,
       responseRate: 0.52,
+    }),
+    buildDemo({
+      id: "keel",
+      company: "Keel",
+      name: "Review assistant for product engineering",
+      functionId: "engineering",
+      investmentKind: "seats",
+      tool: "Keel Review",
+      summary: "Platform, product, and data engineering used a review assistant. Finance priced an hour saved at $0.25, which does not cover the seat spend.",
+      population: "Product engineering",
+      owner: "VP Engineering",
+      rolloutDate: "2026-08-17",
+      expandIntoControl: true,
+      responseRate: 0.61,
+      valueRate: { amount: 0.25, unit: "hour", source: "Finance note", owner: "VP Finance" },
     }),
   ]
 }
