@@ -22,7 +22,7 @@ import {
 import type { Study, Template } from "@/lib/types"
 import type { Connection as SourceConnection } from "@/lib/workspace"
 
-export type WorkspacePanel = "checklist" | "detail" | "kestrel" | null
+export type WorkspacePanel = "checklist" | "detail" | null
 
 export function StudyWorkspace({
   study,
@@ -31,7 +31,6 @@ export function StudyWorkspace({
   onSelectFace,
   detail,
   detailOpen = false,
-  kestrel,
 }: {
   study: Study
   report: Report
@@ -39,18 +38,10 @@ export function StudyWorkspace({
   onSelectFace?: (face: string) => void
   detail?: ReactNode
   detailOpen?: boolean
-  kestrel?: ReactNode
 }) {
   return (
     <Suspense fallback={<div className="studio-loading">Loading the study…</div>}>
-      <WorkspaceInner
-        study={study}
-        report={report}
-        onSelectFace={onSelectFace}
-        detail={detail}
-        detailOpen={detailOpen}
-        kestrel={kestrel}
-      >
+      <WorkspaceInner study={study} report={report} onSelectFace={onSelectFace} detail={detail} detailOpen={detailOpen}>
         {children}
       </WorkspaceInner>
     </Suspense>
@@ -64,7 +55,6 @@ function WorkspaceInner({
   onSelectFace,
   detail,
   detailOpen,
-  kestrel,
 }: {
   study: Study
   report: Report
@@ -72,7 +62,6 @@ function WorkspaceInner({
   onSelectFace?: (face: string) => void
   detail?: ReactNode
   detailOpen: boolean
-  kestrel?: ReactNode
 }) {
   const router = useRouter()
   const search = useSearchParams()
@@ -87,7 +76,7 @@ function WorkspaceInner({
   const initialMode = isCanvasMode(modeParam) ? modeParam : defaultMode(study)
   const [mode, setMode] = useState<CanvasMode>(initialMode)
   const [panel, setPanel] = useState<WorkspacePanel>(() => {
-    if (panelParam === "checklist" || panelParam === "detail" || panelParam === "kestrel") return panelParam
+    if (panelParam === "checklist" || panelParam === "detail") return panelParam
     return null
   })
 
@@ -164,9 +153,6 @@ function WorkspaceInner({
           <button type="button" className={panel === "checklist" ? "btn" : "btn btn-ghost"} onClick={() => choosePanel("checklist")}>
             Checklist
           </button>
-          <button type="button" className={panel === "kestrel" ? "btn" : "btn btn-ghost"} onClick={() => choosePanel("kestrel")}>
-            Kestrel
-          </button>
           {mode === "design" && (
             <button
               type="button"
@@ -197,7 +183,7 @@ function WorkspaceInner({
         {panel && (
           <aside className="studio-drawer no-print" aria-label="Study panel">
             <div className="studio-drawer-head">
-              <strong>{panel === "checklist" ? "Checklist" : panel === "kestrel" ? "Kestrel" : "Details"}</strong>
+              <strong>{panel === "checklist" ? "Checklist" : "Details"}</strong>
               <button type="button" className="btn btn-ghost" onClick={() => choosePanel(null)}>
                 Close
               </button>
@@ -214,7 +200,6 @@ function WorkspaceInner({
                 />
               )}
               {panel === "detail" && (detail ?? <p className="text-sm text-muted">Select a node on the canvas to edit it.</p>)}
-              {panel === "kestrel" && (kestrel ?? <p className="text-sm text-muted">Kestrel opens here to draft or refine the chain.</p>)}
             </div>
           </aside>
         )}
