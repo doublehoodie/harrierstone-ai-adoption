@@ -5,7 +5,7 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
-import { link, refreshGraph, validateChain } from "@/lib/chain"
+import { CONDITION_ITEMS, link, refreshGraph, validateChain, type ConditionId } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
 import { installOrg } from "@/lib/org"
 import { rolloutFinished, weekCounts } from "@/lib/progress"
@@ -588,6 +588,18 @@ export async function markSectionDone(studyId: string, section: SectionId): Prom
   if (!SECTION_IDS.includes(section)) return { ok: false, error: "Unknown section." }
   return edit(studyId, (study) => {
     sectionRecord(study)[section] = "done"
+  })
+}
+
+export async function setCondition(studyId: string, conditionId: string, met: "yes" | "no" | "unset"): Promise<ActionResult> {
+  const allowed = new Set(CONDITION_ITEMS.map((item) => item.id))
+  if (!allowed.has(conditionId as ConditionId)) return { ok: false, error: "Unknown condition." }
+  return edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing conditions." }
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.kind === "condition" && item.conditionId === conditionId)
+    if (!node) return { ok: false, error: "That condition is not on the chain." }
+    node.met = met === "yes" ? true : met === "no" ? false : null
   })
 }
 

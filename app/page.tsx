@@ -44,7 +44,7 @@ export default function LandingPage() {
           <h1 className="page-title">AI Adoption made easy</h1>
           <p className="lede">What did it accomplish for the business, what did it return, and how much value did the tool provide?</p>
           <div className="row mt-8">
-            <Link href="/rollouts" className="btn">
+            <Link href="/studies/meridian/canvas" className="btn">
               Open the demo
             </Link>
             <Link href="/contact" className="btn btn-ghost">
@@ -52,7 +52,7 @@ export default function LandingPage() {
             </Link>
           </div>
           <p className="demo-note">
-            The demo runs on sample companies. Connecting ChatGPT, Claude, or another system records that source. It does not pull rows, send check-ins, or sign a company in. Numbers in the sample rollouts are sample data.
+            The demo opens on a live study canvas. Connecting ChatGPT, Claude, or another system records that source. It does not pull rows, send check-ins, or sign a company in. Numbers in the sample rollouts are sample data.
           </p>
         </div>
       </section>
@@ -124,7 +124,7 @@ export default function LandingPage() {
             <h2 className="market-title">Ask it while a baseline still exists.</h2>
             <p>After everyone has the tool, there is nothing left to compare the value against.</p>
             <div className="row mt-8">
-              <Link href="/rollouts" className="btn">
+              <Link href="/studies/meridian/canvas" className="btn">
                 Open the demo
               </Link>
               <Link href="/contact" className="btn btn-ghost">

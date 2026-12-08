@@ -17,6 +17,7 @@ import {
   resetDemoStudies,
   setArm,
   setAssumptions,
+  setCondition,
   setPrimary,
   setRoleMapping,
   skipPulse,
@@ -36,6 +37,7 @@ import { sourcesFor } from "@/lib/connectors"
 import { formatPct } from "@/lib/format"
 import { lockPhrase } from "@/lib/method"
 import type { ActionResult } from "@/lib/result"
+import { CONDITION_ITEMS } from "@/lib/chain"
 import type { Occupation } from "@/lib/ontology"
 import type { Arm, Study, Template } from "@/lib/types"
 import type { Connection } from "@/lib/workspace"
@@ -386,8 +388,10 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
         </details>
       </div>
       <div className="card stack">
-        <h3 className="font-semibold">Short check-in</h3>
-        <p className="text-sm text-muted">Four questions, same wording every time. This demo records sample answers on the page. It does not email or message anyone.</p>
+        <h3 className="font-semibold">Experience check-in</h3>
+        <p className="form-note">
+          Six fixed items: quality, effectiveness, cognitive load, autonomy, usefulness, and confidence. They explain the verdict. They do not decide it. This demo records sample answers. It does not email or message anyone.
+        </p>
         <div className="row">
           <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => launchPulse(study.id, "email"))}>
             Record an email wave
@@ -522,6 +526,7 @@ export function DesignPanel({
           </div>
         ))}
       </div>
+      <ConditionsPanel study={study} />
       {study.design.locked && (
         <form action={amendAction} className="card stack">
           <h3 className="font-semibold">Change the groups</h3>
@@ -634,6 +639,47 @@ export function MeasurePanel({ study, connections }: { study: Study; connections
           Save assumptions
         </button>
       </form>
+      <Status error={error} warnings={warnings} />
+    </div>
+  )
+}
+
+export function ConditionsPanel({ study }: { study: Study }) {
+  const { run, pending, error, warnings } = useRunner()
+  const locked = study.design.locked
+  const nodes = study.graph?.nodes.filter((node) => node.kind === "condition") ?? []
+  return (
+    <div className="card stack">
+      <h3 className="font-semibold">Conditions</h3>
+      <p className="form-note">
+        What makes use possible. You fill this in. There is no employee question for conditions. It explains a use gap; it does not decide the study.
+      </p>
+      {CONDITION_ITEMS.map((item) => {
+        const node = nodes.find((entry) => entry.conditionId === item.id)
+        const met = node?.met
+        return (
+          <div key={item.id} className="row justify-between border-t border-line py-2">
+            <p className="font-semibold">{item.title}</p>
+            <div className="row">
+              {(["yes", "no", "unset"] as const).map((value) => {
+                const active = value === "yes" ? met === true : value === "no" ? met === false : met == null
+                const label = value === "yes" ? "In place" : value === "no" ? "Missing" : "Not set"
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    className={active ? "btn" : "btn btn-ghost"}
+                    disabled={pending || locked}
+                    onClick={() => run(() => setCondition(study.id, item.id, value))}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })}
       <Status error={error} warnings={warnings} />
     </div>
   )

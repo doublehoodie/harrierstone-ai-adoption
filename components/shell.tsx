@@ -22,7 +22,7 @@ export function Shell() {
             <Link href="/contact" className="text-muted hover:text-ink">
               Contact
             </Link>
-            <Link href="/rollouts" className="btn nav-cta">
+            <Link href="/studies/meridian/canvas" className="btn nav-cta">
               Open the demo
             </Link>
           </nav>

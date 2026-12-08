@@ -290,6 +290,20 @@ describe("demo studies", () => {
     assert.equal(report.chain.reason, null)
   })
 
+  it("writes six fixed experience items on every pulse wave", () => {
+    const northwind = buildDemos().find((demo) => demo.id === "northwind")
+    assert.ok(northwind)
+    assert.ok(northwind.pulses.length >= 1)
+    for (const wave of northwind.pulses) {
+      assert.equal(wave.items.length, 6)
+      assert.deepEqual(
+        wave.items.map((item) => item.construct),
+        ["Quality", "Effectiveness", "Cognitive load", "Autonomy", "Usefulness", "Confidence"],
+      )
+      assert.ok(wave.items.some((item) => item.text.includes(northwind.tool)))
+    }
+  })
+
   it("maps at least 70% of Northwind roles without a manual edit", () => {
     const northwind = buildDemos().find((demo) => demo.id === "northwind")
     assert.ok(northwind)

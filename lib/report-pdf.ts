@@ -26,6 +26,13 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
     report.decision !== "inconclusive" && report.primary?.detectable ? (report.primary.favorable ? UP : DOWN) : INK
   writer.heading(report.title, 22, report.rules.includes("window_open") ? INK : tone)
   writer.paragraph(report.lede)
+  writer.heading("the HarrierStone model", 14)
+  const use = study.graph?.nodes.find((node) => node.kind === "use")
+  const outcomes = study.graph?.nodes.filter((node) => node.kind === "outcome") ?? []
+  const value = study.graph?.nodes.find((node) => node.kind === "value")
+  writer.paragraph(
+    `${use?.title ?? "Use"} → ${outcomes.map((node) => node.title).join(", ") || "work outcomes"} → ${value?.title ?? "value"}`,
+  )
   if (report.chain.reason) writer.paragraph(`${report.chain.label}. ${report.chain.detail}`)
   if (report.chain.valueLine) writer.paragraph(report.chain.valueLine)
   for (const link of report.chain.links) {

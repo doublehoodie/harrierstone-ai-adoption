@@ -16,7 +16,7 @@ export function NoticeBody({ study }: { study?: Study | null }) {
         <li>Team-level outcomes from systems the company already uses, such as tickets, the CRM, the HR system, or engineering tools.</li>
         <li>Team-level usage of {tool}: how many people on a team used it, how often, and how many kinds of tasks it touched.</li>
         <li>Seat, token, and agent spend.</li>
-        <li>Short pulse answers, four questions, asked the same way more than once. Answers are stored as a group average.</li>
+        <li>Short pulse answers, six questions, asked the same way more than once. Answers are stored as a group average.</li>
       </ul>
       <h2 className="section-title">What is not collected</h2>
       <ul className="list-disc space-y-1 pl-5">

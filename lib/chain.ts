@@ -2,13 +2,15 @@ import type { ChainEdge, ChainNode, InvestmentKind, Study, StudyGraph, UseThresh
 
 export const MODEL_NAME = "the HarrierStone model"
 
-const CONDITION_ITEMS = [
+export const CONDITION_ITEMS = [
   { id: "manager", title: "Manager support" },
   { id: "time", title: "Time to learn" },
   { id: "policy", title: "Clear AI policy" },
   { id: "training", title: "Training offered" },
   { id: "access", title: "Access" },
 ] as const
+
+export type ConditionId = (typeof CONDITION_ITEMS)[number]["id"]
 
 const ALLOWED: Record<ChainNode["kind"], ChainNode["kind"][]> = {
   investment: ["people"],
@@ -185,7 +187,25 @@ export function graphForStudy(study: Study): StudyGraph {
 
 export function refreshGraph(study: Study): void {
   if (!study.useThreshold) study.useThreshold = defaultThreshold(study.investmentKind)
-  study.graph = graphForStudy(study)
+  const previous = study.graph
+  const next = graphForStudy(study)
+  if (previous) {
+    const prior = new Map(previous.nodes.map((item) => [item.id, item]))
+    next.nodes = next.nodes.map((item) => {
+      const was = prior.get(item.id)
+      if (!was) return item
+      return {
+        ...item,
+        x: was.x ?? item.x,
+        y: was.y ?? item.y,
+        met: item.kind === "condition" ? (was.met ?? item.met) : item.met,
+        conversion: item.kind === "value" ? (was.conversion ?? item.conversion) : item.conversion,
+        title: item.kind === "value" && was.conversion ? was.title : item.title,
+        threshold: item.kind === "use" ? (was.threshold ?? item.threshold) : item.threshold,
+      }
+    })
+  }
+  study.graph = next
 }
 
 export function validateChain(graph: StudyGraph, privacyFloor = 5): string[] {

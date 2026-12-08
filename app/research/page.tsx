@@ -52,7 +52,7 @@ export default function ResearchPage() {
               Each title is read for the tasks in the role, and those tasks point at the metric. Your team confirms the match.
             </p>
             <div className="row mt-8">
-              <Link href="/rollouts" className="btn">
+              <Link href="/studies/meridian/canvas" className="btn">
                 Open the demo
               </Link>
               <Link href="/contact" className="btn btn-ghost">

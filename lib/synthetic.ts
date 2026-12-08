@@ -321,6 +321,7 @@ export function writePulse(
     }
   }
   study.pulses = study.pulses.filter((wave) => wave.kind !== kind)
+  const tool = study.tool.trim() || "the tool"
   study.pulses.push({
     id: `${kind}-${study.id}`,
     kind,
@@ -328,7 +329,7 @@ export function writePulse(
     sentAt,
     invited,
     responses,
-    items: template.pulse,
+    items: template.pulse.map((item) => ({ ...item, text: item.text.replaceAll("[tool]", tool) })),
     scores,
     suppressed,
     note: pooled ? "Groups were not assigned yet, so this wave is everyone in the study, not a rollout-versus-comparison split." : undefined,

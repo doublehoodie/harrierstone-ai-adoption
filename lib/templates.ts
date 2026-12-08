@@ -1,5 +1,19 @@
 import type { FunctionId, Metric, PulseItem, Template, TemplateMetric } from "./types"
 
+/** Fixed across waves. [tool] is filled in when a wave is written. */
+const experienceExtras = (): PulseItem[] => [
+  {
+    id: "useful",
+    construct: "Usefulness",
+    text: "How useful is [tool] for your work?",
+  },
+  {
+    id: "confidence",
+    construct: "Confidence",
+    text: "I'm confident using [tool] for my core tasks.",
+  },
+]
+
 const sharedPulse = (work: string): PulseItem[] => [
   {
     id: "quality",
@@ -21,6 +35,7 @@ const sharedPulse = (work: string): PulseItem[] => [
     construct: "Autonomy",
     text: "I had real discretion over how I did my work.",
   },
+  ...experienceExtras(),
 ]
 
 function m(metric: TemplateMetric): TemplateMetric {
@@ -115,6 +130,7 @@ const support: Template = {
       construct: "Autonomy",
       text: "I had real discretion over how I handled a ticket.",
     },
+    ...experienceExtras(),
   ],
   metrics: [
     m({
@@ -196,6 +212,7 @@ const hr: Template = {
       construct: "Autonomy",
       text: "I had real discretion over how I handled a case.",
     },
+    ...experienceExtras(),
   ],
   metrics: [
     m({

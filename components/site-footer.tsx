@@ -13,7 +13,7 @@ export function SiteFooter() {
         <nav className="site-footer-nav" aria-label="Company">
           <Link href="/research">Research</Link>
           <Link href="/contact">Contact</Link>
-          <Link href="/rollouts">Demo</Link>
+          <Link href="/studies/meridian/canvas">Demo</Link>
         </nav>
       </div>
     </footer>

@@ -14,6 +14,7 @@ import {
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
 import { connectChain, disconnectChain, lockAndGoLive } from "@/app/actions"
+import { ConditionsPanel } from "@/components/client"
 import { Status, useRunner } from "@/components/use-runner"
 import { validateChain } from "@/lib/chain"
 import type { Report } from "@/lib/analysis"
@@ -145,6 +146,7 @@ export function StudyCanvas({ study, report }: { study: Study; report: Report })
               )}
             </p>
           </article>
+          <ConditionsPanel study={study} />
           <article className="card stack">
             <h2 className="font-semibold">Outline view</h2>
             <ul className="list-disc space-y-1 pl-5 text-sm">

@@ -36,7 +36,7 @@ export function EnginePanel({ study }: { study: Study }) {
           The reading stays a description when the metric or the groups were changed after they were confirmed, when everyone got it at once, when the range still includes both no change and an improvement that would matter, or when the groups are too small to see that improvement. Groups under {study.privacyFloor} are hidden before any of this runs.
         </p>
         {report.power && <p>{report.power.note}</p>}
-        <p>The short check-in uses the same four questions every time. It does not enter the change.</p>
+        <p>The short check-in uses the same six questions every time. It does not enter the change.</p>
         <p>
           <Link href={`/notice/${study.id}`}>Employee notice</Link>
         </p>
