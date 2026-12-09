@@ -1956,6 +1956,57 @@ fieldset.stack {
   border-radius: inherit;
 }
 
+.stream-live-toggle {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+
+.stream-chart-tools .btn {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.82rem;
+}
+
+.stream-chart-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  color: var(--color-muted);
+}
+
+.stream-chart-slider input[type="range"] {
+  width: 88px;
+}
+
+.stream-team-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: #fff;
+  padding: 0.25rem 0.65rem;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+  color: var(--color-muted);
+}
+
+.stream-team-chip.on {
+  color: var(--color-ink);
+  border-color: #c9c5bc;
+}
+
 .portfolio-filters {
   position: relative;
   margin-bottom: 0.85rem;
