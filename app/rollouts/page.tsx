@@ -2,6 +2,7 @@ import Link from "next/link"
 import { ResetDemos } from "@/components/client"
 import { Icon } from "@/components/icon"
 import { PortfolioFilters } from "@/components/portfolio-filters"
+import { RenewalRail } from "@/components/renewal-rail"
 import {
   daysUntil,
   investmentStudyStatus,
@@ -62,24 +63,18 @@ export default async function PortfolioPage({
         {timeline.length > 0 && (
           <section className="renewal-calendar" aria-label="Renewal calendar">
             <p className="kicker">Renewal calendar</p>
-            <div className="renewal-rail">
-              {timeline.map((investment, index) => {
+            <RenewalRail
+              tiles={timeline.map((investment) => {
                 const days = daysUntil(today, investment.renewalDate)
-                return (
-                  <Link
-                    key={investment.id}
-                    href={`/baseline?investment=${investment.id}`}
-                    className={index === 0 ? "renewal-tile lead" : "renewal-tile"}
-                  >
-                    <span className="renewal-when">{shortDate(investment.renewalDate)}</span>
-                    <strong>{investment.tool}</strong>
-                    <span className="renewal-meta">
-                      {days < 0 ? `${Math.abs(days)} days past` : days === 0 ? "Today" : `${days} days`}
-                    </span>
-                  </Link>
-                )
+                return {
+                  id: investment.id,
+                  href: `/baseline?investment=${investment.id}`,
+                  when: shortDate(investment.renewalDate),
+                  tool: investment.tool,
+                  meta: days < 0 ? `${Math.abs(days)} days past` : days === 0 ? "Today" : `${days} days`,
+                }
               })}
-            </div>
+            />
           </section>
         )}
 
