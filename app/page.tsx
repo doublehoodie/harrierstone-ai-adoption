@@ -112,7 +112,7 @@ export default function LandingPage() {
             <p className="market-stat-text">of CEOs reported neither higher revenue nor lower costs from AI over the prior year.</p>
             <p className="market-source">PwC Global CEO Survey, January 2026</p>
             <Link href="/research" className="market-more">
-              The research behind the claim
+              The research
             </Link>
           </Reveal>
         </div>
