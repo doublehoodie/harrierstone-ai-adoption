@@ -184,16 +184,13 @@ function InvestmentDetail({
           <p>Start a study now so the decision is on file before the contract turns over.</p>
         </div>
       )}
-      <div className="row">
-        <Link className="btn" href={`/studies/new?investment=${investment.id}`}>
-          Start a study
-        </Link>
-        {investment.studyId && (
+      {investment.studyId && (
+        <div className="row">
           <Link className="btn btn-ghost" href={`/studies/${investment.studyId}`}>
             Open study
           </Link>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   )
 }
