@@ -1497,6 +1497,24 @@ fieldset.stack {
   font-size: 0.85rem;
 }
 
+.market-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin-top: 2rem;
+}
+
+.market-link {
+  color: var(--color-ink);
+  font-weight: 620;
+  text-decoration: none;
+}
+
+.market-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .market-more {
   display: inline-block;
   margin-top: 1.5rem;

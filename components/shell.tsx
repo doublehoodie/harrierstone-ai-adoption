@@ -22,7 +22,7 @@ export function Shell() {
             <Link href="/contact" className="text-muted hover:text-ink">
               Contact
             </Link>
-            <Link href="/studies/meridian/canvas" className="btn nav-cta">
+            <Link href="/studies/meridian/canvas" className={path === "/" ? "text-muted hover:text-ink" : "btn nav-cta"}>
               Open the demo
             </Link>
           </nav>

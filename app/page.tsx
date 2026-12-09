@@ -43,11 +43,11 @@ export default function LandingPage() {
           <p className="kicker">For the company that already rolled the AI out</p>
           <h1 className="page-title">AI Adoption made easy</h1>
           <p className="lede">What did it accomplish for the business, what did it return, and how much value did the tool provide?</p>
-          <div className="row mt-8">
-            <Link href="/studies/meridian/canvas" className="btn">
+          <div className="market-actions">
+            <Link href="/studies/meridian/canvas" className="market-link">
               Open the demo
             </Link>
-            <Link href="/contact" className="btn btn-ghost">
+            <Link href="/contact" className="market-link">
               Talk with us
             </Link>
           </div>
@@ -123,11 +123,11 @@ export default function LandingPage() {
           <Reveal>
             <h2 className="market-title">Ask it while a baseline still exists.</h2>
             <p>After everyone has the tool, there is nothing left to compare the value against.</p>
-            <div className="row mt-8">
-              <Link href="/studies/meridian/canvas" className="btn">
+            <div className="market-actions">
+              <Link href="/studies/meridian/canvas" className="market-link">
                 Open the demo
               </Link>
-              <Link href="/contact" className="btn btn-ghost">
+              <Link href="/contact" className="market-link">
                 Talk with us
               </Link>
             </div>
