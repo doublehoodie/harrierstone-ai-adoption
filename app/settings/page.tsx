@@ -3,6 +3,7 @@ import { ConnectorList } from "@/components/connector-list"
 import { Icon, type IconName } from "@/components/icon"
 import { SettingsForm } from "@/components/settings-form"
 import { connectableSources } from "@/lib/connectors"
+import { currentSession } from "@/lib/session"
 import { getWorkspace } from "@/lib/store"
 import { connectedCount } from "@/lib/workspace"
 
@@ -14,8 +15,10 @@ const SECTIONS: { id: string; label: string; icon: IconName }[] = [
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
   const { section } = await searchParams
-  const current = SECTIONS.some((item) => item.id === section) ? section! : "general"
-  const workspace = getWorkspace()
+  const guest = (await currentSession())?.role === "guest"
+  const sections = guest ? SECTIONS.filter((item) => item.id !== "connectors") : SECTIONS
+  const current = sections.some((item) => item.id === section) ? section! : "general"
+  const workspace = await getWorkspace()
   const sources = connectableSources()
   const on = connectedCount(workspace, sources.map((source) => source.id))
 
@@ -25,7 +28,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <h1 className="screen-title">Settings</h1>
       <div className="settings-shell">
         <nav className="settings-nav" aria-label="Settings">
-          {SECTIONS.map((item) => (
+          {sections.map((item) => (
             <Link key={item.id} href={`/settings?section=${item.id}`} className={item.id === current ? "settings-link active" : "settings-link"} aria-current={item.id === current ? "page" : undefined}>
               <Icon name={item.icon} size={16} />
               <span>{item.label}</span>

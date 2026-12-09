@@ -16,6 +16,8 @@ export interface KestrelTurn {
 
 const RESERVE = 800
 
+export const GUEST_KESTREL_CAP = 5000
+
 export function kestrelTokenCap(): number {
   const raw = Number(process.env.KESTREL_TOKEN_CAP)
   if (!Number.isFinite(raw) || raw < 1000) return KESTREL_TOKEN_CAP
@@ -25,8 +27,8 @@ export function kestrelTokenCap(): number {
 export async function askKestrel(
   transcript: KestrelMessage[],
   tokensUsed: number,
+  cap = kestrelTokenCap(),
 ): Promise<{ turn: KestrelTurn; spent: number } | { error: string; spent: number }> {
-  const cap = kestrelTokenCap()
   const key = process.env.OPENAI_API_KEY
   if (!key) {
     return { error: "Add OPENAI_API_KEY to .env.local and restart the dev server.", spent: 0 }

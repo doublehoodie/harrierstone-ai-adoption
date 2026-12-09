@@ -5,7 +5,7 @@ import { notFound } from "next/navigation"
 
 export default async function StudyHome({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const study = getStudy(id)
+  const study = await getStudy(id)
   if (!study) notFound()
   redirect(`/studies/${id}/canvas?mode=${defaultMode(study)}`)
 }

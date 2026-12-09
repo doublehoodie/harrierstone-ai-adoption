@@ -17,7 +17,7 @@ export function KestrelDock({
   tokenCap: number
 }) {
   const path = usePathname()
-  const onLanding = path === "/" || path.startsWith("/research") || path.startsWith("/contact")
+  const onLanding = path === "/" || path.startsWith("/research") || path.startsWith("/contact") || path.startsWith("/access")
   const { run, pending, error } = useRunner()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState("")

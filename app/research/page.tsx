@@ -2,7 +2,6 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Reveal } from "@/components/reveal"
 import { SiteFooter } from "@/components/site-footer"
-import { demoLocked } from "@/lib/demo-lock"
 import { RESEARCH } from "@/lib/site"
 
 export const metadata: Metadata = {
@@ -53,13 +52,8 @@ export default function ResearchPage() {
               Each title is read for the tasks in the role, and those tasks point at the metric. Your team confirms the match.
             </p>
             <div className="row mt-8">
-              {demoLocked() ? null : (
-                <Link href="/studies/meridian/canvas" className="btn">
-                  Demo
-                </Link>
-              )}
-              <Link href="/contact" className={demoLocked() ? "btn" : "btn btn-ghost"}>
-                Talk with us
+              <Link href="/contact" className="btn">
+                Book a demo
               </Link>
             </div>
           </Reveal>

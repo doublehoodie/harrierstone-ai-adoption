@@ -1969,6 +1969,124 @@ fieldset.stack {
   margin-top: 2.25rem;
 }
 
+.home-demo-inner {
+  width: min(1200px, calc(100% - 3rem), calc((100dvh - 19rem) * 16 / 9));
+  margin-inline: auto;
+}
+
+.home > .home-section:has(.home-demo) {
+  padding-top: 4.5rem;
+  padding-bottom: 3rem;
+}
+
+.home-demo-frame {
+  position: relative;
+  width: 100%;
+  margin-top: 1.75rem;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid #e4e4e4;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.home-demo-frame video,
+.home-demo-frame img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.home-demo-frame video {
+  pointer-events: none;
+}
+
+.home-demo-frame video::-webkit-media-controls,
+.home-demo-frame video::-webkit-media-controls-enclosure,
+.home-demo-frame video::-webkit-media-controls-start-playback-button {
+  display: none !important;
+  -webkit-appearance: none;
+}
+
+.home-demo-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  place-items: center;
+  transform: translate(-50%, -50%);
+  border: 1px solid #0a0a0a;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0a0a0a;
+  cursor: pointer;
+}
+
+.home-demo-play svg {
+  width: 0.7rem;
+  height: 0.8rem;
+  margin-left: 2px;
+  fill: currentColor;
+}
+
+.home-demo-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 1.75rem;
+  margin-top: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.home-demo-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.home-demo-tab {
+  position: relative;
+  flex: 0 0 auto;
+  padding: 0.85rem 0 0.7rem;
+  border: 0;
+  background: none;
+  color: #5f5f5f;
+  font: inherit;
+  font-size: 0.98rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.home-demo-tab[aria-selected="true"] {
+  color: #0a0a0a;
+}
+
+.home-demo-tab span {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1.5px;
+  background: #0a0a0a;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.home-demo-actions {
+  margin-top: 1.5rem;
+}
+
+@media (max-width: 640px) {
+  .home-demo-tabs {
+    gap: 1.25rem;
+  }
+}
+
 .research-row {
   display: grid;
   grid-template-columns: minmax(8rem, 14rem) minmax(0, 36rem);

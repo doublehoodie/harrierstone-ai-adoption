@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useTransition } from "react"
+import { useGuest } from "@/components/viewer"
 import type { ActionResult } from "@/lib/result"
 
 export function useRunner() {
@@ -48,6 +49,8 @@ export function UploadButton({
   disabled?: boolean
   onFile: (text: string) => void
 }) {
+  const guest = useGuest()
+  if (guest) return null
   return (
     <label className="btn btn-ghost">
       {label}

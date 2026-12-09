@@ -3,7 +3,6 @@ import Link from "next/link"
 import { ContactForm } from "@/components/contact-form"
 import { Reveal } from "@/components/reveal"
 import { SiteFooter } from "@/components/site-footer"
-import { demoLocked } from "@/lib/demo-lock"
 
 export const metadata: Metadata = {
   title: "Contact HarrierStone",
@@ -22,18 +21,12 @@ export default function ContactPage() {
       <section className="hero hero-quiet">
         <div className="market-inner">
           <p className="kicker">Contact</p>
-          <h1 className="page-title">Bring the question of what it returned.</h1>
-          <p className="lede">
-            A working session names the metric and the baseline, so the value of the tool can be read.
-            {demoLocked() ? null : " The demo is open if you want to see the shape of it first."}
-          </p>
-          {demoLocked() ? null : (
-            <div className="row mt-8">
-              <Link href="/studies/meridian/canvas" className="btn">
-                Demo
-              </Link>
-            </div>
-          )}
+          <h1 className="page-title">Ask while the baseline still exists.</h1>
+          <div className="row mt-8">
+            <Link href="/contact#write" className="btn">
+              Book a demo
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -53,12 +46,12 @@ export default function ContactPage() {
         </div>
       </section>
 
-      <section className="market-section">
+      <section className="market-section" id="write">
         <div className="market-inner contact-layout">
           <Reveal>
             <div>
               <h2 className="market-title">Write to us</h2>
-              <p className="text-muted">Tell us the company, the tool, and the metric. We reply in U.S. Eastern business hours.</p>
+              <p className="text-muted">We reply in U.S. Eastern business hours.</p>
             </div>
             <ContactForm />
           </Reveal>

@@ -14,7 +14,8 @@ import type { ActionResult } from "@/lib/result"
 import { applyStarter, isStudyQuestion } from "@/lib/starters"
 import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
 import { fileNextDay, fillBaseline, fillMeasurement, loadSampleOrg, writePulse } from "@/lib/synthetic"
-import { askKestrel, kestrelTokenCap, type KestrelMessage } from "@/lib/kestrel"
+import { askKestrel, GUEST_KESTREL_CAP, kestrelTokenCap, type KestrelMessage } from "@/lib/kestrel"
+import { currentSession } from "@/lib/session"
 import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@/lib/kestrel-plan"
 import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
 import { getStudy, getWorkspace, removeStudy, resetDemos, saveStudy, saveWorkspace } from "@/lib/store"
@@ -35,14 +36,20 @@ function refresh(id?: string) {
   revalidatePath(`/notice/${id}`)
 }
 
-function edit(id: string, change: (study: Study) => ActionResult | void): ActionResult {
-  const study = getStudy(id)
+async function edit(id: string, change: (study: Study) => ActionResult | void): Promise<ActionResult> {
+  const study = await getStudy(id)
   if (!study) return { ok: false, error: "That study is no longer here." }
   const result = change(study) ?? { ok: true }
   if (!result.ok) return result
-  saveStudy(study)
+  await saveStudy(study)
   refresh(id)
   return result
+}
+
+async function refuseGuest(): Promise<ActionResult | null> {
+  const session = await currentSession()
+  if (session?.role !== "guest") return null
+  return { ok: false, error: "A guest visit cannot upload a file or connect a source." }
 }
 
 function text(formData: FormData, key: string): string {
@@ -75,7 +82,7 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
   if (!isStudyQuestion(questionRaw)) {
     return { ok: false, error: "Choose what this rollout is trying to learn." }
   }
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   const study = blankStudy({ company: workspace.company, name, functionId, investmentKind, tool, population, owner, summary, rolloutDate })
   study.privacyFloor = workspace.privacyFloor
   study.design.practicalEffectPct = workspace.practicalEffectPct / 100
@@ -138,16 +145,16 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
       refreshGraph(study)
     }
     investment.studyId = study.id
-    saveWorkspace(workspace)
+    await saveWorkspace(workspace)
   }
 
-  saveStudy(study)
+  await saveStudy(study)
   redirect(`/studies/${study.id}/canvas`)
 }
 
 export async function updateSetup(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
-  return edit(id, (study) => {
+  return await edit(id, (study) => {
     const name = text(formData, "name")
     const tool = text(formData, "tool")
     const population = text(formData, "population")
@@ -192,9 +199,11 @@ export async function updateSetup(_prev: ActionResult | null, formData: FormData
 }
 
 export async function uploadOrg(studyId: string, csv: string): Promise<ActionResult> {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
   const parsed = parseOrgCsv(csv)
   if (parsed.rows.length === 0) return { ok: false, error: parsed.errors[0] ?? "Nothing to import." }
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) {
       study.amendments.push({
         at: new Date().toISOString(),
@@ -208,7 +217,7 @@ export async function uploadOrg(studyId: string, csv: string): Promise<ActionRes
 }
 
 export async function useSampleOrg(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) {
       study.amendments.push({
         at: new Date().toISOString(),
@@ -222,7 +231,7 @@ export async function useSampleOrg(studyId: string): Promise<ActionResult> {
 }
 
 export async function acceptRole(studyId: string, roleId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     const role = study.roles.find((item) => item.id === roleId)
     if (!role) return { ok: false, error: "That role is not in this study." }
     if (!role.onetCode) return { ok: false, error: `Choose the closest occupation for ${role.title} before accepting it.` }
@@ -231,7 +240,7 @@ export async function acceptRole(studyId: string, roleId: string): Promise<Actio
 }
 
 export async function acceptHighConfidence(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     let count = 0
     for (const role of study.roles) {
       if (role.autoMapped && role.onetCode && !role.reviewed) {
@@ -244,7 +253,7 @@ export async function acceptHighConfidence(studyId: string): Promise<ActionResul
 }
 
 export async function setRoleMapping(studyId: string, roleId: string, code: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     const role = study.roles.find((item) => item.id === roleId)
     const occ = occupation(code)
     if (!role || !occ) return { ok: false, error: "Choose an occupation from the list." }
@@ -263,7 +272,7 @@ export async function setRoleMapping(studyId: string, roleId: string, code: stri
 }
 
 export async function toggleMetric(studyId: string, metricId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
     const existing = study.metrics.find((metric) => metric.id === metricId)
     if (existing) {
@@ -278,7 +287,7 @@ export async function toggleMetric(studyId: string, metricId: string): Promise<A
 }
 
 export async function setPrimary(studyId: string, metricId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
     if (!study.metrics.some((metric) => metric.id === metricId)) return { ok: false, error: "Add the metric before making it primary." }
     study.primaryMetricId = metricId
@@ -287,7 +296,7 @@ export async function setPrimary(studyId: string, metricId: string): Promise<Act
 
 export async function addCustomMetric(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
-  return edit(id, (study) => {
+  return await edit(id, (study) => {
     if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
     const name = text(formData, "name")
     const unit = text(formData, "unit")
@@ -313,7 +322,7 @@ export async function addCustomMetric(_prev: ActionResult | null, formData: Form
 }
 
 export async function lockMetrics(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.metrics.length === 0) return { ok: false, error: "Choose at least one metric." }
     if (!study.primaryMetricId || !study.metrics.some((metric) => metric.id === study.primaryMetricId)) {
       return { ok: false, error: "Choose a primary metric. The decision hangs on one outcome." }
@@ -329,7 +338,7 @@ export async function amendStudy(_prev: ActionResult | null, formData: FormData)
   const note = text(formData, "note")
   if (what !== "metrics" && what !== "design") return { ok: false, error: "Unknown amendment." }
   if (note.length < 8) return { ok: false, error: "Write what changed and why. A blank note is how cherry-picking starts." }
-  return edit(id, (study) => {
+  return await edit(id, (study) => {
     if (what === "metrics") study.metricsLocked = false
     if (what === "design") {
       study.design.locked = false
@@ -348,7 +357,9 @@ function paused(study: Study): ActionResult | null {
 }
 
 export async function uploadOutcomes(studyId: string, csv: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
+  return await edit(studyId, (study) => {
     const held = paused(study)
     if (held) return held
     const parsed = parseOutcomeCsv(csv, study)
@@ -362,7 +373,7 @@ export async function uploadOutcomes(studyId: string, csv: string): Promise<Acti
 }
 
 export async function generateBaseline(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (!study.metricsLocked) return { ok: false, error: "Lock the metrics before generating a baseline." }
     if (study.teams.length === 0) return { ok: false, error: "Import an org first." }
     fillBaseline(study)
@@ -371,7 +382,7 @@ export async function generateBaseline(studyId: string): Promise<ActionResult> {
 }
 
 export async function launchPulse(studyId: string, channel: "email" | "slack"): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     const held = paused(study)
     if (held) return held
     if (study.teams.length === 0) return { ok: false, error: "Import an org before sending a pulse." }
@@ -385,19 +396,19 @@ export async function launchPulse(studyId: string, channel: "email" | "slack"): 
 }
 
 export async function skipPulse(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     study.pulseSkipped = true
   })
 }
 
 export async function markNotice(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     study.noticePlanned = true
   })
 }
 
 export async function setArm(studyId: string, teamId: string, arm: Arm | "unassigned"): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The design is locked. Amend it before moving a team." }
     const team = study.teams.find((item) => item.id === teamId)
     if (!team) return { ok: false, error: "Unknown team." }
@@ -410,7 +421,7 @@ export async function setArm(studyId: string, teamId: string, arm: Arm | "unassi
 }
 
 export async function applyProposal(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The design is locked." }
     if (study.teams.length === 0) return { ok: false, error: "Import an org first." }
     for (const row of proposeArms(study)) {
@@ -423,7 +434,7 @@ export async function applyProposal(studyId: string): Promise<ActionResult> {
 
 export async function updateDesign(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
-  return edit(id, (study) => {
+  return await edit(id, (study) => {
     if (study.design.locked) return { ok: false, error: "The design is locked. Amend it before changing the comparison." }
     const type = text(formData, "type") as StudyDesign["type"]
     if (type !== "comparison" && type !== "staggered" && type !== "before_after") {
@@ -463,7 +474,7 @@ export async function updateDesign(_prev: ActionResult | null, formData: FormDat
 }
 
 export async function renameChainNode(studyId: string, nodeId: string, title: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before renaming nodes." }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId)
@@ -495,7 +506,7 @@ export async function updateChainEdge(
 ): Promise<ActionResult> {
   const id = text(formData, "id")
   const edgeId = text(formData, "edgeId")
-  return edit(id, (study) => {
+  return await edit(id, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before editing links." }
     if (!study.graph) refreshGraph(study)
     const edge = study.graph.edges.find((item) => item.id === edgeId)
@@ -517,7 +528,7 @@ export async function updateChainEdge(
 }
 
 export async function setJoinsValueTotal(studyId: string, nodeId: string, joins: boolean): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing value." }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId && item.kind === "value")
@@ -530,7 +541,7 @@ export async function setJoinsValueTotal(studyId: string, nodeId: string, joins:
 }
 
 export async function lockDesign(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (!study.metricsLocked) return { ok: false, error: "Lock the metrics first." }
     if (!study.useThreshold.confirmed) {
       return { ok: false, error: "Confirm the use threshold before locking. The HarrierStone default is 50% until you change it." }
@@ -558,7 +569,9 @@ export async function lockDesign(studyId: string): Promise<ActionResult> {
 }
 
 export async function uploadUsage(studyId: string, csv: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
+  return await edit(studyId, (study) => {
     const held = paused(study)
     if (held) return held
     const parsed = parseUsageCsv(csv, study)
@@ -570,7 +583,9 @@ export async function uploadUsage(studyId: string, csv: string): Promise<ActionR
 }
 
 export async function uploadSpend(studyId: string, csv: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
+  return await edit(studyId, (study) => {
     const held = paused(study)
     if (held) return held
     const parsed = parseSpendCsv(csv, study)
@@ -593,7 +608,9 @@ export async function uploadSpend(studyId: string, csv: string): Promise<ActionR
 }
 
 export async function uploadAgents(studyId: string, csv: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
+  return await edit(studyId, (study) => {
     const held = paused(study)
     if (held) return held
     const parsed = parseAgentCsv(csv, study)
@@ -605,7 +622,7 @@ export async function uploadAgents(studyId: string, csv: string): Promise<Action
 }
 
 export async function generateMeasurement(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     const held = paused(study)
     if (held) return held
     if (!study.design.locked) return { ok: false, error: "Lock the design before generating the measurement window. Otherwise it is too easy to rebuild the chart." }
@@ -617,7 +634,7 @@ export async function generateMeasurement(studyId: string): Promise<ActionResult
 
 export async function setAssumptions(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
-  return edit(id, (study) => {
+  return await edit(id, (study) => {
     const weekly = Number(text(formData, "weeklyLoadedCost"))
     const other = Number(text(formData, "otherSpend") || "0")
     if (!Number.isFinite(weekly) || weekly <= 0) return { ok: false, error: "Loaded pay per person per week has to be a positive number." }
@@ -628,15 +645,15 @@ export async function setAssumptions(_prev: ActionResult | null, formData: FormD
 }
 
 export async function deleteStudy(studyId: string, phrase: string): Promise<void> {
-  const study = getStudy(studyId)
+  const study = await getStudy(studyId)
   if (!study || phrase !== study.name) return
-  removeStudy(studyId)
+  await removeStudy(studyId)
   refresh()
   redirect("/rollouts")
 }
 
 export async function resetDemoStudies(): Promise<ActionResult> {
-  resetDemos()
+  await resetDemos()
   refresh()
   return { ok: true }
 }
@@ -647,34 +664,38 @@ function refreshSettings() {
 }
 
 export async function updateWorkspace(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
-  const current = getWorkspace()
+  const current = await getWorkspace()
   const next = normalizeWorkspace({
     ...current,
     company: text(formData, "company") || current.company,
     privacyFloor: Number(text(formData, "privacyFloor") || current.privacyFloor),
     practicalEffectPct: Number(text(formData, "practicalEffectPct") || current.practicalEffectPct),
   })
-  saveWorkspace(next)
+  await saveWorkspace(next)
   refreshSettings()
   return { ok: true }
 }
 
 export async function setConnection(sourceId: string, connected: boolean, address?: string): Promise<ActionResult> {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
   const known = connectableSources().some((source) => source.id === sourceId)
   if (!known) return { ok: false, error: "That source is not available." }
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   workspace.connections[sourceId] = {
     connected,
     connectedAt: connected ? new Date().toISOString() : null,
     address: connected ? (address?.trim() || workspace.connections[sourceId]?.address || null) : null,
   }
-  saveWorkspace(workspace)
+  await saveWorkspace(workspace)
   refreshSettings()
   return { ok: true }
 }
 
 export async function setAllConnections(connected: boolean): Promise<ActionResult> {
-  const workspace = getWorkspace()
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
+  const workspace = await getWorkspace()
   const now = new Date().toISOString()
   for (const source of connectableSources()) {
     const previous = workspace.connections[source.id]
@@ -684,7 +705,7 @@ export async function setAllConnections(connected: boolean): Promise<ActionResul
       address: connected ? (previous?.address ?? null) : null,
     }
   }
-  saveWorkspace(workspace)
+  await saveWorkspace(workspace)
   refreshSettings()
   return { ok: true }
 }
@@ -693,12 +714,13 @@ export async function askKestrelAction(transcript: KestrelMessage[]): Promise<
   | { ok: true; reply: string; plan: Gameplan; tokensUsed: number; tokenCap: number }
   | { ok: false; error: string; tokensUsed: number; tokenCap: number }
 > {
-  const workspace = getWorkspace()
-  const cap = kestrelTokenCap()
-  const result = await askKestrel(transcript, workspace.kestrelTokensUsed)
+  const session = await currentSession()
+  const workspace = await getWorkspace()
+  const cap = session?.role === "guest" ? GUEST_KESTREL_CAP : kestrelTokenCap()
+  const result = await askKestrel(transcript, workspace.kestrelTokensUsed, cap)
   if (result.spent > 0) {
     workspace.kestrelTokensUsed += result.spent
-    saveWorkspace(workspace)
+    await saveWorkspace(workspace)
     refresh()
   }
   const tokensUsed = workspace.kestrelTokensUsed
@@ -710,9 +732,9 @@ export async function confirmKestrel(plan: Gameplan): Promise<ActionResult> {
   const checked = readGameplan(plan)
   if ("error" in checked) return { ok: false, error: checked.error }
   if (!gameplanReady(checked.plan)) return { ok: false, error: checked.plan.questions[0] ?? "The plan still has an open question." }
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   const study = studyFromGameplan(checked.plan, workspace.company, workspace.privacyFloor, workspace.practicalEffectPct)
-  saveStudy(study)
+  await saveStudy(study)
   refresh(study.id)
   redirect(`/studies/${study.id}`)
 }
@@ -726,14 +748,14 @@ function sectionRecord(study: Study): NonNullable<Study["sections"]> {
 
 export async function saveSection(studyId: string, section: SectionId): Promise<ActionResult> {
   if (!SECTION_IDS.includes(section)) return { ok: false, error: "Unknown section." }
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     sectionRecord(study)[section] = "saved"
   })
 }
 
 export async function markSectionDone(studyId: string, section: SectionId): Promise<ActionResult> {
   if (!SECTION_IDS.includes(section)) return { ok: false, error: "Unknown section." }
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     sectionRecord(study)[section] = "done"
   })
 }
@@ -741,7 +763,7 @@ export async function markSectionDone(studyId: string, section: SectionId): Prom
 export async function setCondition(studyId: string, conditionId: string, met: "yes" | "no" | "unset"): Promise<ActionResult> {
   const allowed = new Set(CONDITION_ITEMS.map((item) => item.id))
   if (!allowed.has(conditionId as ConditionId)) return { ok: false, error: "Unknown condition." }
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing conditions." }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.kind === "condition" && item.conditionId === conditionId)
@@ -751,7 +773,7 @@ export async function setCondition(studyId: string, conditionId: string, met: "y
 }
 
 export async function connectChain(studyId: string, fromId: string, toId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing links." }
     if (!study.graph) refreshGraph(study)
     const connected = connectFaces(study.graph, fromId, toId)
@@ -763,7 +785,7 @@ export async function connectChain(studyId: string, fromId: string, toId: string
 }
 
 export async function disconnectChain(studyId: string, edgeId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing links." }
     if (!study.graph) refreshGraph(study)
     const face = canvasEdges(study.graph).find((edge) => edge.id === edgeId)
@@ -773,7 +795,7 @@ export async function disconnectChain(studyId: string, edgeId: string): Promise<
 }
 
 export async function moveChainNode(studyId: string, nodeId: string, x: number, y: number): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId)
     if (!node) return { ok: false, error: "That node is not on the canvas." }
@@ -783,7 +805,7 @@ export async function moveChainNode(studyId: string, nodeId: string, x: number, 
 }
 
 export async function addCanvasNode(studyId: string, face: CanvasFace, x: number, y: number): Promise<ActionResult & { nodeId?: string }> {
-  const result = edit(studyId, (study) => {
+  const result = await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before adding nodes." }
     if (!study.graph) refreshGraph(study)
 
@@ -856,7 +878,7 @@ export async function addCanvasNode(studyId: string, face: CanvasFace, x: number
 }
 
 export async function removeCanvasNode(studyId: string, nodeId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before removing nodes." }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId)
@@ -889,7 +911,7 @@ export async function removeCanvasNode(studyId: string, nodeId: string): Promise
 export async function setValueConversion(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
   const kind = text(formData, "kind")
-  return edit(id, (study) => {
+  return await edit(id, (study) => {
     if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing value." }
     if (!study.graph) refreshGraph(study)
     const metricId = text(formData, "metricId") || study.primaryMetricId
@@ -933,7 +955,7 @@ export async function setValueConversion(_prev: ActionResult | null, formData: F
 }
 
 export async function lockAndGoLive(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (!study.graph) refreshGraph(study)
     const gaps = requiredChecklistGaps(study)
     if (gaps.length > 0) return { ok: false, error: gaps[0] }
@@ -948,7 +970,7 @@ export async function lockAndGoLive(studyId: string): Promise<ActionResult> {
 }
 
 export async function goLive(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (rolloutFinished(study)) return { ok: false, error: "This rollout has ended." }
     if (!study.graph) refreshGraph(study)
     const gaps = requiredChecklistGaps(study)
@@ -960,7 +982,7 @@ export async function goLive(studyId: string): Promise<ActionResult> {
 
 export async function setBaselinePlan(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
-  return edit(id, (study) => {
+  return await edit(id, (study) => {
     if (study.design.locked) return { ok: false, error: "The design is locked. Amend it before changing the baseline plan." }
     const mode = text(formData, "baselineMode")
     if (mode !== "past" && mode !== "forward") return { ok: false, error: "Say whether past weeks are on file, or capture the baseline forward." }
@@ -974,7 +996,7 @@ export async function setBaselinePlan(_prev: ActionResult | null, formData: Form
 }
 
 export async function pauseRollout(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     if (rolloutFinished(study)) return { ok: false, error: "This rollout has ended." }
     if (!study.wentLiveAt && !study.openWeek) return { ok: false, error: "Send the rollout live before pausing it." }
     study.pausedAt = new Date().toISOString()
@@ -982,13 +1004,13 @@ export async function pauseRollout(studyId: string): Promise<ActionResult> {
 }
 
 export async function resumeRollout(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     study.pausedAt = null
   })
 }
 
 export async function receiveNextDay(studyId: string): Promise<ActionResult> {
-  return edit(studyId, (study) => {
+  return await edit(studyId, (study) => {
     const held = paused(study)
     if (held) return held
     if (!study.openWeek) return { ok: false, error: "This rollout is not waiting on another file." }

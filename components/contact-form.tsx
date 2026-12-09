@@ -34,7 +34,7 @@ export function ContactForm() {
       </label>
       <label className="field">
         <span>What is going out</span>
-        <textarea className="input" name="note" required rows={4} placeholder="The tool, the teams, and the metric you already watch." />
+        <textarea className="input" name="note" required rows={4} placeholder="The tool, the teams, and the metric you want to measure." />
       </label>
       <button className="btn" type="submit">
         Write to us

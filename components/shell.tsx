@@ -2,12 +2,15 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { signOut } from "@/app/access/actions"
 import { Icon } from "@/components/icon"
+import type { Session } from "@/lib/access-token"
 
-export function Shell({ company, sample }: { company: string; sample: boolean }) {
+export function Shell({ company, sample, session }: { company: string; sample: boolean; session: Session | null }) {
   const path = usePathname()
   const marketing = path === "/" || path.startsWith("/research") || path.startsWith("/contact")
-  if (path === "/") return null
+  const gate = path === "/access"
+  if (path === "/" || gate) return null
 
   return (
     <header className={marketing ? "no-print market-bar" : "no-print border-b border-line"}>
@@ -20,6 +23,7 @@ export function Shell({ company, sample }: { company: string; sample: boolean })
             <span className="shell-company">
               {company}
               {sample && <span className="pill">Sample data</span>}
+              {session?.role === "guest" && session.name && <span className="pill">{session.name}</span>}
             </span>
           )}
         </div>
@@ -37,6 +41,18 @@ export function Shell({ company, sample }: { company: string; sample: boolean })
             <Link href="/settings" className="nav-icon-link" aria-label="Settings">
               <Icon name="settings" size={18} />
             </Link>
+            {session?.role === "founder" && (
+              <Link href="/access/invites" className="text-muted hover:text-ink">
+                Invites
+              </Link>
+            )}
+            {session && (
+              <form action={signOut}>
+                <button type="submit" className="text-sm text-muted hover:text-ink">
+                  Sign out
+                </button>
+              </form>
+            )}
           </nav>
         )}
       </div>

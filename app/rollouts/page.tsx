@@ -26,17 +26,17 @@ export default async function PortfolioPage({
 }) {
   const { filter: rawFilter, investment: requested } = await searchParams
   const filter = parseFilter(rawFilter)
-  const workspace = getWorkspace()
-  const studies = listStudies()
+  const workspace = await getWorkspace()
+  const studies = await listStudies()
   const studyById = new Map(studies.map((study) => [study.id, study]))
 
-  const rows = workspace.investments
-    .map((investment) => {
-      const study = investment.studyId ? studyById.get(investment.studyId) ?? getStudy(investment.studyId) : null
-      const status = investmentStudyStatus(investment, study)
-      return { investment, study, status }
-    })
-    .filter((row) => filter === "all" || row.status === filter)
+  const listed = []
+  for (const investment of workspace.investments) {
+    const study = investment.studyId ? studyById.get(investment.studyId) ?? (await getStudy(investment.studyId)) : null
+    const status = investmentStudyStatus(investment, study)
+    listed.push({ investment, study, status })
+  }
+  const rows = listed.filter((row) => filter === "all" || row.status === filter)
 
   const selected =
     rows.find((row) => row.investment.id === requested) ??

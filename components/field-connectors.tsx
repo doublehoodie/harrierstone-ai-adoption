@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { setConnection } from "@/app/actions"
+import { useGuest } from "@/components/viewer"
 import type { SourceAdapter } from "@/lib/connectors"
 import type { Connection } from "@/lib/workspace"
 
@@ -14,6 +15,8 @@ export function FieldConnectors({
 }) {
   const [pending, start] = useTransition()
   const [error, setError] = useState<string | null>(null)
+  const guest = useGuest()
+  if (guest || sources.length === 0) return null
 
   function record(source: SourceAdapter, connected: boolean) {
     setError(null)
@@ -22,8 +25,6 @@ export function FieldConnectors({
       if (!result.ok) setError(result.error ?? "That did not save.")
     })
   }
-
-  if (sources.length === 0) return null
 
   return (
     <div className="stack">

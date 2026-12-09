@@ -5,7 +5,7 @@ import { getStudy } from "@/lib/store"
 
 export default async function StudyNoticePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const study = getStudy(id)
+  const study = await getStudy(id)
   if (!study) notFound()
   return (
     <div className="shell py-10">

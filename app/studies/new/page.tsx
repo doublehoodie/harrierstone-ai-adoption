@@ -7,7 +7,7 @@ import { investmentTeamIds } from "@/lib/workspace"
 
 export default async function NewStudyPage({ searchParams }: { searchParams: Promise<{ investment?: string }> }) {
   const { investment: investmentId } = await searchParams
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   const investment = workspace.investments.find((item) => item.id === investmentId) ?? null
   const teamIds = investment ? investmentTeamIds(investment) : []
   const streams = investment ? matchingStreamsForTeams(workspace, teamIds) : []

@@ -2,10 +2,10 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { HeroChart, HomeIcon, type HomeIconName } from "@/components/home-art"
 import { HomeChrome } from "@/components/home-chrome"
+import { HomeDemo } from "@/components/home-demo"
 import { HomeJoin } from "@/components/home-join"
 import { Reveal } from "@/components/reveal"
 import { SiteFooter } from "@/components/site-footer"
-import { demoLocked } from "@/lib/demo-lock"
 
 export const metadata: Metadata = {
   title: "HarrierStone",
@@ -61,7 +61,7 @@ export default function LandingPage() {
         <div className="market-inner">
           <h1 className="home-h1">AI Adoption Made Easy.</h1>
           <p className="home-sub">Measure what your AI rollout actually changed.</p>
-          <Actions />
+          <Actions explore />
         </div>
         <div className="home-hero-chart">
           <HeroChart />
@@ -75,6 +75,12 @@ export default function LandingPage() {
             <h2 className="home-h2">The enterprise AI is in. What has it actually accomplished for the business?</h2>
             <Columns items={QUESTIONS} />
           </Reveal>
+        </div>
+      </section>
+
+      <section className="home-section" id="platform" data-theme="light">
+        <div className="home-demo-inner">
+          <HomeDemo />
         </div>
       </section>
       <HomeJoin from="light" to="dark" />
@@ -110,7 +116,7 @@ export default function LandingPage() {
             </Link>
           </Reveal>
           <Reveal>
-            <h2 className="home-h2">Justify your AI renewals</h2>
+            <h2 className="home-h2">Justify your AI renewals.</h2>
             <Actions />
           </Reveal>
         </div>
@@ -120,17 +126,21 @@ export default function LandingPage() {
   )
 }
 
-function Actions() {
+function Actions({ explore = false }: { explore?: boolean }) {
   return (
     <div className="market-actions">
-      {demoLocked() ? null : (
-        <Link href="/studies/meridian/canvas" className="market-link">
-          Demo
+      <Link href="/contact" className="market-link">
+        Book a demo
+      </Link>
+      {explore ? (
+        <a href="#platform" className="market-link">
+          Explore our platform
+        </a>
+      ) : (
+        <Link href="/contact" className="market-link">
+          Talk with us
         </Link>
       )}
-      <Link href="/contact" className="market-link">
-        Talk with us
-      </Link>
     </div>
   )
 }

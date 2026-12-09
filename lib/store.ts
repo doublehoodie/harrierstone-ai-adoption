@@ -1,8 +1,11 @@
 import "server-only"
 import fs from "fs"
 import path from "path"
+import { cache } from "react"
 import { unstable_noStore as noStore } from "next/cache"
 import { buildDemoWorkspace } from "./always-on-demo"
+import { loadGuest, resetGuest, saveGuest } from "./guest-store"
+import { currentSession } from "./session"
 import { defaultThreshold, refreshGraph } from "./chain"
 import { buildAppDemos } from "./synthetic"
 import type { Study } from "./types"
@@ -109,52 +112,80 @@ function normalizeStudy(study: Study, company: string): Study {
   return study
 }
 
-export function listStudies(): Study[] {
-  const company = getWorkspace().company
-  const studies = readDb().studies.map((study) => normalizeStudy(study, company))
+type Handle = { db: DB; save: (db: DB) => void }
+
+const open = cache(async (): Promise<Handle> => {
+  noStore()
+  try {
+    const session = await currentSession()
+    if (session?.role === "guest") {
+      const sid = session.sid
+      return { db: loadGuest(sid), save: (db) => saveGuest(sid, db) }
+    }
+  } catch {
+    /* Called outside a request. Use the shared demo. */
+  }
+  return { db: readDb(), save: writeDb }
+})
+
+export async function listStudies(): Promise<Study[]> {
+  const { db } = await open()
+  const company = normalizeWorkspace(db.workspace ?? buildDemoWorkspace(undefined, demoStudies(db))).company
+  const studies = db.studies.map((study) => normalizeStudy(study, company))
   const demos = studies.filter((study) => study.demo).sort((a, b) => DEMO_ORDER.indexOf(a.id) - DEMO_ORDER.indexOf(b.id))
   const own = studies.filter((study) => !study.demo).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   return [...demos, ...own]
 }
 
-export function getStudy(id: string): Study | null {
-  const study = readDb().studies.find((item) => item.id === id) ?? null
+export async function getStudy(id: string): Promise<Study | null> {
+  const { db } = await open()
+  const study = db.studies.find((item) => item.id === id) ?? null
   if (!study) return null
-  return normalizeStudy(study, getWorkspace().company)
+  const company = normalizeWorkspace(db.workspace ?? buildDemoWorkspace(undefined, demoStudies(db))).company
+  return normalizeStudy(study, company)
 }
 
-export function saveStudy(study: Study): void {
-  const db = readDb()
+export async function saveStudy(study: Study): Promise<void> {
+  const { db, save } = await open()
   const index = db.studies.findIndex((item) => item.id === study.id)
   if (index === -1) db.studies.push(study)
   else db.studies[index] = study
-  writeDb(db)
+  save(db)
 }
 
-export function removeStudy(id: string): void {
-  const db = readDb()
+export async function removeStudy(id: string): Promise<void> {
+  const { db, save } = await open()
   db.studies = db.studies.filter((study) => study.id !== id)
-  writeDb(db)
+  save(db)
 }
 
-export function resetDemos(): void {
+export async function resetDemos(): Promise<void> {
+  try {
+    const session = await currentSession()
+    if (session?.role === "guest") {
+      resetGuest(session.sid)
+      return
+    }
+  } catch {
+    /* Shared reset below. */
+  }
   const db = readDb()
   const own = db.studies.filter((study) => !study.demo)
   const demos = buildAppDemos()
   writeDb({ version: VERSION, studies: [...demos, ...own], workspace: buildDemoWorkspace(db.workspace, demos) })
 }
 
-export function getWorkspace(): Workspace {
-  const db = readDb()
+export async function getWorkspace(): Promise<Workspace> {
+  const { db, save } = await open()
   if (!db.workspace?.investments?.length) {
     db.workspace = buildDemoWorkspace(db.workspace, demoStudies(db))
-    writeDb(db)
+    save(db)
   }
   return normalizeWorkspace(db.workspace)
 }
 
-export function saveWorkspace(workspace: Workspace): void {
-  const db = readDb()
+export async function saveWorkspace(workspace: Workspace): Promise<void> {
+  const { db, save } = await open()
   db.workspace = workspace
-  writeDb(db)
+  save(db)
 }

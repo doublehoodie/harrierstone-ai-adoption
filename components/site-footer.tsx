@@ -1,5 +1,4 @@
 import Link from "next/link"
-import { demoLocked } from "@/lib/demo-lock"
 
 export function SiteFooter() {
   return (
@@ -15,7 +14,7 @@ export function SiteFooter() {
         <nav className="site-footer-nav" aria-label="Company">
           <Link href="/research">Research</Link>
           <Link href="/contact">Contact</Link>
-          {demoLocked() ? null : <Link href="/studies/meridian/canvas">Demo</Link>}
+          <Link href="/contact">Book a demo</Link>
         </nav>
       </div>
     </footer>

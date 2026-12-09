@@ -3,7 +3,7 @@ import { getStudy } from "@/lib/store"
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
-  const study = getStudy(id)
+  const study = await getStudy(id)
   if (!study) return new Response("Not found", { status: 404 })
   const bytes = await reportPdf(study)
   const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer

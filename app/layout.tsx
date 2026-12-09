@@ -3,7 +3,9 @@ import { EB_Garamond, IBM_Plex_Mono, Newsreader, Public_Sans } from "next/font/g
 import { CornerNav } from "@/components/corner-nav"
 import { KestrelDock } from "@/components/kestrel-panel"
 import { Shell } from "@/components/shell"
-import { kestrelTokenCap } from "@/lib/kestrel"
+import { ViewerProvider } from "@/components/viewer"
+import { GUEST_KESTREL_CAP, kestrelTokenCap } from "@/lib/kestrel"
+import { currentSession } from "@/lib/session"
 import { getWorkspace } from "@/lib/store"
 import "./globals.css"
 
@@ -19,18 +21,26 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic"
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const workspace = getWorkspace()
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const session = await currentSession()
+  const workspace = await getWorkspace()
+  const guest = session?.role === "guest"
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <body className={`${sans.variable} ${serif.variable} ${garamond.variable} ${mono.variable}`}>
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:px-3 focus:py-2">
           Skip to content
         </a>
-        <CornerNav />
-        <Shell company={workspace.company} sample={workspace.sample} />
-        <main id="main" className="app-main">{children}</main>
-        <KestrelDock configured={Boolean(process.env.OPENAI_API_KEY)} tokensUsed={workspace.kestrelTokensUsed} tokenCap={kestrelTokenCap()} />
+        <ViewerProvider guest={guest}>
+          <CornerNav />
+          <Shell company={workspace.company} sample={workspace.sample} session={session} />
+          <main id="main" className="app-main">{children}</main>
+          <KestrelDock
+            configured={Boolean(process.env.OPENAI_API_KEY)}
+            tokensUsed={workspace.kestrelTokensUsed}
+            tokenCap={guest ? GUEST_KESTREL_CAP : kestrelTokenCap()}
+          />
+        </ViewerProvider>
       </body>
     </html>
   )

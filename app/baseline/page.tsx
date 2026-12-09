@@ -9,7 +9,7 @@ import { investmentTeamIds, type BaselineStream, type PortfolioInvestment, type 
 
 export default async function BaselinePage({ searchParams }: { searchParams: Promise<{ investment?: string }> }) {
   const { investment: investmentId } = await searchParams
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   const focus = workspace.investments.find((item) => item.id === investmentId) ?? null
   const shown = focus ? [focus] : workspace.investments
 

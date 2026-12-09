@@ -11,7 +11,7 @@ import type { Arm, Study } from "@/lib/types"
 
 export default async function CanvasPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const study = getStudy(id)
+  const study = await getStudy(id)
   if (!study) notFound()
   const report = analyze(study)
   const weeks = weekCounts(study)
@@ -22,7 +22,7 @@ export default async function CanvasPage({ params }: { params: Promise<{ id: str
   if (metric && treat != null && control != null) {
     balance = `Before the rollout, the first wave was at ${formatValue(treat, metric.unit)} ${metric.unit === "share" ? "" : metric.unit} and the held-back group at ${formatValue(control, metric.unit)} ${metric.unit === "share" ? "" : metric.unit}.`
   }
-  const workspace = getWorkspace()
+  const workspace = await getWorkspace()
   return (
     <StudyCanvas
       study={study}
