@@ -1,20 +1,30 @@
 import Link from "next/link"
 import { StreamBoard } from "@/components/stream-board"
 import { StreamInfo } from "@/components/stream-info"
+import { matchingStreamsForTeams } from "@/lib/always-on"
 import { shortDate } from "@/lib/dates"
 import { getWorkspace } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { BaselineStream, WorkspaceTeam } from "@/lib/workspace"
 
-export default async function BaselinePage() {
+export default async function BaselinePage({ searchParams }: { searchParams: Promise<{ investment?: string }> }) {
+  const { investment: investmentId } = await searchParams
   const workspace = getWorkspace()
+  const investment = workspace.investments.find((item) => item.id === investmentId) ?? null
+  const matched = investment ? matchingStreamsForTeams(workspace, investment.teamIds) : []
+  const streams = investment ? matched : workspace.streams
+
   return (
     <div className="study-frame">
       <div className="shell study-frame-inner">
         <div className="workspace-top justify-between">
           <div className="min-w-0">
-            <h1 className="screen-title">Baseline streams</h1>
-            <p className="screen-note">Live weekly outcomes and team-level use. New studies can take matching weeks as baseline on day one.</p>
+            <h1 className="screen-title">{investment ? investment.tool : "Baseline streams"}</h1>
+            <p className="screen-note">
+              {investment
+                ? `Baseline for the teams on ${investment.tool}.`
+                : "Live weekly outcomes and team-level use. New studies can take matching weeks as baseline on day one."}
+            </p>
           </div>
           <Link href="/rollouts" className="btn btn-ghost">
             Back to Portfolio
@@ -22,11 +32,18 @@ export default async function BaselinePage() {
         </div>
 
         <div className="baseline-scroll stack" style={{ gap: "1.25rem" }}>
-          {workspace.streams.map((stream) => (
+          {investment && matched.length === 0 && (
+            <p className="text-sm text-muted">No baseline stream covers the teams on {investment.tool} yet.</p>
+          )}
+          {streams.map((stream) => (
             <StreamLiveCard
               key={stream.id}
               stream={stream}
-              teams={workspace.teams.filter((team) => stream.teamIds.includes(team.id))}
+              teams={workspace.teams.filter(
+                (team) =>
+                  stream.teamIds.includes(team.id) && (!investment || investment.teamIds.includes(team.id)),
+              )}
+              tool={investment?.tool}
             />
           ))}
         </div>
@@ -35,7 +52,7 @@ export default async function BaselinePage() {
   )
 }
 
-function StreamLiveCard({ stream, teams }: { stream: BaselineStream; teams: WorkspaceTeam[] }) {
+function StreamLiveCard({ stream, teams, tool }: { stream: BaselineStream; teams: WorkspaceTeam[]; tool?: string }) {
   const metricId = stream.metricIds[0]
   const def =
     [...stream.definitions]
@@ -67,7 +84,7 @@ function StreamLiveCard({ stream, teams }: { stream: BaselineStream; teams: Work
     <section className="card stack">
       <div className="row justify-between" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
         <div>
-          <p className="kicker">{FUNCTION_LABEL[stream.functionId]} · live</p>
+          <p className="kicker">{tool ? `${tool} · ` : ""}{FUNCTION_LABEL[stream.functionId]} · live</p>
           <h2 className="font-semibold">{stream.name}</h2>
         </div>
         <StreamInfo

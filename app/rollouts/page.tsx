@@ -3,11 +3,13 @@ import { ResetDemos } from "@/components/client"
 import { Icon } from "@/components/icon"
 import { PortfolioFilters } from "@/components/portfolio-filters"
 import {
+  daysUntil,
   investmentStudyStatus,
   matchingStreamsForTeams,
   renewalDueSoon,
   type InvestmentStudyStatus,
 } from "@/lib/always-on"
+import { shortDate, todayISO } from "@/lib/dates"
 import { formatMoney, formatPct } from "@/lib/format"
 import { getStudy, getWorkspace, listStudies } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
@@ -37,7 +39,8 @@ export default async function PortfolioPage({
     rows.find((row) => renewalDueSoon(row.investment, workspace.renewalLeadDays)) ??
     rows[0]
 
-  const renewing = workspace.investments.filter((item) => renewalDueSoon(item, workspace.renewalLeadDays))
+  const timeline = [...workspace.investments].sort((a, b) => a.renewalDate.localeCompare(b.renewalDate))
+  const today = todayISO()
 
   return (
     <div className="study-frame">
@@ -56,29 +59,27 @@ export default async function PortfolioPage({
           </div>
         </div>
 
-        {renewing.length > 0 && (
-          <section className="card stack" style={{ marginBottom: "1rem" }}>
+        {timeline.length > 0 && (
+          <section className="renewal-calendar" aria-label="Renewal calendar">
             <p className="kicker">Renewal calendar</p>
-            <h2 className="font-semibold">Due within {workspace.renewalLeadDays} days</h2>
-            <ul className="stack" style={{ gap: "0.65rem" }}>
-              {renewing.map((investment) => {
-                const streams = matchingStreamsForTeams(workspace, investment.teamIds)
+            <div className="renewal-rail">
+              {timeline.map((investment, index) => {
+                const days = daysUntil(today, investment.renewalDate)
                 return (
-                  <li key={investment.id} className="row justify-between" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
-                    <div>
-                      <p className="font-semibold">{investment.tool}</p>
-                      <p className="text-sm text-muted">
-                        Renews {investment.renewalDate}
-                        {streams.length > 0 ? ` · Baseline ready (${streams.map((item) => item.name).join(", ")})` : " · No matching baseline stream yet"}
-                      </p>
-                    </div>
-                    <Link className="btn" href={`/studies/new?investment=${investment.id}`}>
-                      Start a study
-                    </Link>
-                  </li>
+                  <Link
+                    key={investment.id}
+                    href={`/baseline?investment=${investment.id}`}
+                    className={index === 0 ? "renewal-tile lead" : "renewal-tile"}
+                  >
+                    <span className="renewal-when">{shortDate(investment.renewalDate)}</span>
+                    <strong>{investment.tool}</strong>
+                    <span className="renewal-meta">
+                      {days < 0 ? `${Math.abs(days)} days past` : days === 0 ? "Today" : `${days} days`}
+                    </span>
+                  </Link>
                 )
               })}
-            </ul>
+            </div>
           </section>
         )}
 
