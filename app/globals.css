@@ -1935,6 +1935,27 @@ fieldset.stack {
   line-height: 1.35;
 }
 
+.baseline-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: 2.5rem;
+}
+
+.stream-use-meter {
+  height: 6px;
+  border-radius: 999px;
+  background: #ebe7df;
+  overflow: hidden;
+}
+
+.stream-use-meter > span {
+  display: block;
+  height: 100%;
+  background: #0e5c54;
+  border-radius: inherit;
+}
+
 .portfolio-filters {
   position: relative;
   margin-bottom: 0.85rem;
