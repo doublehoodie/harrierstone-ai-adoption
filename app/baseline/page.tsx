@@ -1,8 +1,7 @@
 import Link from "next/link"
-import { StreamChart } from "@/components/stream-chart"
+import { StreamBoard } from "@/components/stream-board"
 import { StreamInfo } from "@/components/stream-info"
 import { shortDate } from "@/lib/dates"
-import { formatPct, formatValue } from "@/lib/format"
 import { getWorkspace } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { BaselineStream, WorkspaceTeam } from "@/lib/workspace"
@@ -83,26 +82,18 @@ function StreamLiveCard({ stream, teams }: { stream: BaselineStream; teams: Work
         />
       </div>
 
-      <StreamChart series={series} unit={unit} label={`${stream.name} weekly outcomes`} />
-
-      <div className="grid-2">
-        {latestUse.map(({ team, useShare, value }) => (
-          <div key={team.id} className="stack" style={{ gap: "0.25rem" }}>
-            <p className="font-semibold">{team.name}</p>
-            <p className="text-sm">
-              Latest: {value == null ? "—" : `${formatValue(value, unit)}${unit ? ` ${unit}` : ""}`}
-            </p>
-            <p className="text-sm text-muted">
-              Use: {useShare == null ? "Not on file" : formatPct(useShare)} · {team.headcount} people
-            </p>
-            {useShare != null && (
-              <div className="stream-use-meter" aria-hidden>
-                <span style={{ width: `${Math.max(0, Math.min(100, useShare * 100))}%` }} />
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+      <StreamBoard
+        series={series}
+        unit={unit}
+        label={`${stream.name} weekly outcomes`}
+        latest={latestUse.map(({ team, useShare, value }) => ({
+          id: team.id,
+          name: team.name,
+          headcount: team.headcount,
+          useShare,
+          value,
+        }))}
+      />
     </section>
   )
 }

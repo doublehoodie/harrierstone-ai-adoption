@@ -1,17 +1,32 @@
+"use client"
+
 import { shortDate } from "@/lib/dates"
 import { formatValue } from "@/lib/format"
 
 const COLORS = ["#1c1916", "#0e5c54", "#9d4328", "#243a55", "#6a6258", "#8a6a2f"]
 
-/** Live weekly series for an always-on baseline stream (one line per team). */
+export function streamColor(index: number): string {
+  return COLORS[index % COLORS.length]
+}
+
+export type StreamSeriesPoint = {
+  period: string
+  teams: { id: string; name: string; value: number }[]
+}
+
+/** Live weekly series. Legend and lines select a team. */
 export function StreamChart({
   series,
   unit,
   label,
+  selectedId,
+  onSelect,
 }: {
-  series: { period: string; teams: { id: string; name: string; value: number }[] }[]
+  series: StreamSeriesPoint[]
   unit: string
   label: string
+  selectedId: string | null
+  onSelect: (teamId: string) => void
 }) {
   if (series.length < 2) return <p className="text-sm text-muted">Not enough weeks on the stream yet.</p>
 
@@ -57,13 +72,17 @@ export function StreamChart({
             drawing = true
           })
           if (!path.trim()) return null
+          const active = selectedId == null || selectedId === teamId
           return (
             <path
               key={teamId}
               d={path.trim()}
               fill="none"
-              stroke={COLORS[colorIndex % COLORS.length]}
-              strokeWidth="2.2"
+              stroke={streamColor(colorIndex)}
+              strokeWidth={selectedId === teamId ? 3.2 : 2.2}
+              opacity={active ? 1 : 0.28}
+              style={{ cursor: "pointer" }}
+              onClick={() => onSelect(teamId)}
             />
           )
         })}
@@ -75,20 +94,23 @@ export function StreamChart({
         </text>
       </svg>
       <div className="row" style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-        {teamIds.map((teamId, colorIndex) => (
-          <span key={teamId} className="text-sm" style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
-            <span
-              aria-hidden
-              style={{
-                width: 12,
-                height: 3,
-                background: COLORS[colorIndex % COLORS.length],
-                display: "inline-block",
-              }}
-            />
-            {names.get(teamId) ?? teamId}
-          </span>
-        ))}
+        {teamIds.map((teamId, colorIndex) => {
+          const color = streamColor(colorIndex)
+          const on = selectedId === teamId
+          return (
+            <button
+              key={teamId}
+              type="button"
+              className={on ? "stream-legend on" : "stream-legend"}
+              style={{ color }}
+              aria-pressed={on}
+              onClick={() => onSelect(teamId)}
+            >
+              <span aria-hidden style={{ width: 12, height: 3, background: color, display: "inline-block" }} />
+              {names.get(teamId) ?? teamId}
+            </button>
+          )
+        })}
       </div>
     </div>
   )

@@ -1993,6 +1993,23 @@ fieldset.stack {
   border-radius: inherit;
 }
 
+.stream-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.stream-legend.on {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .portfolio-filters {
   position: relative;
   margin-bottom: 0.85rem;
