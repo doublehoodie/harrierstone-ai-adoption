@@ -12,7 +12,7 @@ export default async function BaselinePage() {
         <div className="workspace-top justify-between">
           <div className="min-w-0">
             <h1 className="screen-title">Baseline streams</h1>
-            <p className="screen-note">Live weekly outcomes and team-level use. Scroll to zoom a chart; drag to pan.</p>
+            <p className="screen-note">Live weekly outcomes and team-level use. Zoom and pan each chart; collapse a stream to focus.</p>
           </div>
           <Link href="/rollouts" className="btn btn-ghost">
             Back to Portfolio

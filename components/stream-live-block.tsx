@@ -27,24 +27,21 @@ export function StreamLiveBlock({
 
   return (
     <section className="card stack stream-live-block">
-      <div className="stream-live-head">
+      <button
+        type="button"
+        className="stream-live-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
         <div className="min-w-0">
           <p className="kicker">{functionLabel} · live</p>
           <h2 className="font-semibold">{name}</h2>
           <p className="text-sm text-muted">{meta}</p>
         </div>
-        <button
-          type="button"
-          className={open ? "stream-collapse" : "stream-collapse is-closed"}
-          aria-expanded={open}
-          aria-label={open ? `Collapse ${name}` : `Expand ${name}`}
-          onClick={() => setOpen((value) => !value)}
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </button>
-      </div>
+        <span className="btn btn-ghost" aria-hidden>
+          {open ? "Collapse" : "Expand"}
+        </span>
+      </button>
 
       {open && (
         <div className="stack" style={{ gap: "1rem" }}>
