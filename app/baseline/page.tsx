@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { StreamChart } from "@/components/stream-chart"
+import { StreamInfo } from "@/components/stream-info"
 import { shortDate } from "@/lib/dates"
 import { formatPct, formatValue } from "@/lib/format"
 import { getWorkspace } from "@/lib/store"
@@ -70,10 +71,7 @@ function StreamLiveCard({ stream, teams }: { stream: BaselineStream; teams: Work
           <p className="kicker">{FUNCTION_LABEL[stream.functionId]} · live</p>
           <h2 className="font-semibold">{stream.name}</h2>
         </div>
-        <p className="text-sm text-muted">
-          {weeks.length} weeks on file · keep last {retention}
-          {latestWeek ? ` · updated ${shortDate(latestWeek)}` : ""}
-        </p>
+        <StreamInfo weeks={weeks.length} retention={retention} updated={latestWeek ? shortDate(latestWeek) : null} />
       </div>
 
       <p className="text-sm">

@@ -1942,6 +1942,40 @@ fieldset.stack {
   padding-bottom: 2.5rem;
 }
 
+.stream-info {
+  position: relative;
+  flex: none;
+}
+
+.stream-info-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid #d5d0c8;
+  background: transparent;
+  color: #8a847c;
+  font: inherit;
+  font-size: 0.75rem;
+  font-style: italic;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.stream-info-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.35rem);
+  z-index: 2;
+  width: max-content;
+  max-width: 16rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  background: #1c1916;
+  color: #f7f4ef;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
 .stream-use-meter {
   height: 6px;
   border-radius: 999px;
