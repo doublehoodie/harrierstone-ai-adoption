@@ -441,6 +441,12 @@ table.work a:hover {
   cursor: not-allowed;
 }
 
+.btn-icon {
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 0;
+}
+
 .btn-ghost {
   background: transparent;
   color: var(--color-ink);

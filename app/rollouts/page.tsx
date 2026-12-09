@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { ResetDemos } from "@/components/client"
+import { Icon } from "@/components/icon"
 import { PortfolioFilters } from "@/components/portfolio-filters"
 import {
   investmentStudyStatus,
@@ -46,11 +47,11 @@ export default async function PortfolioPage({
             <h1 className="screen-title">Portfolio</h1>
           </div>
           <div className="row">
-            <Link href="/baseline" className="btn btn-ghost">
-              Baseline streams
+            <Link href="/baseline" className="btn btn-ghost btn-icon" aria-label="Baseline streams" title="Baseline streams">
+              <Icon name="status" size={16} />
             </Link>
-            <Link href="/studies/new" className="btn">
-              New study
+            <Link href="/studies/new" className="btn btn-icon" aria-label="New study" title="New study">
+              <Icon name="plus" size={16} />
             </Link>
           </div>
         </div>
