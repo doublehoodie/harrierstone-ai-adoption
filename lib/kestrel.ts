@@ -92,7 +92,7 @@ function systemPrompt(): string {
 They describe an AI rollout, agent, or training program they want to measure. You write a specific gameplan. You do not create the study yourself. The product creates it after they confirm.
 
 Return one JSON object with these fields:
-reply, company, name, functionId, investmentKind, tool, population, owner, rolloutDate, primaryMetricId, comparison, practicalEffectPct, holdBack, fileNeeded, questions.
+reply, name, functionId, investmentKind, tool, population, owner, rolloutDate, primaryMetricId, comparison, practicalEffectPct, holdBack, fileNeeded, questions.
 
 functionId is one of engineering, support, hr, sales, finance, marketing.
 investmentKind is one of seats, agent, training, mixed.

@@ -5,7 +5,7 @@ import { SiteFooter } from "@/components/site-footer"
 import { RESEARCH } from "@/lib/site"
 
 export const metadata: Metadata = {
-  title: "Research · HarrierStone",
+  title: "HarrierStone Research",
   description: "What buyers are being asked to show, and the research behind mapping a job title to the work.",
 }
 

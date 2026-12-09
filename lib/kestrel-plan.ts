@@ -9,7 +9,6 @@ const KINDS: InvestmentKind[] = ["seats", "agent", "training", "mixed"]
 
 export interface Gameplan {
   reply: string
-  company: string
   name: string
   functionId: FunctionId
   investmentKind: InvestmentKind
@@ -48,7 +47,6 @@ export function readGameplan(value: unknown): { plan: Gameplan } | { error: stri
   const questions = Array.isArray(raw.questions) ? raw.questions.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : []
   const plan: Gameplan = {
     reply: text(raw.reply).slice(0, 1600),
-    company: text(raw.company),
     name: text(raw.name),
     functionId: functionId ?? "engineering",
     investmentKind: investmentKind ?? "seats",
@@ -69,7 +67,6 @@ export function readGameplan(value: unknown): { plan: Gameplan } | { error: stri
     plan.comparison = "comparison"
     plan.questions.push("Who can be held back so the weeks can be compared?")
   }
-  if (!plan.company) plan.questions.push("What is the company name?")
   if (!plan.name) plan.questions.push("What should the study be called?")
   if (!plan.tool) plan.questions.push("Which tool, agent, or training program is going out?")
   if (!plan.population) plan.questions.push("Who is covered, in plain language?")
@@ -94,10 +91,10 @@ export function gameplanReady(plan: Gameplan): boolean {
   return plan.questions.length === 0
 }
 
-export function studyFromGameplan(plan: Gameplan, privacyFloor: number, practicalFallback: number): Study {
+export function studyFromGameplan(plan: Gameplan, company: string, privacyFloor: number, practicalFallback: number): Study {
   if (!gameplanReady(plan)) throw new Error("The plan still has open questions.")
   const study = blankStudy({
-    company: plan.company,
+    company,
     name: plan.name,
     functionId: plan.functionId,
     investmentKind: plan.investmentKind,

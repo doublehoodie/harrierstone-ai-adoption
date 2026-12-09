@@ -1,5 +1,6 @@
 import type { Direction, FunctionId, InvestmentKind } from "./types"
 
+export const DEFAULT_COMPANY = "My company"
 export const DEFAULT_RENEWAL_LEAD_DAYS = 90
 export const DEFAULT_STREAM_RETENTION_WEEKS = 52
 export const BENCHMARK_MIN_COMPANIES = 5
@@ -103,9 +104,10 @@ export interface BenchmarkPeer {
 }
 
 export interface Workspace {
-  name: string
-  /** Company name new studies from the portfolio carry. */
+  /** The account's company. Every study, report, and notice reads it from here. */
   company: string
+  /** True while the sample portfolio and studies are loaded. */
+  sample: boolean
   privacyFloor: number
   /** Whole percent, 1 to 80. New rollouts copy this into the study. */
   practicalEffectPct: number
@@ -123,8 +125,8 @@ export interface Workspace {
 
 export function defaultWorkspace(): Workspace {
   return {
-    name: "Workspace",
-    company: "Your company",
+    company: DEFAULT_COMPANY,
+    sample: false,
     privacyFloor: 5,
     practicalEffectPct: 10,
     connections: {},
@@ -153,8 +155,8 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
     }
   }
   return {
-    name: typeof value?.name === "string" && value.name.trim() ? value.name.trim() : base.name,
     company: typeof value?.company === "string" && value.company.trim() ? value.company.trim() : base.company,
+    sample: value?.sample === true,
     privacyFloor: Number.isFinite(floor) ? Math.min(500, Math.max(5, Math.round(floor))) : base.privacyFloor,
     practicalEffectPct: Number.isFinite(effect) ? Math.min(80, Math.max(1, Math.round(effect))) : base.practicalEffectPct,
     connections,

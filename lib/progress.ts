@@ -91,24 +91,24 @@ export function baselineGap(study: Study): string | null {
   if (baselineMode(study) === "forward") {
     if (weeks.pre >= planned) return null
     const left = planned - weeks.pre
-    return `${weeks.pre} of ${planned} baseline weeks on file. ${left} more ${left === 1 ? "week" : "weeks"} before go-live.`
+    return `${weeks.pre} of ${planned} baseline weeks on file, ${left} more before go-live`
   }
   if (weeks.pre >= MIN_BASELINE_WEEKS) return null
-  if (weeks.pre === 0) return "No weeks from before the rollout are on file yet. Upload history, or capture the baseline forward."
-  return `${weeks.pre} week on file. The estimate needs at least ${MIN_BASELINE_WEEKS}.`
+  if (weeks.pre === 0) return "No baseline weeks yet"
+  return `${weeks.pre} of ${MIN_BASELINE_WEEKS} baseline weeks on file`
 }
 
 /** Short status for the Metrics panel when waiting on a forward baseline. */
 export function baselineCountdown(study: Study): string | null {
   if (baselineMode(study) !== "forward") return null
   const gap = baselineGap(study)
-  if (!gap) return `Baseline ready: ${weekCounts(study).pre} weeks on file.`
+  if (!gap) return `Baseline ready with ${weekCounts(study).pre} weeks on file`
   return gap
 }
 
 export function shortBaselineFlag(study: Study): string | null {
   if (plannedBaselineWeeks(study) >= DEFAULT_BASELINE_WEEKS) return null
-  return `Baseline is set to ${plannedBaselineWeeks(study)} weeks (below the usual ${DEFAULT_BASELINE_WEEKS}). The power check will flag a thin history.`
+  return `${plannedBaselineWeeks(study)} baseline weeks planned, under the usual ${DEFAULT_BASELINE_WEEKS}`
 }
 
 /** Calendar span of the primary metric, through the end of each recorded week. */
@@ -158,7 +158,7 @@ export function steps(study: Study): StepState[] {
 }
 
 /**
- * Same label everywhere: Draft · Ready to lock · Live · Ended.
+ * Same label everywhere: Draft, Ready to lock, Live, Ended.
  * Kept in sync with studyStatus in lib/status.ts (avoids a circular import with checklist).
  */
 export function stage(study: Study): { label: string; tone: "good" | "warn" | "neutral" } {

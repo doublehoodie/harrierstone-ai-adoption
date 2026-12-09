@@ -40,6 +40,7 @@ import {
   RolesPanel,
   SetupForm,
 } from "@/components/client"
+import { InfoButton } from "@/components/info-button"
 import { StudioRead } from "@/components/studio-read"
 import { StudyWorkspace } from "@/components/study-workspace"
 import { Status, useRunner } from "@/components/use-runner"
@@ -64,6 +65,7 @@ type LayerNodeData = {
   label: string
   kind: ChainNode["kind"]
   subtitle: string
+  meta?: string
   secondary: boolean
   lane?: string
   status?: string | null
@@ -113,7 +115,8 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
     data: {
       label: layerLabel(node.kind),
       kind: node.kind,
-      subtitle: node.kind === "people" && node.headcount ? `${node.title} · ${node.headcount}` : node.title,
+      subtitle: node.title,
+      meta: node.kind === "people" && node.headcount ? `${node.headcount} people` : undefined,
       secondary,
       lane,
       status: mode === "live" ? liveStatusFor(node, study, report) : null,
@@ -141,6 +144,7 @@ function LayerNode({ data }: { data: LayerNodeData }) {
       <span className="studio-node-kicker">{data.label}</span>
       {data.lane && <span className="studio-node-lane">{data.lane}</span>}
       <strong className="studio-node-title">{data.subtitle}</strong>
+      {data.meta && <span className="studio-node-meta">{data.meta}</span>}
       {data.status && <span className="studio-node-status">{data.status}</span>}
       <Handle type="source" position={Position.Right} className="studio-handle" />
     </div>
@@ -190,7 +194,7 @@ function RenameField({ studyId, nodeId, title, locked }: { studyId: string; node
 function EdgePanel({ study, edgeId }: { study: Study; edgeId: string }) {
   const edge = study.graph.edges.find((item) => item.id === edgeId)
   const [state, action, pending] = useActionState(updateChainEdge, null)
-  if (!edge) return <p className="text-sm text-muted">That link is gone.</p>
+  if (!edge) return <p className="text-sm text-muted">Link removed</p>
   const from = study.graph.nodes.find((node) => node.id === edge.from)
   const to = study.graph.nodes.find((node) => node.id === edge.to)
   return (
@@ -209,7 +213,6 @@ function EdgePanel({ study, edgeId }: { study: Study; edgeId: string }) {
         <span>Tasks (comma-separated; ontology or O*NET)</span>
         <input className="input" name="tasks" defaultValue={(edge.taskIds ?? []).join(", ")} placeholder="Draft a job description, Screen notes" />
       </label>
-      <p className="form-note">Task source shows on the role map as Ontology or O*NET. Links stay editable until lock.</p>
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       <button className="btn btn-ghost" disabled={pending || study.design.locked} type="submit">
         Save link
@@ -229,7 +232,16 @@ function ValuePanel({ study, nodeId }: { study: Study; nodeId?: string }) {
   const rate = conversion.kind === "rate" ? conversion : null
   return (
     <form action={action} className="stack">
-      <h2 className="font-semibold">Value</h2>
+      <div className="row justify-between">
+        <h2 className="font-semibold">Value</h2>
+        <InfoButton
+          label="Value rules"
+          lines={[
+            "A rate comes from you, with a source and an owner.",
+            "Values add into a total only when marked as not overlapping.",
+          ]}
+        />
+      </div>
       {value && <RenameField studyId={study.id} nodeId={value.id} title={value.title} locked={study.design.locked} />}
       <input type="hidden" name="id" value={study.id} />
       <input type="hidden" name="metricId" value={value?.metricId ?? study.primaryMetricId ?? ""} />
@@ -263,7 +275,6 @@ function ValuePanel({ study, nodeId }: { study: Study; nodeId?: string }) {
           <input className="input" name="date" type="date" defaultValue={rate?.date?.slice(0, 10) ?? ""} />
         </label>
       </div>
-      <p className="form-note">HarrierStone never invents a dollar rate. Values are not added together unless you mark them as not overlapping.</p>
       {value && value.metricId !== study.primaryMetricId && (
         <label className="row text-sm">
           <input
@@ -272,7 +283,7 @@ function ValuePanel({ study, nodeId }: { study: Study; nodeId?: string }) {
             disabled={study.design.locked || joinPending}
             onChange={(event) => run(() => setJoinsValueTotal(study.id, value.id, event.target.checked))}
           />
-          This value does not overlap the primary — include it in a total
+          No overlap with the primary: include in a total
         </label>
       )}
       {state && !state.ok && <p className="form-error">{state.error}</p>}
@@ -308,7 +319,7 @@ function DetailBody({
 }) {
   if (selectedEdgeId) return <EdgePanel study={study} edgeId={selectedEdgeId} />
   if (!selectedFace || !selected) {
-    return <p className="text-sm text-muted">Select a node or link on the canvas to edit it here.</p>
+    return <p className="text-sm text-muted">Nothing selected</p>
   }
   if (selected.kind === "verdict") {
     return (
@@ -320,7 +331,7 @@ function DetailBody({
               <strong>{report.chain.label}.</strong> {report.chain.detail}
             </>
           ) : (
-            "Keep, expand, or cut appears here once the window can be read. Withheld readings stay in plain language."
+            "No verdict yet"
           )}
         </p>
         {report.chain.valueLine && <p className="text-sm">{report.chain.valueLine}</p>}
@@ -340,9 +351,7 @@ function DetailBody({
     return (
       <div className="stack">
         <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
-        <p className="form-note">
-          Cadence: {selected.cadence ?? "weekly"}. Use threshold is set with the groups on Investment / Design until Use fields move fully onto this node.
-        </p>
+        <p className="form-note">Cadence: {selected.cadence ?? "weekly"}</p>
         <DesignPanel study={study} balance={balance} postAlreadyIn={postAlreadyIn} />
       </div>
     )
@@ -381,7 +390,7 @@ function DetailBody({
               <strong>{report.chain.label}.</strong> {report.chain.detail}
             </>
           ) : (
-            "The reason appears once this rollout reaches keep, expand, or cut."
+            "No verdict yet"
           )}
         </p>
       </article>

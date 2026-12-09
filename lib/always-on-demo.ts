@@ -3,7 +3,7 @@ import { definitionDraft } from "./always-on"
 import { mapTitle } from "./ontology"
 import { gaussian, hashSeed, mulberry32 } from "./rng"
 import { slug } from "./study"
-import { DEMO_COMPANY, ROSTERS, buildDemos, demoOutcomeValue, demoUseShare, drawDemoMetric } from "./synthetic"
+import { DEMO_COMPANY, ROSTERS, buildAppDemos, demoOutcomeValue, demoUseShare, drawDemoMetric } from "./synthetic"
 import { FUNCTION_LABEL, getTemplate } from "./templates"
 import type { FunctionId, Study, TemplateMetric } from "./types"
 import type {
@@ -298,10 +298,10 @@ function buildStream(input: {
 }
 
 /**
- * Sample always-on workspace for the Meridian demo: one tool per team, and one stream per
+ * Sample always-on workspace for the demo company: one tool per team, and one stream per
  * function built from the same draws as the demo studies, so a team and week agree everywhere.
  */
-export function buildDemoWorkspace(existing?: Partial<Workspace>, studies: Study[] = buildDemos()): Workspace {
+export function buildDemoWorkspace(existing?: Partial<Workspace>, studies: Study[] = buildAppDemos()): Workspace {
   const today = todayISO()
   const lastWeek = addDays(mondayOf(today), -7)
   const weeks = weeksFrom(addDays(lastWeek, -(DEMO_STREAM_WEEKS - 1) * 7), DEMO_STREAM_WEEKS)
@@ -313,8 +313,8 @@ export function buildDemoWorkspace(existing?: Partial<Workspace>, studies: Study
   return {
     ...base,
     ...normalizePartial(existing),
-    name: existing?.name?.trim() || `${DEMO_COMPANY} workspace`,
-    company: DEMO_COMPANY,
+    company: keptCompany(existing?.company),
+    sample: true,
     renewalLeadDays: existing?.renewalLeadDays ?? DEFAULT_RENEWAL_LEAD_DAYS,
     teams: roster,
     investments: portfolio,
@@ -330,10 +330,17 @@ export function buildDemoWorkspace(existing?: Partial<Workspace>, studies: Study
   }
 }
 
+/** Old placeholder names from earlier sample data do not count as a company the user chose. */
+const LEGACY_COMPANIES = new Set(["Meridian", "Your company"])
+
+function keptCompany(value: string | undefined): string {
+  const company = value?.trim()
+  return company && !LEGACY_COMPANIES.has(company) ? company : DEMO_COMPANY
+}
+
 function normalizePartial(value: Partial<Workspace> | undefined): Partial<Workspace> {
   if (!value) return {}
   return {
-    name: value.name,
     privacyFloor: value.privacyFloor,
     practicalEffectPct: value.practicalEffectPct,
     connections: value.connections,

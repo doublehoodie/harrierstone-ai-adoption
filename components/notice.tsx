@@ -1,7 +1,6 @@
 import type { Study } from "@/lib/types"
 
-export function NoticeBody({ study }: { study?: Study | null }) {
-  const company = study?.company ?? "[Company]"
+export function NoticeBody({ company, study }: { company: string; study?: Study | null }) {
   const tool = study?.tool ?? "[the AI tool or agent]"
   const population = study?.population ?? "[the teams in the study]"
   const floor = study?.privacyFloor ?? 5

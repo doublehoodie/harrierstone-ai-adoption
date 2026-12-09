@@ -1,5 +1,6 @@
 import { NoticeBody } from "@/components/notice"
 import { PrintButton } from "@/components/client"
+import { getWorkspace } from "@/lib/store"
 
 export default function NoticePage() {
   return (
@@ -9,9 +10,9 @@ export default function NoticePage() {
         <PrintButton />
       </div>
       <h1 className="page-title mt-2">What this study does with your work</h1>
-      <p className="lede">A template. Open it from a study to fill in the company, the tool, and the owner.</p>
+      <p className="lede">Template</p>
       <div className="mt-8">
-        <NoticeBody />
+        <NoticeBody company={getWorkspace().company} />
       </div>
     </div>
   )

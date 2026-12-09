@@ -2,6 +2,7 @@
 
 import { useActionState } from "react"
 import { updateWorkspace } from "@/app/actions"
+import { InfoButton } from "@/components/info-button"
 import type { ActionResult } from "@/lib/result"
 import type { Workspace } from "@/lib/workspace"
 
@@ -11,30 +12,34 @@ export function SettingsForm({ workspace, mode }: { workspace: Workspace; mode: 
   const [state, action, pending] = useActionState(updateWorkspace, empty)
   return (
     <form action={action} className="stack">
-      {mode === "privacy" && <input type="hidden" name="name" value={workspace.name} />}
+      {mode === "privacy" && <input type="hidden" name="company" value={workspace.company} />}
       {mode === "privacy" && <input type="hidden" name="practicalEffectPct" value={workspace.practicalEffectPct} />}
       {mode === "general" && <input type="hidden" name="privacyFloor" value={workspace.privacyFloor} />}
       {mode === "general" ? (
         <>
           <label className="field">
-            <span>Workspace name</span>
-            <input className="input" name="name" defaultValue={workspace.name} required />
+            <span>Company name</span>
+            <input className="input" name="company" defaultValue={workspace.company} required />
           </label>
           <label className="field">
             <span>Improvement that would matter, %</span>
             <input className="input" name="practicalEffectPct" type="number" min={1} max={80} step={1} defaultValue={workspace.practicalEffectPct} required />
           </label>
-          <p className="form-note">New rollouts start with this bar. A rollout that already exists keeps the number it was given.</p>
+          <p className="form-note">New studies copy this. Existing studies keep theirs.</p>
         </>
       ) : (
         <>
-          <label className="field">
-            <span>Privacy floor, people</span>
-            <input className="input" name="privacyFloor" type="number" min={5} max={500} step={1} defaultValue={workspace.privacyFloor} required />
-          </label>
-          <p className="form-note">
-            Groups under this size stay out of every result. Five is the lowest the product allows. New rollouts copy this floor. A rollout with its groups already confirmed keeps its own.
-          </p>
+          <div className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
+            <label className="field" style={{ flex: 1 }}>
+              <span>Privacy floor, people</span>
+              <input className="input" name="privacyFloor" type="number" min={5} max={500} step={1} defaultValue={workspace.privacyFloor} required />
+            </label>
+            <InfoButton
+              label="Privacy floor"
+              lines={["New studies copy this floor.", "A study with confirmed groups keeps its own."]}
+            />
+          </div>
+          <p className="form-note">Groups under this size are hidden in every result; minimum 5.</p>
         </>
       )}
       {state && !state.ok && <p className="form-error">{state.error}</p>}

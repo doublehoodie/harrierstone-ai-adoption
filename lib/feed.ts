@@ -1,5 +1,5 @@
 import { addDays, shortDate } from "./dates"
-import { plural } from "./format"
+import { hiddenLine, plural } from "./format"
 import { weekCounts } from "./progress"
 import { repliesFor, seatSnapshot } from "./synthetic"
 import type { Study } from "./types"
@@ -66,14 +66,14 @@ export function feed(study: Study): FeedEntry[] {
     entries.push({
       at: study.design.lockedAt,
       when: shortDate(study.design.lockedAt),
-      text: "Groups locked. First wave and hold-back stay as agreed.",
+      text: "Groups locked.",
     })
   }
   if (study.registeredAt) {
     entries.push({
       at: study.registeredAt,
       when: shortDate(study.registeredAt),
-      text: "The metric was agreed. It stays the metric through the planned weeks.",
+      text: "Metric agreed.",
     })
   }
   for (const role of study.roles) {
@@ -81,7 +81,7 @@ export function feed(study: Study): FeedEntry[] {
       entries.push({
         at: study.design.rolloutDate,
         when: shortDate(study.design.rolloutDate),
-        text: `${role.title} is under ${study.privacyFloor}, so that title stays out of the result.`,
+        text: `${hiddenLine(role.title, study.privacyFloor)}.`,
       })
     }
   }
@@ -93,7 +93,7 @@ export function feed(study: Study): FeedEntry[] {
       entries.unshift({
         at: last,
         when: shortDate(last),
-        text: "The planned window is complete. The decision can be read.",
+        text: "Planned window complete.",
       })
     }
   }
@@ -110,5 +110,5 @@ function dayLine(study: Study, day: number, invited: number, index: number): str
   if (day === 2) return `Check-in sent to ${plural(invited, "person")} in the first wave.`
   const replies = repliesFor(day, invited)
   if (day === 3) return `${replies} check-in replies so far.`
-  return `${replies} of ${plural(invited, "person")} have replied. The check-in is still open.`
+  return `${replies} of ${plural(invited, "person")} replied so far.`
 }

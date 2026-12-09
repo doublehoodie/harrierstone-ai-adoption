@@ -24,7 +24,7 @@ export const SOURCES: SourceAdapter[] = [
     mode: "unconfigured",
     note: "Workspace admin, read-only usage.",
     button: "Connect ChatGPT",
-    access: "A workspace admin key with read-only access to usage. This is one of the first two connections, with Claude.",
+    access: "A workspace admin key with read-only access to usage.",
     writes: "Team-week usage: active people, sessions, breadth, seat cost, and token cost.",
   },
   {
@@ -34,7 +34,7 @@ export const SOURCES: SourceAdapter[] = [
     mode: "unconfigured",
     note: "Organization admin, read-only usage.",
     button: "Connect Claude",
-    access: "An organization admin key with read-only access to usage. This is one of the first two connections, with ChatGPT.",
+    access: "An organization admin key with read-only access to usage.",
     writes: "Team-week usage: active people, sessions, breadth, seat cost, and token cost.",
   },
   {
@@ -167,7 +167,7 @@ export const SOURCES: SourceAdapter[] = [
     note: "Cost the client already pays to compute.",
     button: "Connect CloudZero",
     access: "Read-only access to the CloudZero cost export or API.",
-    writes: "Spend on the same week. This does not build a new cost model.",
+    writes: "Spend on the same week.",
   },
   {
     id: "dx",
@@ -196,7 +196,7 @@ export const SOURCES: SourceAdapter[] = [
     mode: "unconfigured",
     note: "A server you already run. HarrierStone calls it.",
     button: "Connect MCP",
-    access: "A server address and a read-only token. A tool that returns people is refused. The token is not stored in this workspace.",
+    access: "A server address and a read-only token. A tool that returns people is refused.",
     writes: "Whichever you choose: usage, outcomes, or spend, as a team-week row.",
   },
 ]

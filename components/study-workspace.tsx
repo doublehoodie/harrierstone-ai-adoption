@@ -121,11 +121,12 @@ function WorkspaceInner({
           <Link href="/rollouts" className="crumb">
             Portfolio
           </Link>
+          <span className="crumb-sep" aria-hidden>
+            /
+          </span>
           <div className="min-w-0">
             <p className="studio-title">{study.name}</p>
-            <p className="studio-sub">
-              {study.company} · {study.tool}
-            </p>
+            <p className="studio-sub">{study.tool}</p>
           </div>
           <span className="status" title={detailLine ?? undefined}>
             <span className={`status-dot ${tone}`} />
@@ -177,7 +178,7 @@ function WorkspaceInner({
       </header>
 
       {readOnlyDesign && (
-        <p className="studio-banner no-print">Design is locked. Switch to Live or Read, or amend the design to edit again.</p>
+        <p className="studio-banner no-print">Design locked</p>
       )}
 
       <div className="studio-body">
@@ -204,7 +205,7 @@ function WorkspaceInner({
                   }}
                 />
               )}
-              {panel === "detail" && (detail ?? <p className="text-sm text-muted">Select a node on the canvas to edit it.</p>)}
+              {panel === "detail" && (detail ?? <p className="text-sm text-muted">Nothing selected</p>)}
             </div>
           </aside>
         )}

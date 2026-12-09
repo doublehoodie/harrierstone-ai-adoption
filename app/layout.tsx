@@ -17,15 +17,16 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic"
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const workspace = getWorkspace()
   return (
     <html lang="en" data-scroll-behavior="smooth">
       <body className={`${sans.variable} ${serif.variable}`}>
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:px-3 focus:py-2">
           Skip to content
         </a>
-        <Shell />
+        <Shell company={workspace.company} sample={workspace.sample} />
         <main id="main" className="app-main">{children}</main>
-        <KestrelDock configured={Boolean(process.env.OPENAI_API_KEY)} tokensUsed={getWorkspace().kestrelTokensUsed} tokenCap={kestrelTokenCap()} />
+        <KestrelDock configured={Boolean(process.env.OPENAI_API_KEY)} tokensUsed={workspace.kestrelTokensUsed} tokenCap={kestrelTokenCap()} />
       </body>
     </html>
   )

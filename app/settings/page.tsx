@@ -23,7 +23,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     <div className="study-frame">
       <div className="shell study-frame-inner">
       <h1 className="screen-title">Settings</h1>
-      <p className="screen-note">Workspace defaults, the sources a rollout can use, and the privacy floor.</p>
       <div className="settings-shell">
         <nav className="settings-nav" aria-label="Settings">
           {SECTIONS.map((item) => (

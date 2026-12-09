@@ -58,7 +58,6 @@ function asKind(value: string): InvestmentKind | null {
 }
 
 export async function createStudy(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
-  const company = text(formData, "company")
   const name = text(formData, "name")
   const tool = text(formData, "tool")
   const population = text(formData, "population")
@@ -67,8 +66,8 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
   const functionId = asFunction(text(formData, "functionId"))
   const investmentKind = asKind(text(formData, "investmentKind"))
   const rolloutDate = text(formData, "rolloutDate")
-  if (!company || !name || !tool || !population || !owner) {
-    return { ok: false, error: "Company, study name, tool, who it covers, and the owner are required." }
+  if (!name || !tool || !population || !owner) {
+    return { ok: false, error: "Study name, tool, who it covers, and the owner are required." }
   }
   if (!functionId || !investmentKind) return { ok: false, error: "Choose a function and an investment type." }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(rolloutDate)) return { ok: false, error: "Choose a rollout date." }
@@ -76,8 +75,8 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
   if (!isStudyQuestion(questionRaw)) {
     return { ok: false, error: "Choose what this rollout is trying to learn." }
   }
-  const study = blankStudy({ company, name, functionId, investmentKind, tool, population, owner, summary, rolloutDate })
   const workspace = getWorkspace()
+  const study = blankStudy({ company: workspace.company, name, functionId, investmentKind, tool, population, owner, summary, rolloutDate })
   study.privacyFloor = workspace.privacyFloor
   study.design.practicalEffectPct = workspace.practicalEffectPct / 100
 
@@ -87,7 +86,6 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
     : null
   if (investment) {
     study.portfolioInvestmentId = investment.id
-    study.company = workspace.company
     study.owner = investment.owner || study.owner
     study.weeklyLoadedCost = investment.seats > 0 ? Math.round(investment.costAnnual / 52) : study.weeklyLoadedCost
     const ids = investmentTeamIds(investment)
@@ -150,7 +148,6 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
 export async function updateSetup(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
   return edit(id, (study) => {
-    const company = text(formData, "company")
     const name = text(formData, "name")
     const tool = text(formData, "tool")
     const population = text(formData, "population")
@@ -160,8 +157,8 @@ export async function updateSetup(_prev: ActionResult | null, formData: FormData
     const investmentKind = asKind(text(formData, "investmentKind"))
     const rolloutDate = text(formData, "rolloutDate")
     const floor = Number(text(formData, "privacyFloor"))
-    if (!company || !name || !tool || !population || !owner || !functionId || !investmentKind) {
-      return { ok: false, error: "Company, study name, tool, who it covers, owner, function, and investment type are required." }
+    if (!name || !tool || !population || !owner || !functionId || !investmentKind) {
+      return { ok: false, error: "Study name, tool, who it covers, owner, function, and investment type are required." }
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(rolloutDate)) return { ok: false, error: "Choose a rollout date." }
     if (!Number.isFinite(floor) || floor < 5) return { ok: false, error: "The privacy floor cannot be lower than 5." }
@@ -173,7 +170,6 @@ export async function updateSetup(_prev: ActionResult | null, formData: FormData
       study.functionId = functionId
       applyTemplateMetrics(study)
     }
-    study.company = company
     study.name = name
     study.tool = tool
     study.population = population
@@ -654,7 +650,7 @@ export async function updateWorkspace(_prev: ActionResult | null, formData: Form
   const current = getWorkspace()
   const next = normalizeWorkspace({
     ...current,
-    name: text(formData, "name") || current.name,
+    company: text(formData, "company") || current.company,
     privacyFloor: Number(text(formData, "privacyFloor") || current.privacyFloor),
     practicalEffectPct: Number(text(formData, "practicalEffectPct") || current.practicalEffectPct),
   })
@@ -715,7 +711,7 @@ export async function confirmKestrel(plan: Gameplan): Promise<ActionResult> {
   if ("error" in checked) return { ok: false, error: checked.error }
   if (!gameplanReady(checked.plan)) return { ok: false, error: checked.plan.questions[0] ?? "The plan still has an open question." }
   const workspace = getWorkspace()
-  const study = studyFromGameplan(checked.plan, workspace.privacyFloor, workspace.practicalEffectPct)
+  const study = studyFromGameplan(checked.plan, workspace.company, workspace.privacyFloor, workspace.practicalEffectPct)
   saveStudy(study)
   refresh(study.id)
   redirect(`/studies/${study.id}`)

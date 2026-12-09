@@ -579,7 +579,12 @@ function buildDemo(input: DemoInput): Study {
 }
 
 /** The sample company every portfolio-linked study belongs to. */
-export const DEMO_COMPANY = "Meridian"
+export const DEMO_COMPANY = "My company"
+
+/** Sample studies the app loads. Studies from other companies are test fixtures only. */
+export function buildAppDemos(): Study[] {
+  return buildDemos().filter((study) => study.company === DEMO_COMPANY)
+}
 
 export function buildDemos(): Study[] {
   const liveMonday = mondayOf(todayISO())

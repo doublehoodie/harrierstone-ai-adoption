@@ -4,7 +4,7 @@ import Link from "next/link"
 import { receiveNextDay } from "@/app/actions"
 import { feed, nextArrival } from "@/lib/feed"
 import { formatChange, formatRange, readingClass } from "@/lib/format"
-import { rolloutWindow } from "@/lib/progress"
+import { rolloutWindow, weekCounts } from "@/lib/progress"
 import type { Report } from "@/lib/analysis"
 import type { Study } from "@/lib/types"
 import { Status, useRunner } from "./use-runner"
@@ -24,22 +24,25 @@ export function WarRoom({ study, report, home = false }: { study: Study; report:
         {when ? <p className="text-sm text-muted">{when}</p> : null}
         <p>
           {primary?.did == null ? (
-            "Not enough closed weeks for a reading yet."
+            "No reading yet."
           ) : (
             <span className={readingClass(primary, report.decision !== "inconclusive")}>
               {`${primary.name} is ${formatChange(primary.did, primary.unit)} so far${primary.ciLow != null && primary.ciHigh != null ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})` : ""}.`}
             </span>
           )}{" "}
-          The planned weeks are not all on file. The finding stays unmarked until the planned weeks are in.
+          {primary?.did != null && <span className="pill">Unmarked</span>}
         </p>
+        {home && (
+          <p className="text-sm text-muted">{`${weekCounts(study).post} of ${study.design.plannedPostWeeks} weeks in`}</p>
+        )}
         {study.openWeek && (
           <p className="text-sm text-muted">
             {study.openWeek.day < 2
-              ? `The check-in has not gone out this week. ${study.openWeek.invited} people are in the first wave.`
+              ? `Check-in not sent yet to the ${study.openWeek.invited} people in the first wave.`
               : `Check-in: ${study.openWeek.replies} of ${study.openWeek.invited} replies, still open.`}
           </p>
         )}
-        {study.pausedAt && <p className="text-sm text-muted">Collection is paused. Resume it from the rollout settings.</p>}
+        {study.pausedAt && <p className="text-sm text-muted">Collection paused</p>}
         {arrival && !study.pausedAt && (
           <div className="row">
             <button type="button" className="btn" disabled={pending} onClick={() => run(() => receiveNextDay(study.id))}>

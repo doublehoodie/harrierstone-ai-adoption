@@ -79,3 +79,8 @@ export function plural(n: number, word: string): string {
   if (word === "person") return `${count} people`
   return `${count} ${word}s`
 }
+
+/** The line shown in place of a group the privacy floor hides. */
+export function hiddenLine(name: string, floor: number): string {
+  return `${name} is hidden because it has under ${floor} people`
+}

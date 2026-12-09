@@ -5,7 +5,7 @@ import { Reveal } from "@/components/reveal"
 import { SiteFooter } from "@/components/site-footer"
 
 export const metadata: Metadata = {
-  title: "Contact · HarrierStone",
+  title: "Contact HarrierStone",
   description: "Bring a rollout before the baseline disappears.",
 }
 

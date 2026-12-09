@@ -19,11 +19,7 @@ export default async function BaselinePage({ searchParams }: { searchParams: Pro
         <div className="workspace-top justify-between">
           <div className="min-w-0">
             <h1 className="screen-title">{focus ? focus.tool : "Baseline streams"}</h1>
-            <p className="screen-note">
-              {focus
-                ? `Weekly outcomes for the teams on ${focus.tool}, and their use of it.`
-                : "Weekly outcomes and team-level use, one tool per team. New studies can take matching weeks as baseline on day one."}
-            </p>
+            <p className="screen-note">New studies take matching weeks as baseline on day one.</p>
           </div>
           <Link href="/rollouts" className="btn btn-ghost">
             Back to Portfolio
@@ -36,7 +32,7 @@ export default async function BaselinePage({ searchParams }: { searchParams: Pro
             if (streams.length === 0) {
               return (
                 <p key={investment.id} className="text-sm text-muted">
-                  No baseline stream covers the teams on {investment.tool} yet.
+                  {investment.tool}: no stream yet
                 </p>
               )
             }
@@ -89,21 +85,19 @@ function ToolStreamCard({
       .filter((row): row is { id: string; value: number } => row != null),
   }))
 
-  const names = (list: typeof first) => list.map((team) => team.name).join(", ") || "none"
-  const who =
-    investment.kind === "training"
-      ? `trained: ${names(first)}`
-      : `first: ${names(first)} · waits: ${names(waits)}`
-  const summary = `${who} · ${weeks.length} weeks${lastWeek ? ` · last week ${shortDate(lastWeek)}` : ""}`
+  const metricName = def?.name ?? metricId
+  const summary = lastWeek
+    ? `${metricName} by team, ${weeks.length} weeks through ${shortDate(lastWeek)}`
+    : `${metricName} by team, no weeks yet`
 
   return (
     <section className="card stack">
       <div className="row justify-between" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
         <div>
-          <p className="kicker">
-            {FUNCTION_LABEL[stream.functionId]} · {def?.name ?? metricId}
-          </p>
-          <h2 className="font-semibold">{investment.tool}</h2>
+          <div className="row">
+            <h2 className="font-semibold">{investment.tool}</h2>
+            <span className="pill">{FUNCTION_LABEL[stream.functionId]}</span>
+          </div>
           <p className="text-sm text-muted">{summary}</p>
         </div>
         <StreamInfo
@@ -113,7 +107,7 @@ function ToolStreamCard({
           definition={
             def
               ? `${def.name} (${unit}). Definition from ${shortDate(def.effectiveFrom)}${def.note ? `. ${def.note}` : ""}`
-              : "No metric definition on this stream yet."
+              : "No definition yet"
           }
         />
       </div>
@@ -121,10 +115,10 @@ function ToolStreamCard({
       <StreamBoard
         series={series}
         unit={unit}
-        label={`${investment.tool} · ${def?.name ?? "weekly outcome"} by team`}
-        tool={investment.tool}
+        label={`${def?.name ?? "Weekly outcome"} by team for ${investment.tool}`}
+        useLabel={investment.kind === "training" ? "Completed" : "Use"}
         bar={investment.useThreshold}
-        marker={{ period: investment.goLiveDate, label: `${investment.tool} live · ${shortDate(investment.goLiveDate)}` }}
+        marker={{ period: investment.goLiveDate, label: `Live from ${shortDate(investment.goLiveDate)}` }}
         teams={teams.map(({ team, waiting }) => ({
           id: team.id,
           name: team.name,

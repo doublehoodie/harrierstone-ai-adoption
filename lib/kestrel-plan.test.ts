@@ -4,7 +4,6 @@ import { gameplanReady, readGameplan, studyFromGameplan } from "./kestrel-plan"
 
 const COMPLETE = {
   reply: "We will watch PR cycle time and hold platform back.",
-  company: "Meridian",
   name: "Cursor for platform",
   functionId: "engineering",
   investmentKind: "seats",
@@ -24,7 +23,7 @@ test("a complete plan is ready to create", () => {
   const parsed = readGameplan(COMPLETE)
   assert.ok("plan" in parsed)
   assert.equal(gameplanReady(parsed.plan), true)
-  const study = studyFromGameplan(parsed.plan, 5, 10)
+  const study = studyFromGameplan(parsed.plan, "My company", 5, 10)
   assert.equal(study.primaryMetricId, "eng.cycle_time")
   assert.equal(study.metricsLocked, false)
   assert.equal(study.design.locked, false)

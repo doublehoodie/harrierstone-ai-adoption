@@ -8,6 +8,11 @@ export function modelHeading(): string {
   return "The HarrierStone model"
 }
 
+/** How a use node reads in a sentence. Node titles name the team only; the agent node names itself. */
+export function useLabel(node: Pick<ChainNode, "title" | "teamId">): string {
+  return node.teamId ? `${node.title} use` : node.title
+}
+
 export const CONDITION_ITEMS = [
   { id: "manager", title: "Manager support" },
   { id: "time", title: "Time to learn" },
@@ -116,7 +121,7 @@ export function link(
     return { error: `${KIND_NAME[from.kind]} connects onward from here. It does not connect to ${KIND_NAME[to.kind]}.` }
   }
   if (from.kind === "experience" && to.kind === "people" && to.worker === "agent") {
-    return { error: "Experience is about people using the tool. It does not attach to an agent." }
+    return { error: "Experience is for people using the tool, not agents." }
   }
   if (from.kind === "investment" && to.kind === "people") {
     if (to.arm === "unassigned") {
@@ -261,7 +266,7 @@ export function graphForStudy(study: Study): StudyGraph {
       node({
         id: `use-${group.id}`,
         kind: "use",
-        title: group.worker === "agent" ? `${study.tool} runs` : `Use · ${group.title}`,
+        title: group.worker === "agent" ? `${study.tool} runs` : group.title,
         teamId: group.teamId,
         threshold: { ...threshold },
         cadence: "weekly",
@@ -404,13 +409,13 @@ export function validateChain(
   if (uses.length === 0) missing.push("Add Use for each rollout group.")
   for (const use of uses) {
     if (!use.threshold) {
-      missing.push(`Set a use threshold on ${use.title}. The HarrierStone default is 50% until you change it.`)
+      missing.push(`Set a use threshold on ${use.title}.`)
     } else if (!use.threshold.confirmed) {
       missing.push(`Confirm the use threshold on ${use.title}.`)
     } else if (use.threshold.share <= 0 || use.threshold.share > 1) {
       missing.push(`The use threshold on ${use.title} has to be above 0% and no more than 100%.`)
     } else if (Math.abs(use.threshold.share - 0.5) > 0.2 && !use.thresholdReason?.trim()) {
-      missing.push(`Give a one-line reason for the use threshold on ${use.title}. It differs from the HarrierStone default by more than 20 percentage points.`)
+      missing.push(`Give a one-line reason for the use threshold on ${use.title}.`)
     }
   }
 
@@ -463,7 +468,7 @@ export function validateChain(
     const from = graph.nodes.find((item) => item.id === edge.from)
     const to = graph.nodes.find((item) => item.id === edge.to)
     if (from?.kind === "experience" && to?.kind === "people" && to.worker === "agent") {
-      missing.push("Experience is about people using the tool. It does not attach to an agent.")
+      missing.push("Experience is for people using the tool, not agents.")
     }
   }
 

@@ -17,7 +17,7 @@ export function StreamBoard({
   series,
   unit,
   label,
-  tool,
+  useLabel,
   bar,
   marker,
   teams,
@@ -25,7 +25,7 @@ export function StreamBoard({
   series: StreamSeriesPoint[]
   unit: string
   label: string
-  tool: string
+  useLabel: string
   bar: number
   marker: { period: string; label: string } | null
   teams: StreamTeamRow[]
@@ -49,31 +49,47 @@ export function StreamBoard({
         selectedId={selectedId}
         onSelect={select}
       />
-      <div className="grid-2">
-        {shown.map((row) => {
-          const color = streamColor(order.get(row.id) ?? 0)
-          return (
-            <div key={row.id} className="stack" style={{ gap: "0.25rem" }}>
-              <p className="text-sm">
-                <span className="font-semibold" style={{ color }}>
-                  {row.name}
-                </span>{" "}
-                · {row.headcount} people ·{" "}
-                {row.waiting
-                  ? "waits"
-                  : `${tool} use ${row.useShare == null ? "not on file" : formatPct(row.useShare)} (bar ${formatPct(bar)})`}
-              </p>
-              <p className="text-sm text-muted">
-                Last week: {row.value == null ? "—" : `${formatValue(row.value, unit)}${unit ? ` ${unit}` : ""}`}
-              </p>
-              {!row.waiting && row.useShare != null && (
-                <div className="stream-use-meter" aria-hidden>
-                  <span style={{ width: `${Math.max(0, Math.min(100, row.useShare * 100))}%`, background: color }} />
-                </div>
-              )}
-            </div>
-          )
-        })}
+      <div className="table-scroll">
+        <table className="data stream-teams">
+          <thead>
+            <tr>
+              <th>Team</th>
+              <th className="num">People</th>
+              <th>
+                {useLabel} (bar {formatPct(bar)})
+              </th>
+              <th className="num">Last week</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((row) => {
+              const color = streamColor(order.get(row.id) ?? 0)
+              return (
+                <tr key={row.id}>
+                  <td className="font-semibold" style={{ color }}>
+                    {row.name}
+                  </td>
+                  <td className="num">{row.headcount}</td>
+                  <td>
+                    {row.waiting ? (
+                      <span className="pill">Waiting</span>
+                    ) : row.useShare == null ? (
+                      <span className="text-muted">Not on file</span>
+                    ) : (
+                      <div className="stream-use-cell">
+                        <span className="num">{formatPct(row.useShare)}</span>
+                        <div className="stream-use-meter" aria-hidden>
+                          <span style={{ width: `${Math.max(0, Math.min(100, row.useShare * 100))}%`, background: color }} />
+                        </div>
+                      </div>
+                    )}
+                  </td>
+                  <td className="num">{row.value == null ? "—" : `${formatValue(row.value, unit)}${unit ? ` ${unit}` : ""}`}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
       </div>
     </>
   )

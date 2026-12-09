@@ -27,14 +27,16 @@ export function FieldConnectors({
 
   return (
     <div className="stack">
-      <p className="text-sm text-muted">Connect the account the company already uses. Connecting records the source. This demo does not pull rows.</p>
       <ul className="field-sources">
         {sources.map((source) => {
           const connected = connections[source.id]?.connected === true
           return (
             <li key={source.id}>
               <span className="min-w-0">
-                <span className="connector-name">{connected ? `${source.name} · Recorded` : source.name}</span>
+                <span className="connector-name">
+                  {source.name}
+                  {connected && <span className="pill pill-good ml-2">Recorded</span>}
+                </span>
                 <span className="connector-note">{source.note}</span>
               </span>
               <button type="button" className={connected ? "btn btn-ghost" : "btn"} disabled={pending} onClick={() => record(source, !connected)}>

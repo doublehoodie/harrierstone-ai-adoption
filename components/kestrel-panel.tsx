@@ -101,7 +101,7 @@ export function KestrelDock({
             </button>
           </div>
           <p className="text-sm text-muted">
-            Testing cap: {used.toLocaleString("en-US")} of {tokenCap.toLocaleString("en-US")} tokens. Describe the rollout the way you would to a colleague.
+            Testing cap: {used.toLocaleString("en-US")} of {tokenCap.toLocaleString("en-US")} tokens.
           </p>
           {transcript.length > 0 && (
             <ol className="kestrel-log">
@@ -158,9 +158,10 @@ export function KestrelDock({
 
 function messageFor(plan: Gameplan): string {
   const lines = [plan.reply]
-  const study = [plan.name, plan.tool].filter(Boolean).join(" · ")
-  if (study) lines.push(`Study: ${study}`)
-  if (plan.primaryMetricId) lines.push(`Metric: ${plan.primaryMetricId} · ${FUNCTION_LABEL[plan.functionId]}`)
+  if (plan.name) lines.push(`Study: ${plan.name}`)
+  if (plan.tool) lines.push(`Tool: ${plan.tool}`)
+  if (plan.primaryMetricId) lines.push(`Metric: ${plan.primaryMetricId}`)
+  if (plan.primaryMetricId) lines.push(`Function: ${FUNCTION_LABEL[plan.functionId]}`)
   if (plan.holdBack) lines.push(`Groups: ${plan.holdBack}`)
   if (plan.fileNeeded) lines.push(`File: ${plan.fileNeeded}`)
   if (plan.questions[0]) lines.push(plan.questions[0])

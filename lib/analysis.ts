@@ -1,7 +1,7 @@
-import { defaultThreshold } from "./chain"
+import { defaultThreshold, useLabel } from "./chain"
 import { isPost, isPre } from "./dates"
 import { weekCounts, windowClosed } from "./progress"
-import { formatChange, formatDelta, formatMoney, formatNumber, formatPct, formatRange, formatValue, plural } from "./format"
+import { formatChange, formatDelta, formatMoney, formatNumber, formatPct, formatRange, formatValue, hiddenLine, plural } from "./format"
 import type {
   Arm,
   Confidence,
@@ -98,7 +98,7 @@ export interface Report {
   preTrendNote: string | null
   segments: Segment[]
   costs: CostRow[]
-  costNote: string
+  costNotes: string[]
   pulses: PulseRow[]
   pulseInvited: number
   pulseResponses: number
@@ -156,9 +156,7 @@ export function analyze(study: Study): Report {
   const suppressed: string[] = []
   const visible = study.teams.filter((team) => {
     if (team.headcount < floor) {
-      suppressed.push(
-        `${team.name} is hidden. Groups under ${floor} are not reported.`,
-      )
+      suppressed.push(hiddenLine(team.name, floor))
       return false
     }
     return true
@@ -166,7 +164,7 @@ export function analyze(study: Study): Report {
   for (const role of study.roles) {
     if (role.headcount <= 0 || role.headcount >= floor) continue
     if (study.teams.some((team) => team.roleId === role.id)) continue
-    suppressed.push(`${role.title} is hidden. Groups under ${floor} are not reported.`)
+    suppressed.push(hiddenLine(role.title, floor))
   }
 
   const treatment = visible.filter((team) => team.arm === "treatment")
@@ -204,11 +202,11 @@ export function analyze(study: Study): Report {
   }
   if (!primaryMetric) {
     rules.push("no_primary")
-    reasons.push("No primary metric is chosen. The reading hangs on a single outcome.")
+    reasons.push("No primary metric is chosen.")
   }
   if (treatment.length === 0 || sumHead(treatment) < floor) {
     rules.push("no_treatment")
-    reasons.push(`The rollout group needs at least ${floor} people, and those people have to be assigned.`)
+    reasons.push(`The rollout group has under ${floor} people assigned`)
   }
   if (comparison && (control.length === 0 || sumHead(control) < floor)) {
     rules.push("no_control")
@@ -217,23 +215,23 @@ export function analyze(study: Study): Report {
   if (study.design.type === "before_after") {
     rules.push("no_comparison")
     reasons.push(
-      "There is no comparison group. A before-and-after number describes what happened. It cannot separate the rollout from everything else that changed in the same weeks.",
+      "No comparison group, so anything else that changed in those weeks is in the number.",
     )
   }
   if (!primary || primary.did == null || primary.ciLow == null || primary.ciHigh == null) {
     rules.push("no_data")
-    reasons.push("There are not at least two baseline weeks and two measurement weeks on the primary metric.")
+    reasons.push("Needs two weeks before and two after go-live on the primary metric.")
   }
   if (study.amendments.length > 0) {
     rules.push("amended")
     reasons.push(
-      "Metrics or the design changed after they were locked. The estimate below is exploratory.",
+      "Metrics or groups changed after they were locked, so the estimate is exploratory.",
     )
   }
   if (study.design.retrospective) {
     rules.push("retrospective")
     reasons.push(
-      "The design was locked after measurement-window data was already loaded. That is a retrospective look, not a pre-registered one.",
+      "Groups were locked after measurement weeks were in, so this is retrospective.",
     )
   }
   if (power && !power.adequate && !rules.includes("no_data")) {
@@ -281,7 +279,7 @@ export function analyze(study: Study): Report {
       decision = "keep"
       rules.push("favorable_keep")
       reasons.push(
-        `${primary.name} improved, and the 95% range does not include zero. The comparison group is not a candidate for this rollout.`,
+        `${primary.name} improved, the 95% range does not include zero, and the comparison group is not a candidate.`,
       )
     } else if (primary.rulesOutPractical && spend.total > 0) {
       decision = "cut"
@@ -307,7 +305,7 @@ export function analyze(study: Study): Report {
   for (const effect of effects) {
     if (!effect.primary && effect.detectable && !effect.favorable) {
       warnings.push(
-        `${effect.name} moved the other way (${formatDelta(effect.did ?? 0, effect.unit)}). The reading follows the primary metric.`,
+        `${effect.name} moved the other way (${formatDelta(effect.did ?? 0, effect.unit)}).`,
       )
     }
   }
@@ -319,14 +317,14 @@ export function analyze(study: Study): Report {
   const baselinePulse = study.pulses.find((wave) => wave.kind === "baseline")
   if (baselinePulse && baselinePulse.invited > 0 && baselinePulse.responses / baselinePulse.invited < 0.4) {
     warnings.push(
-      `Baseline pulse response is ${formatPct(baselinePulse.responses / baselinePulse.invited)}, under the 40% mark. Treat the experience numbers as thin.`,
+      `Baseline pulse response is ${formatPct(baselinePulse.responses / baselinePulse.invited)}, under 40%, so the experience numbers are thin.`,
     )
   }
   if (!baselinePulse && !study.pulseSkipped && study.metricsLocked) {
     warnings.push("There is no baseline pulse, so employee experience is not in this reading.")
   }
   if (study.pulses.some((wave) => wave.suppressed.length > 0)) {
-    suppressed.push(`A check-in is hidden. Groups under ${floor} are not reported.`)
+    suppressed.push(hiddenLine("A check-in group", floor))
   }
 
   const autoMapped = study.roles.filter((role) => role.autoMapped).length
@@ -356,7 +354,7 @@ export function analyze(study: Study): Report {
     preTrendNote,
     segments: segmentsFor(study, visible, floor, suppressed),
     costs,
-    costNote: costNote(study),
+    costNotes: costNotes(study),
     pulses: pulseRows(study, floor),
     pulseInvited: study.pulses.reduce((sum, wave) => sum + wave.invited, 0),
     pulseResponses: study.pulses.reduce((sum, wave) => sum + wave.responses, 0),
@@ -388,8 +386,8 @@ function readChain(
   const seen = useKnown ? formatPct(Math.min(useRate, 9.99)) : "not on file"
   const useSentence =
     threshold.basis === "work_items"
-      ? `The bar is ${bar} of eligible work items. Use on file is ${useRate != null && useRate > 1 ? "above the full set of eligible work items" : seen}.`
-      : `The bar is ${bar} of people using it in a typical week. Use on file is ${seen}.`
+      ? `Agent handled ${useRate != null && useRate > 1 ? "more than all" : seen} of eligible work items (bar ${bar}).`
+      : `Use ${seen} in a typical week (bar ${bar}).`
 
   let reason: ChainReason | null = null
   if (input.decision === "keep" || input.decision === "expand" || input.decision === "cut") {
@@ -412,7 +410,7 @@ function readChain(
 
   let detail = ""
   if (reason === "use_gap") {
-    detail = `${useSentence} Use stayed under the pre-registered bar, so this reading starts there.`
+    detail = `${useSentence} Use stayed under the bar.`
   } else if (reason === "outcome_gap") {
     detail = `${useSentence} Use cleared the bar. ${outcomeGapSentence(input.primary)}`
   } else if (reason === "value_gap") {
@@ -470,11 +468,11 @@ function valueReading(
     const line =
       priced.length > 0
         ? `Not converted to money. ${priced.map((row) => `${row.label}: ${formatMoney(row.cost ?? 0)} per ${row.unit}`).join(". ")}.`
-        : "Not converted to money. There is no volume metric, so this stays a non-dollar benefit."
+        : "Not converted to money. No volume metric, so a non-dollar benefit."
     return { covers: true, line }
   }
   if (conversion.kind === "rate" && (!conversion.source.trim() || !conversion.owner.trim())) {
-    return { covers: false, line: "A rate is on the chain without a source and an owner, so the value cannot be read." }
+    return { covers: false, line: "The rate needs a source and an owner." }
   }
   const benefit = dollarBenefit(study, primary, conversion.kind === "rate" ? conversion.amount : 1, treatment)
   const spent = formatMoney(spend.total)
@@ -514,28 +512,28 @@ function linkReadings(
     study.graph?.nodes.find((node) => node.kind === "value" && node.metricId === primary?.metricId) ??
     study.graph?.nodes.find((node) => node.kind === "value")
   const outcomeTitle = outcome?.title ?? primary?.name ?? "Work outcome"
-  const useTitle = use?.title ?? "Use"
+  const useTitle = use ? useLabel(use) : "Use"
   const valueTitle = valueNode?.title ?? "Value"
   const outcomeEvidence: ChainLinkReading["evidence"] = !useKnown || primary?.did == null ? "missing" : "measured"
   const conversion = valueNode?.conversion
   let valueEvidence: ChainLinkReading["evidence"] = "missing"
-  let valueNote = "The value is not on file yet."
+  let valueNote = "Not on file yet."
   if (conversion?.kind === "rate" && conversion.source.trim() && conversion.owner.trim()) {
     valueEvidence = "assumed"
     valueNote = "Agreed rate, not a measured price."
   } else if (conversion?.kind === "dollars") {
     valueEvidence = primary?.did == null ? "missing" : "measured"
-    valueNote = "The outcome is already in dollars."
+    valueNote = "Already in dollars."
   } else if (!conversion || conversion.kind === "none") {
     const priced = value.line.includes(" per ")
     valueEvidence = priced ? "measured" : "missing"
-    valueNote = priced ? "Cost per outcome is calculated from the weeks on file." : "No volume metric is on file, so this stays a non-dollar benefit."
+    valueNote = priced ? "Cost per outcome from the weeks on file." : "No volume metric, so a non-dollar benefit."
   }
   return [
     {
       title: `${useTitle} → ${outcomeTitle}`,
       evidence: outcomeEvidence,
-      note: outcomeEvidence === "measured" ? "Use and the outcome are both on file." : "Use or the outcome is not on file yet.",
+      note: outcomeEvidence === "measured" ? "Both on file." : "Not on file yet.",
     },
     {
       title: `${outcomeTitle} → ${valueTitle}`,
@@ -547,7 +545,7 @@ function linkReadings(
 
 function ledeFor(effect: Effect | null, comparison: boolean): string {
   if (!effect || effect.did == null || effect.ciLow == null || effect.ciHigh == null) {
-    return "There is not enough before-and-after data on the primary metric to estimate a change."
+    return "Needs weeks before and after go-live."
   }
   const where = comparison
     ? "in the rollout group relative to the comparison group"
@@ -566,24 +564,24 @@ function ledeFor(effect: Effect | null, comparison: boolean): string {
 function nextStepFor(rules: string[]): string {
   if (rules.includes("metrics_unlocked")) return "The metrics are not confirmed yet."
   if (rules.includes("design_unlocked")) return "The groups are not confirmed yet."
-  if (rules.includes("no_data")) return "There are not at least two weeks before and two weeks after on the primary metric."
-  if (rules.includes("window_open")) return "The planned weeks are not all on file. This is a reading so far."
+  if (rules.includes("no_data")) return "Needs two weeks before and two after go-live on the primary metric."
+  if (rules.includes("window_open")) return "This is a reading so far."
   if (rules.includes("underpowered")) return "The smallest change these groups can see is larger than the gain that was set as mattering."
   if (rules.includes("amended") || rules.includes("retrospective")) {
-    return "The metric or the groups changed after confirmation, or the groups were confirmed after measurement data was already in. This reading describes what is on file."
+    return "The metric or the groups changed after confirmation, or the groups were confirmed after measurement data was already in."
   }
   if (rules.includes("favorable_expand")) {
-    return "The primary metric moved in the agreed direction. The 95% range does not include zero. The comparison group has not received it."
+    return "The primary metric moved in the agreed direction, and the comparison group has not received it."
   }
   if (rules.includes("favorable_keep")) {
-    return "The primary metric moved in the agreed direction. The 95% range does not include zero. The comparison group is not a candidate for this rollout."
+    return "The primary metric moved in the agreed direction, and the comparison group is not a candidate."
   }
-  if (rules.includes("unfavorable")) return "The primary metric moved the other way. The 95% range does not include zero."
+  if (rules.includes("unfavorable")) return "The primary metric moved the other way."
   if (rules.includes("benefit_ruled_out")) {
-    return "A gain of the size that was set as mattering sits outside the 95% range. Tool spend is on file."
+    return "A gain that would matter sits outside the 95% range, and tool spend is on file."
   }
   if (rules.includes("benefit_ruled_out_free")) {
-    return "A gain of the size that was set as mattering sits outside the 95% range. No tool spend is on file."
+    return "A gain that would matter sits outside the 95% range, and no tool spend is on file."
   }
   return "The 95% range includes no change and also includes a gain of the size that was set as mattering."
 }
@@ -725,11 +723,11 @@ function powerFor(
         : `${formatNumber(practical)} ${unit}`
   let note: string
   if (mdeText == null || practicalText == null) {
-    note = "Capture a baseline of at least four weeks to see whether these groups can support a conclusion."
+    note = "Needs four baseline weeks for a power check."
   } else if (adequate) {
-    note = `The smallest change these groups can reliably detect is about ${mdeText}. You said ${practicalText} would matter, and this study can detect a change of that size.`
+    note = `These groups can reliably detect about ${mdeText}. You said ${practicalText} would matter.`
   } else {
-    note = `The smallest change these groups can reliably detect is about ${mdeText}. You said ${practicalText} would matter, and this study is unlikely to see a change that small. A flat result would be ambiguous.`
+    note = `These groups can reliably detect about ${mdeText}. You said ${practicalText} would matter, so a change that small is unlikely to show.`
   }
   return { treatmentN, controlN, sigma, mde, practical, adequate, weeksPre, weeksPost, note }
 }
@@ -757,7 +755,7 @@ function preTrend(effect: Effect | null, comparison: boolean): string | null {
   const drift = Math.abs(treatment[span] - treatment[0] - (control[span] - control[0]))
   const resid = Math.max(residualSd(treatment), residualSd(control))
   if (drift > Math.abs(effect.did) && drift > resid * 3) {
-    return "Before the rollout, the groups were already moving apart by more than the estimated effect. The comparison is too weak to decide on."
+    return "Before go-live, the groups were already moving apart by more than the estimated effect."
   }
   return null
 }
@@ -781,7 +779,7 @@ function segmentsFor(study: Study, visible: Team[], floor: number, suppressed: s
       const n = rows.reduce((sum, row) => sum + row.n, 0)
       if (n === 0) return null
       if (n < floor) {
-        suppressed.push(`${SEGMENT_LABEL[id]} adoption is hidden. Groups under ${floor} are not reported.`)
+        suppressed.push(hiddenLine(`Adoption for ${SEGMENT_LABEL[id].toLowerCase()}`, floor))
         return { id, label: SEGMENT_LABEL[id], n, sessionsPerUser: 0, breadth: 0, primaryDelta: null, suppressed: true }
       }
       return {
@@ -819,7 +817,7 @@ function clustersFromUsage(study: Study, visible: Team[], floor: number, suppres
       const n = rows.reduce((sum, row) => sum + row.n, 0)
       if (n === 0) return null
       if (n < floor) {
-        suppressed.push(`${SEGMENT_LABEL[id]} adoption is hidden. Groups under ${floor} are not reported.`)
+        suppressed.push(hiddenLine(`Adoption for ${SEGMENT_LABEL[id].toLowerCase()}`, floor))
         return { id, label: SEGMENT_LABEL[id], n, sessionsPerUser: 0, breadth: 0, primaryDelta: null, suppressed: true }
       }
       return {
@@ -935,11 +933,15 @@ function costsFor(study: Study, treatment: Team[], _control: Team[]): CostRow[] 
   return rows
 }
 
-function costNote(study: Study): string {
+function costNotes(study: Study): string[] {
   const denominator = study.metrics.find((metric) => metric.costDenominator)
   const loaded = formatMoney(study.weeklyLoadedCost)
-  if (!denominator) return `Loaded pay is an assumption: ${loaded} per person per week. Add a volume metric to see cost per outcome.`
-  return `Loaded pay is an assumption you can edit: ${loaded} per person per week. Cost per ${denominator.costUnit} uses the rollout group's before and after. It is not adjusted by the comparison group. The agent's own cost, when shown, leaves human pay out and is not comparable to the other rows.`
+  if (!denominator) return [`Loaded pay is an assumption: ${loaded} per person per week.`, "Add a volume metric to see cost per outcome."]
+  return [
+    `Loaded pay is an assumption you can edit: ${loaded} per person per week.`,
+    `Cost per ${denominator.costUnit} uses the rollout group's before and after, unadjusted by the comparison group.`,
+    "The agent's own cost, when shown, leaves human pay out and is not comparable to the other rows.",
+  ]
 }
 
 function spendFor(study: Study, treatment: Team[]) {

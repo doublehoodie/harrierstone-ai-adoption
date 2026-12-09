@@ -1854,6 +1854,11 @@ fieldset.stack {
   overflow-wrap: anywhere;
 }
 
+.studio-node-meta {
+  font-size: 0.78rem;
+  color: var(--studio-muted);
+}
+
 .studio-node-status {
   margin-top: 0.1rem;
   font-size: 0.78rem;
@@ -2083,12 +2088,15 @@ fieldset.stack {
   position: absolute;
   right: 0;
   top: calc(100% + 0.35rem);
-  z-index: 2;
+  z-index: 5;
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.35rem;
   width: max-content;
-  max-width: 18rem;
+  max-width: 22rem;
+  font-style: normal;
+  font-weight: 400;
+  text-align: left;
   padding: 0.5rem 0.65rem;
   border-radius: 8px;
   background: #1c1916;
@@ -2109,6 +2117,35 @@ fieldset.stack {
   height: 100%;
   background: #0e5c54;
   border-radius: inherit;
+}
+
+table.data th.num,
+table.data td.num {
+  text-align: right;
+}
+
+.stream-use-cell {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(4rem, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.study-pick-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.study-pick-head > .pill {
+  flex: none;
+  white-space: nowrap;
+}
+
+.crumb-sep {
+  color: var(--studio-muted);
+  margin: 0 0.15rem 0 -0.35rem;
 }
 
 .stream-legend {
@@ -2351,4 +2388,14 @@ fieldset.stack {
   .home-card {
     break-inside: avoid;
   }
+}
+
+.shell-company {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.9rem;
+  border-left: 1px solid #e0d8ca;
+  font-size: 0.9rem;
+  font-weight: 600;
 }

@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib"
 import { analyze } from "./analysis"
-import { modelHeading } from "./chain"
+import { modelHeading, useLabel } from "./chain"
 import { formatDelta, formatMoney, formatPct, formatRange, formatValue, plural } from "./format"
 import { FUNCTION_LABEL } from "./templates"
 import type { Study } from "./types"
@@ -22,7 +22,9 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold)
   const writer = new Writer(doc, font, bold)
 
-  writer.kicker(`${study.company}  ·  ${FUNCTION_LABEL[study.functionId]}  ·  ${study.tool}`)
+  writer.kicker(study.company)
+  writer.line("Function", FUNCTION_LABEL[study.functionId])
+  writer.line("Tool or agent", study.tool)
   const tone =
     report.decision !== "inconclusive" && report.primary?.detectable ? (report.primary.favorable ? UP : DOWN) : INK
   writer.heading(report.title, 22, report.rules.includes("window_open") ? INK : tone)
@@ -40,7 +42,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
     [
       investment?.title ?? study.tool ?? "Investment",
       people.map((node) => node.title).join(", ") || "People",
-      use?.title ?? "Use",
+      use ? useLabel(use) : "Use",
       outcomes.map((node) => node.title).join(", ") || "Outcomes",
       value?.title ?? "Value",
       verdict?.title ?? "Verdict",
@@ -82,7 +84,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   }
 
   writer.heading("What it cost", 14)
-  writer.paragraph(report.costNote)
+  writer.paragraph(report.costNotes.join(" "))
   writer.line("Seat spend", formatMoney(report.spend.seats))
   writer.line("Token and API spend", formatMoney(report.spend.tokens))
   writer.line("Agent spend", formatMoney(report.spend.agents))
@@ -183,7 +185,7 @@ class Writer {
   footer() {
     const pages = this.doc.getPages()
     pages.forEach((page, index) => {
-      page.drawText(ascii(`HarrierStone  ·  ${index + 1} of ${pages.length}`), {
+      page.drawText(ascii(`HarrierStone report, page ${index + 1} of ${pages.length}`), {
         x: MARGIN,
         y: 28,
         size: 9,

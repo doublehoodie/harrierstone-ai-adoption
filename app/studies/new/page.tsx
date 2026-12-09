@@ -1,6 +1,7 @@
 import { NewStudyForm } from "@/components/client"
 import { matchingStreamsForTeams } from "@/lib/always-on"
 import { todayISO } from "@/lib/dates"
+import { formatMoney } from "@/lib/format"
 import { getWorkspace } from "@/lib/store"
 import { investmentTeamIds } from "@/lib/workspace"
 
@@ -17,23 +18,39 @@ export default async function NewStudyPage({ searchParams }: { searchParams: Pro
   return (
     <div className="shell py-10">
       <h1 className="screen-title">{investment ? `Study ${investment.tool}` : "New study"}</h1>
-      <p className="screen-note">
-        About a minute: choose the question, describe the rollout, and open a starter chain.
-        {investment
-          ? " Tool, vendor, cost, seats and teams come from the portfolio investment."
-          : " Fill company, owner and dates on the Investment node after the starter opens."}
-      </p>
       {investment && (
         <div className="card stack mt-6 max-w-3xl">
           <p className="kicker">From portfolio</p>
-          <p className="text-sm">
-            {investment.tool} · {investment.vendor} · {investment.seats ? `${investment.seats} seats · ` : ""}
-            first: {firstNames.join(", ") || "none"} · held back: {waitingNames.join(", ") || "none"}
-          </p>
+          <dl className="facts">
+            <div>
+              <dt>Vendor</dt>
+              <dd>{investment.vendor}</dd>
+            </div>
+            {investment.seats ? (
+              <div>
+                <dt>Seats</dt>
+                <dd>{investment.seats}</dd>
+              </div>
+            ) : null}
+            {investment.costAnnual ? (
+              <div>
+                <dt>Annual cost</dt>
+                <dd>{formatMoney(investment.costAnnual)}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>First wave</dt>
+              <dd>{firstNames.join(", ") || "None"}</dd>
+            </div>
+            <div>
+              <dt>Held back</dt>
+              <dd>{waitingNames.join(", ") || "None"}</dd>
+            </div>
+          </dl>
           <p className="text-sm text-muted">
             {streams.length > 0
-              ? `Matching baseline stream: ${streams.map((item) => item.name).join(", ")}. Eligible weeks attach for both groups when the canvas opens.`
-              : "No matching always-on baseline for these teams yet. The study can still capture a baseline forward."}
+              ? `Baseline stream: ${streams.map((item) => item.name).join(", ")}. Matching weeks attach for both groups.`
+              : "Baseline stream: none yet"}
           </p>
         </div>
       )}
@@ -44,7 +61,6 @@ export default async function NewStudyPage({ searchParams }: { searchParams: Pro
             investment
               ? {
                   id: investment.id,
-                  company: workspace.company,
                   tool: investment.tool,
                   vendor: investment.vendor,
                   kind: investment.kind,

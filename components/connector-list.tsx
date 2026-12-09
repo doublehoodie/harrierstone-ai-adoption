@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react"
 import { setAllConnections, setConnection } from "@/app/actions"
 import { Icon, sourceIcon } from "@/components/icon"
+import { InfoButton } from "@/components/info-button"
 import { SOURCE_GROUPS, uploadAnchor, type SourceAdapter } from "@/lib/connectors"
 import type { Connection } from "@/lib/workspace"
 
@@ -34,8 +35,9 @@ export function ConnectorList({
   return (
     <div className="stack">
       <div className="row justify-between">
-        <p className="text-sm text-muted">
-          {onCount} of {live.length} connected. A connection records the source. This demo does not pull rows from the account.
+        <p className="row text-sm text-muted">
+          {onCount} of {live.length} connected
+          <InfoButton label="Connections" lines={["A connection records the source account.", "Email and user ids are dropped.", "A week that already exists is replaced."]} />
         </p>
         {bulk && (
           <div className="row">
@@ -89,7 +91,7 @@ export function ConnectorList({
                     {expanded && (
                       <div className="connector-detail">
                         <p>{source.access}</p>
-                        <p>Stored as {source.writes} Email and user ids are dropped. A week that already exists is replaced.</p>
+                        <p>Stored as {source.writes}</p>
                         {connection?.address && <p>Server address on file: {connection.address}</p>}
                         {source.id === "mcp" && !connected && <McpAddress disabled={pending} onConnect={(address) => run(() => setConnection("mcp", true, address))} />}
                         {source.id !== "mcp" && !connected && (

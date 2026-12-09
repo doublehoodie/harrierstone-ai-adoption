@@ -1,6 +1,7 @@
 import Link from "next/link"
 import { ResetDemos } from "@/components/client"
 import { Icon } from "@/components/icon"
+import { InfoButton } from "@/components/info-button"
 import { PortfolioFilters } from "@/components/portfolio-filters"
 import { RenewalRail } from "@/components/renewal-rail"
 import {
@@ -96,10 +97,12 @@ export default async function PortfolioPage({
                     <span className={`status-dot ${statusTone(status)}`} />
                     {statusLabel(status)}
                   </span>
-                  <span className="study-pick-name">{investment.tool}</span>
-                  <span className="study-pick-meta">
-                    {investment.vendor} · {FUNCTION_LABEL[investment.functionId]} · renews {shortDate(investment.renewalDate)}
+                  <span className="study-pick-head">
+                    <span className="study-pick-name">{investment.tool}</span>
+                    <span className="pill">{FUNCTION_LABEL[investment.functionId]}</span>
                   </span>
+                  <span className="study-pick-meta">{investment.vendor}</span>
+                  <span className="study-pick-meta">Renews {shortDate(investment.renewalDate)}</span>
                   {renewalDueSoon(investment, workspace.renewalLeadDays) && (
                     <span className="study-pick-chain">Renewal within {workspace.renewalLeadDays} days</span>
                   )}
@@ -120,7 +123,7 @@ export default async function PortfolioPage({
                 studyName={selected.study?.name ?? null}
               />
             ) : (
-              <p className="text-sm text-muted">No investments match this filter.</p>
+              <p className="text-sm text-muted">No matches</p>
             )}
           </div>
         </div>
@@ -150,11 +153,30 @@ function InvestmentDetail({
 
   return (
     <section className="card stack">
-      <p className="kicker">{investment.vendor}</p>
+      <div className="row justify-between">
+        <div className="row">
+          <p className="kicker">{investment.vendor}</p>
+          <span className="pill">{KIND_LABEL[investment.kind]}</span>
+        </div>
+        <InfoButton
+          label="How use is read"
+          lines={[
+            `Use: headcount-weighted average of the last ${USE_WINDOW_WEEKS} weeks on the baseline stream.`,
+            "Use and spend are context. The study decides keep, expand, or cut.",
+          ]}
+        />
+      </div>
       <h2 className="screen-title">{investment.tool}</h2>
       <p className="text-sm text-muted">{investment.name}</p>
       <div className="grid-2">
-        <Fact label={training ? "Trained" : "Seats"} value={seatsLine(investment, use)} />
+        {investment.kind === "agent" ? (
+          <Fact label="Seats" value="None" />
+        ) : (
+          <>
+            <Fact label={training ? "Enrolled" : "Seats"} value={String(investment.seats || use.people)} />
+            <Fact label={training ? "Completed" : "Used"} value={use.used == null ? "Not on file" : String(use.used)} />
+          </>
+        )}
         <Fact label="Annual cost" value={formatMoney(investment.costAnnual)} />
         <Fact label="Spend YTD" value={formatMoney(investment.spendYtd)} />
         <Fact
@@ -164,35 +186,43 @@ function InvestmentDetail({
         <Fact label="Owner" value={investment.owner} />
         <Fact label="Live since" value={shortDate(investment.goLiveDate)} />
         <Fact label="Renewal" value={shortDate(investment.renewalDate)} />
-      </div>
-      <p className="text-sm">
-        {training ? `Trained: ${names(investment.rolloutTeamIds)}.` : `First: ${names(investment.rolloutTeamIds)} · waits: ${names(investment.waitingTeamIds)}.`}{" "}
-        Use is the headcount-weighted average of the last {USE_WINDOW_WEEKS} weeks on the baseline stream. Use and spend are context only — they do not decide keep, expand, or cut.
-      </p>
-      <p className="text-sm">
-        Study status: <strong>{statusLabel(status)}</strong>
-        {studyName ? ` · ${studyName}` : ""}.
-        {streams.length > 0 ? (
-          <>
-            {" "}
-            Baseline stream:{" "}
-            <Link className="underline" href={`/baseline?investment=${investment.id}`}>
-              {streams.map((item) => item.name).join(", ")}
-            </Link>
-            .
-          </>
+        {training ? (
+          <Fact label="Trained teams" value={names(investment.rolloutTeamIds)} />
         ) : (
-          " No matching always-on baseline for these teams yet."
+          <>
+            <Fact label="First wave" value={names(investment.rolloutTeamIds)} />
+            <Fact label="Waiting" value={names(investment.waitingTeamIds)} />
+          </>
         )}
-      </p>
+        <Fact
+          label="Study"
+          value={
+            <>
+              {statusLabel(status)}
+              {studyName && studyName !== investment.name && (
+                <span className="block text-sm font-normal text-muted">{studyName}</span>
+              )}
+            </>
+          }
+        />
+        <Fact
+          label="Baseline stream"
+          value={
+            streams.length > 0 ? (
+              <Link className="underline" href={`/baseline?investment=${investment.id}`}>
+                {streams.map((item) => item.name).join(", ")}
+              </Link>
+            ) : (
+              "None yet"
+            )
+          }
+        />
+      </div>
       {renewalDueSoon(investment, leadDays) && (
         <div className="callout">
           <p className="callout-title">Renewal within {leadDays} days</p>
-          {investment.studyId ? (
-            <p>Read the study before the contract turns over.</p>
-          ) : (
+          {!investment.studyId && (
             <>
-              <p>Start a study now so the decision is on file before the contract turns over.</p>
               <div className="row mt-2">
                 <Link className="btn" href={startHref}>
                   Start a study
@@ -219,14 +249,14 @@ function InvestmentDetail({
   )
 }
 
-function seatsLine(investment: PortfolioInvestment, use: ReturnType<typeof investmentUse>): string {
-  if (investment.kind === "agent") return "Agent · no seats"
-  const total = investment.seats || use.people
-  if (use.used == null) return String(total)
-  return investment.kind === "training" ? `${total} · ${use.used} completed` : `${total} · ${use.used} used`
+const KIND_LABEL: Record<PortfolioInvestment["kind"], string> = {
+  seats: "Seats",
+  agent: "Agent",
+  training: "Training",
+  mixed: "Mixed",
 }
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Fact({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
       <p className="kicker">{label}</p>

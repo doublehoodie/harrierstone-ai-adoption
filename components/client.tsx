@@ -33,6 +33,7 @@ import {
   useSampleOrg,
 } from "@/app/actions"
 import { FieldConnectors } from "@/components/field-connectors"
+import { InfoButton } from "@/components/info-button"
 import { Status, UploadButton, useRunner } from "@/components/use-runner"
 import { sourcesFor } from "@/lib/connectors"
 import { shortDate } from "@/lib/dates"
@@ -41,6 +42,8 @@ import { lockPhrase } from "@/lib/method"
 import {
   baselineCountdown,
   baselineMode,
+  DEFAULT_BASELINE_WEEKS,
+  MIN_BASELINE_WEEKS,
   plannedBaselineWeeks,
   shortBaselineFlag,
   weekCounts,
@@ -71,7 +74,7 @@ export function ResetDemos() {
         className="btn btn-ghost"
         disabled={pending}
         onClick={() => {
-          if (!confirm("Reset the six demo studies and the sample portfolio? Studies you created stay.")) return
+          if (!confirm("Reset the sample studies and the sample portfolio? Studies you created stay.")) return
           run(() => resetDemoStudies())
         }}
       >
@@ -89,7 +92,6 @@ export function NewStudyForm({
   defaultDate: string
   investment?: {
     id: string
-    company: string
     tool: string
     vendor: string
     kind: string
@@ -110,7 +112,6 @@ export function NewStudyForm({
   return (
     <form action={action} className="stack">
       <input type="hidden" name="rolloutDate" value={defaultDate} />
-      <input type="hidden" name="company" value={investment?.company || "Your company"} />
       <input type="hidden" name="owner" value={investment?.owner || "Study owner"} />
       <input
         type="hidden"
@@ -177,20 +178,6 @@ export function NewStudyForm({
           </label>
         )}
       </div>
-      {investment ? (
-        <p className="form-note">
-          Prefills: {investment.vendor}, {investment.seats ? `${investment.seats} seats, ` : ""}
-          {investment.costAnnual ? `$${Math.round(investment.costAnnual).toLocaleString("en-US")} / year, ` : ""}
-          teams {investment.teamNames.join(", ") || "linked"}.
-          {investment.hasBaseline
-            ? ` Baseline stream ready: ${investment.baselineNames.join(", ")}.`
-            : " No matching baseline stream yet."}
-        </p>
-      ) : (
-        <p className="form-note">
-          A starter drafts the chain. Company, owner, dates and cost live on the Investment node. Use the floating Kestrel to refine the same sentence.
-        </p>
-      )}
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       <button className="btn" disabled={pending} type="submit">
         {pending ? "Opening…" : "Open starter on the canvas"}
@@ -206,10 +193,9 @@ export function SetupForm({ study }: { study: Study }) {
       <input type="hidden" name="id" value={study.id} />
       <StudyFields study={study} />
       <label className="field">
-        <span>Privacy floor</span>
+        <span>Privacy floor (min 5)</span>
         <input className="input" name="privacyFloor" type="number" min={5} defaultValue={study.privacyFloor} />
       </label>
-      <p className="form-note">Groups smaller than this are hidden in every result. It cannot go below 5.</p>
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       {state?.ok && <p className="form-note">Saved.</p>}
       <div className="row">
@@ -233,10 +219,6 @@ function StudyFields({
   return (
     <>
       <div className="grid-2">
-        <label className="field">
-          <span>Company</span>
-          <input className="input" name="company" required defaultValue={study?.company ?? ""} />
-        </label>
         <label className="field">
           <span>Study name</span>
           <input className="input" name="name" required defaultValue={study?.name ?? ""} />
@@ -278,22 +260,22 @@ function StudyFields({
           </select>
         </label>
       </div>
-      <label className="field">
-        <span>What this rollout is trying to learn</span>
-        <select className="input" name="question" required={requireQuestion} defaultValue={study?.question ?? ""}>
-          <option value="" disabled={requireQuestion}>
-            Choose…
-          </option>
-          {STUDY_QUESTIONS.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
+      <div className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
+        <label className="field" style={{ flex: 1 }}>
+          <span>What this rollout is trying to learn</span>
+          <select className="input" name="question" required={requireQuestion} defaultValue={study?.question ?? ""}>
+            <option value="" disabled={requireQuestion}>
+              Choose…
             </option>
-          ))}
-        </select>
-      </label>
-      <p className="form-note">
-        {STUDY_QUESTIONS.map((item) => `${item.label}: ${item.hint}`).join(" ")}
-      </p>
+            {STUDY_QUESTIONS.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <InfoButton label="Study questions" lines={STUDY_QUESTIONS.map((item) => `${item.label}: ${item.hint}`)} />
+      </div>
       <label className="field">
         <span>What is being rolled out</span>
         <textarea className="input" name="summary" defaultValue={study?.summary ?? ""} placeholder="Who gets it, who is held back, and which number this study will read." />
@@ -319,11 +301,10 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
         <button type="button" className="btn btn-ghost" disabled={pending || roles.length === 0} onClick={() => run(() => acceptHighConfidence(study.id))}>
           Accept high-confidence matches
         </button>
+        <InfoButton label="Roster file" lines={["File columns: title, team, headcount.", "Names and emails are discarded on import."]} />
       </div>
       <Status error={error} warnings={warnings} />
-      <p className="form-note">
-        Columns: title, team, headcount. Names and emails are discarded. The roster is a file in this demo. There is no HR-system connection for titles. {study.roles.length > 0 && `${auto} of ${study.roles.length} titles matched at 75% or better.`}
-      </p>
+      {study.roles.length > 0 && <p className="form-note">{`${auto} of ${study.roles.length} titles matched at 75% or better.`}</p>}
       {roles.map((role) => (
         <article key={role.id} className="card stack">
           <div className="row justify-between">
@@ -331,13 +312,16 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
               <h3 className="text-lg font-semibold">{role.title}</h3>
               <p className="text-sm text-muted">
                 {role.headcount} {role.headcount === 1 ? "person" : "people"}
-                {role.headcount < study.privacyFloor ? ` · under ${study.privacyFloor}, so this title stays out of results` : ""}
-                {role.onetTitle ? ` · ${role.onetTitle}` : " · no match yet"}
-                {role.onetCode ? ` · ${role.onetCode}` : ""}
-                {role.mapSource === "ontology" ? " · Ontology" : role.mapSource === "onet" ? " · O*NET" : ""}
+              </p>
+              <p className="text-sm text-muted">
+                {role.onetTitle ?? "No match yet"}
+                {role.onetCode && <span className="num ml-2">{role.onetCode}</span>}
               </p>
             </div>
             <div className="row">
+              {role.headcount < study.privacyFloor && <span className="pill pill-amber">Hidden under {study.privacyFloor}</span>}
+              {role.mapSource === "ontology" && <span className="pill">Ontology</span>}
+              {role.mapSource === "onet" && <span className="pill">O*NET</span>}
               {role.reviewed && <span className="pill pill-good">Reviewed</span>}
               {role.overridden && <span className="pill">Edited</span>}
               {!role.autoMapped && !role.reviewed && <span className="pill pill-amber">Needs a look</span>}
@@ -383,7 +367,6 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
           )}
         </article>
       ))}
-      <p className="form-note">Confirm a title when the suggested job looks wrong. Groups under five people stay out of every result.</p>
     </div>
   )
 }
@@ -398,7 +381,6 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
       {study.metricsLocked && (
         <div className="callout callout-good">
           <p className="callout-title">{lockPhrase(study.registeredAt, study.design.rolloutDate)}</p>
-          <p>These are the metrics you agreed. They stay fixed. Changing them marks the estimate exploratory.</p>
         </div>
       )}
       {study.metrics.map((metric) => (
@@ -409,9 +391,11 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
                 {metric.name} {study.primaryMetricId === metric.id && <span className="pill pill-teal">Primary</span>}
               </h3>
               <p className="text-sm text-muted">{metric.description}</p>
-              <p className="text-sm text-muted">
-                {metric.direction === "lower_better" ? "Lower is better" : "Higher is better"} · {metric.unit} · {metric.sourceHint}
-              </p>
+              <p className="text-sm text-muted">{metric.sourceHint}</p>
+              <div className="row mt-2">
+                <span className="pill">{metric.direction === "lower_better" ? "Lower is better" : "Higher is better"}</span>
+                <span className="pill">{metric.unit}</span>
+              </div>
             </div>
             {!study.metricsLocked && (
               <div className="row">
@@ -481,7 +465,7 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
           <button type="button" className="btn" disabled={pending} onClick={() => run(() => lockMetrics(study.id))}>
             Agree these metrics
           </button>
-          <p className="form-note">After this, the outcome hangs on this list, and on the primary metric.</p>
+          <p className="form-note">The verdict reads the primary metric on this list.</p>
         </>
       )}
       {study.metricsLocked && (
@@ -513,13 +497,24 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
   return (
     <div className="stack">
       <form action={planAction} className="card stack">
-        <h3 className="font-semibold">Baseline</h3>
+        <div className="row justify-between">
+          <h3 className="font-semibold">Baseline</h3>
+          <InfoButton
+            label="Baseline rules"
+            lines={[
+              `Default: ${DEFAULT_BASELINE_WEEKS} weeks.`,
+              `Minimum: ${MIN_BASELINE_WEEKS}, because the estimate needs ${MIN_BASELINE_WEEKS} weeks.`,
+              `Under ${DEFAULT_BASELINE_WEEKS} is allowed and flagged on the checklist and in the power check.`,
+              "Forward capture: go-live waits until the planned weeks are on file.",
+            ]}
+          />
+        </div>
         <input type="hidden" name="id" value={study.id} />
         <label className="field">
           <span>Are past weeks on file?</span>
           <select className="input" name="baselineMode" defaultValue={mode} disabled={study.design.locked}>
-            <option value="past">Yes — upload or connect history</option>
-            <option value="forward">No — capture the baseline forward before go-live</option>
+            <option value="past">Yes, upload or connect history</option>
+            <option value="forward">No, capture weeks forward before go-live</option>
           </select>
         </label>
         <label className="field">
@@ -534,13 +529,10 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
             disabled={study.design.locked}
           />
         </label>
-        <p className="form-note">
-          Four weeks is the usual default. Two is the floor because the estimate needs two weeks. Fewer than four is allowed and gets a flag on the checklist and in the power check.
-        </p>
         {countdown && mode === "forward" && <p className="text-sm">{countdown}</p>}
         {mode === "past" && (
           <p className="text-sm text-muted">
-            {weeks.pre > 0 ? `${weeks.pre} weeks from before ${shortDate(study.design.rolloutDate)} are on file.` : "Nothing from before the rollout date is on file yet."}
+            {weeks.pre > 0 ? `${weeks.pre} weeks before ${shortDate(study.design.rolloutDate)} on file` : "No baseline weeks yet"}
           </p>
         )}
         {shortFlag && <p className="text-sm">{shortFlag}</p>}
@@ -552,12 +544,13 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
         )}
       </form>
       <div className="card stack">
-        <h3 className="font-semibold">{mode === "forward" ? "Capture weeks before go-live" : "Weeks before the rollout"}</h3>
-        <p className="text-sm text-muted">
-          {mode === "forward"
-            ? "File outcome weeks as they arrive. Go-live waits until the planned baseline weeks are on file."
-            : "Bring the weeks from the system you already use, or record that account below. Columns for a file: period, team, metric, value, n."}
-        </p>
+        <div className="row justify-between">
+          <h3 className="font-semibold">{mode === "forward" ? "Capture weeks before go-live" : "Weeks before the rollout"}</h3>
+          <InfoButton
+            label="Outcome file"
+            lines={["File columns: period, team, metric, value, n.", "Uploading a week replaces that week."]}
+          />
+        </div>
         <div className="row">
           <UploadButton label="Upload CSV" disabled={pending} onFile={(csv) => run(() => uploadOutcomes(study.id, csv))} />
           <a className="btn btn-ghost" href="/samples/outcomes-baseline">
@@ -575,10 +568,16 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
         </details>
       </div>
       <div className="card stack">
-        <h3 className="font-semibold">Experience check-in</h3>
-        <p className="form-note">
-          Six fixed items: quality, effectiveness, cognitive load, autonomy, usefulness, and confidence. They explain the verdict. They do not decide it. This demo records sample answers. It does not email or message anyone.
-        </p>
+        <div className="row justify-between">
+          <h3 className="font-semibold">Experience check-in</h3>
+          <InfoButton
+            label="Check-in items"
+            lines={[
+              "Six fixed items: quality, effectiveness, cognitive load, autonomy, usefulness, and confidence.",
+              "Experience explains the verdict. Outcomes decide it.",
+            ]}
+          />
+        </div>
         <div className="row">
           <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => launchPulse(study.id, "email"))}>
             Record an email wave
@@ -596,11 +595,11 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
             {wave.note ? `. ${wave.note}` : ""}
           </p>
         ))}
-        {study.pulseSkipped && <p className="text-sm">Pulse marked as skipped. The reading will say employee experience is not in it.</p>}
+        {study.pulseSkipped && <p className="text-sm">Check-in skipped</p>}
       </div>
       <div className="card stack">
         <h3 className="font-semibold">Employee notice</h3>
-        <p className="text-sm text-muted">Send this before the first pulse. People should know what is collected and that they will not be reported on individually.</p>
+        <p className="text-sm text-muted">Send before the first check-in.</p>
         <div className="row">
           <a className="btn btn-ghost" href={`/notice/${study.id}`}>
             Open the notice
@@ -661,10 +660,22 @@ export function DesignPanel({
             <input type="checkbox" name="expandIntoControl" defaultChecked={study.design.expandIntoControl} />
             The held-back group can receive this later.
           </label>
-          <label className="field">
-            <span>Use threshold, %</span>
-            <input className="input" name="useShare" type="number" min={1} max={100} step={1} defaultValue={Math.round(study.useThreshold.share * 100)} />
-          </label>
+          <div className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
+            <label className="field" style={{ flex: 1 }}>
+              <span>Use threshold, %</span>
+              <input className="input" name="useShare" type="number" min={1} max={100} step={1} defaultValue={Math.round(study.useThreshold.share * 100)} />
+            </label>
+            <InfoButton
+              label="Use threshold"
+              lines={[
+                "HarrierStone default is 50%: at least half of the people who got the tool use it in a typical week.",
+                "For an agent: the agent handles at least half of the eligible work items.",
+                "A judgment call, not a research standard.",
+                "Locking the groups locks this bar.",
+                "More than 20 points from 50% needs a one-line reason.",
+              ]}
+            />
+          </div>
           <label className="field">
             <span>Reason if more than 20 points from 50%</span>
             <input
@@ -674,14 +685,11 @@ export function DesignPanel({
               placeholder="Why this bar fits this rollout"
             />
           </label>
-          <p className="form-note">
-            HarrierStone default is 50%: at least half of the people who got the tool use it in a typical week. For an agent, the agent handles at least half of the eligible work items. This is a judgment call, not a research standard. It stays on the what&apos;s missing list until you confirm it. Locking the groups locks this bar. A threshold more than 20 percentage points from 50% needs a one-line reason.
-          </p>
           <label className="row text-sm">
             <input type="checkbox" name="useConfirmed" defaultChecked={study.useThreshold.confirmed} />
             I confirm this use threshold.
           </label>
-          {!study.useThreshold.confirmed && <p className="text-sm">This use threshold is still on the what&apos;s missing list.</p>}
+          {!study.useThreshold.confirmed && <p className="text-sm">Not confirmed</p>}
           {state && !state.ok && <p className="form-error">{state.error}</p>}
           <button className="btn btn-ghost" disabled={formPending} type="submit">
             Save
@@ -700,7 +708,7 @@ export function DesignPanel({
         {balance && <p className="text-sm">{balance}</p>}
         {postAlreadyIn && !study.design.locked && (
           <div className="callout callout-warn">
-            <p>Measurement-window data is already loaded. Locking now marks this study retrospective. The estimate describes what is on file.</p>
+            <p>Measurement weeks are in, so locking now marks this retrospective.</p>
           </div>
         )}
         {study.design.locked && (
@@ -771,7 +779,6 @@ export function MeasurePanel({ study, connections }: { study: Study; connections
     <div className="stack">
       <div className="card stack">
         <h3 className="font-semibold">Since the rollout</h3>
-        <p className="text-sm text-muted">A file or a recorded account can fill a week. A week you upload replaces that week. A recorded account does not pull rows in this demo.</p>
         <details>
           <summary className="cursor-pointer text-sm text-muted">Use sample numbers instead</summary>
           <div className="row mt-3">
@@ -779,13 +786,23 @@ export function MeasurePanel({ study, connections }: { study: Study; connections
               Fill a sample window
             </button>
           </div>
-          <p className="form-note mt-2">This stays off until the groups are confirmed.</p>
+          {!study.design.locked && <p className="form-note mt-2">Needs confirmed groups</p>}
         </details>
       </div>
       <div className="grid-2">
         <div className="card stack" id="upload-usage">
-          <h3 className="font-semibold">Usage</h3>
-          <p className="text-sm text-muted">Seat use by team and week. The admin account is the direct path. A file still works: period, team, active_users, sessions_per_user, breadth, seat_cost, token_cost.</p>
+          <div className="row justify-between">
+            <h3 className="font-semibold">Usage</h3>
+            <InfoButton
+              label="Usage file"
+              lines={[
+                "File columns: period, team, active_users, sessions_per_user, breadth, seat_cost, token_cost.",
+                "The admin account is the direct path.",
+                "Uploading a week replaces that week.",
+              ]}
+            />
+          </div>
+          <p className="text-sm text-muted">Seat use by team and week.</p>
           <div className="row">
             <UploadButton label="Upload admin export" disabled={pending} onFile={(csv) => run(() => uploadUsage(study.id, csv))} />
             <a className="btn btn-ghost" href="/samples/usage">Example file</a>
@@ -793,8 +810,14 @@ export function MeasurePanel({ study, connections }: { study: Study; connections
           <FieldConnectors sources={sourcesFor("usage")} connections={connections} />
         </div>
         <div className="card stack" id="upload-outcomes">
-          <h3 className="font-semibold">Outcomes</h3>
-          <p className="text-sm text-muted">The system that already holds the metric. A file uses period, team, metric, value, n. Uploading a week replaces that week.</p>
+          <div className="row justify-between">
+            <h3 className="font-semibold">Outcomes</h3>
+            <InfoButton
+              label="Outcome file"
+              lines={["File columns: period, team, metric, value, n.", "Uploading a week replaces that week."]}
+            />
+          </div>
+          <p className="text-sm text-muted">From the system that already holds the metric.</p>
           <div className="row">
             <UploadButton label="Upload outcomes" disabled={pending} onFile={(csv) => run(() => uploadOutcomes(study.id, csv))} />
             <a className="btn btn-ghost" href="/samples/outcomes-followup">Example file</a>
@@ -803,14 +826,23 @@ export function MeasurePanel({ study, connections }: { study: Study; connections
           <FieldConnectors sources={sourcesFor("outcomes")} connections={connections} />
         </div>
         <div className="card stack" id="upload-spend">
-          <h3 className="font-semibold">Spend</h3>
-          <p className="text-sm text-muted">Invoices for seats and tokens. A file uses period, amount, and optionally team and category (seat, token, other).</p>
+          <div className="row justify-between">
+            <h3 className="font-semibold">Spend</h3>
+            <InfoButton
+              label="Spend file"
+              lines={["File columns: period, amount. Optional: team, category (seat, token, other)."]}
+            />
+          </div>
+          <p className="text-sm text-muted">Invoices for seats and tokens.</p>
           <UploadButton label="Upload spend" disabled={pending} onFile={(csv) => run(() => uploadSpend(study.id, csv))} />
           <FieldConnectors sources={sourcesFor("spend")} connections={connections} />
         </div>
         <div className="card stack">
-          <h3 className="font-semibold">Agents</h3>
-          <p className="text-sm text-muted">period, agent, team, spend, units, metric. An agent is measured on the same outcomes as a team. This demo has no agent-account connection, so the file is the path.</p>
+          <div className="row justify-between">
+            <h3 className="font-semibold">Agents</h3>
+            <InfoButton label="Agent file" lines={["File columns: period, agent, team, spend, units, metric."]} />
+          </div>
+          <p className="text-sm text-muted">Measured on the same outcomes as a team.</p>
           <div className="row">
             <UploadButton label="Upload agent work" disabled={pending} onFile={(csv) => run(() => uploadAgents(study.id, csv))} />
             <a className="btn btn-ghost" href="/samples/agents">Sample</a>
@@ -846,10 +878,14 @@ export function ConditionsPanel({ study }: { study: Study }) {
   const nodes = study.graph?.nodes.filter((node) => node.kind === "condition") ?? []
   return (
     <div className="card stack">
-      <h3 className="font-semibold">Conditions</h3>
-      <p className="form-note">
-        What makes use possible. You fill this in. There is no employee question for conditions. It explains a use gap; it does not decide the study.
-      </p>
+      <div className="row justify-between">
+        <h3 className="font-semibold">Conditions</h3>
+        <InfoButton
+          label="Conditions"
+          lines={["Set by the study owner, not asked of employees.", "Conditions explain a use gap. Outcomes decide the study."]}
+        />
+      </div>
+      <p className="form-note">What makes use possible.</p>
       {CONDITION_ITEMS.map((item) => {
         const node = nodes.find((entry) => entry.conditionId === item.id)
         const met = node?.met

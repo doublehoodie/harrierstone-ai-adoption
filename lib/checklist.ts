@@ -1,4 +1,5 @@
 import { validateChain } from "./chain"
+import { shortDate } from "./dates"
 import {
   baselineGap,
   baselineReady,
@@ -34,8 +35,12 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "start",
       kind: "required",
       label: "Name the investment",
-      detail: study.tool ? `${study.tool} · ${study.company || "company TBD"}` : "Add the tool, company, and rollout date on Start.",
-      done: Boolean(study.tool && study.company && study.design.rolloutDate),
+      detail: !study.tool
+        ? "Needs tool and date"
+        : study.design.rolloutDate
+          ? `${study.tool} rolls out ${shortDate(study.design.rolloutDate)}`
+          : "Needs a rollout date",
+      done: Boolean(study.tool && study.design.rolloutDate),
       face: "start",
     },
     {
@@ -44,10 +49,10 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       label: "Add the people groups",
       detail:
         study.teams.length === 0
-          ? "Load or upload the teams on People."
+          ? "No teams yet"
           : treatment >= study.privacyFloor
-            ? `${study.teams.length} teams on the canvas.`
-            : `The first wave needs at least ${study.privacyFloor} people.`,
+            ? `${study.teams.length} teams`
+            : `First wave is under ${study.privacyFloor} people`,
       done: study.teams.length > 0 && treatment >= study.privacyFloor,
       face: "people",
     },
@@ -56,8 +61,8 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       kind: "required",
       label: "Confirm the use bar",
       detail: study.useThreshold.confirmed
-        ? `${Math.round(study.useThreshold.share * 100)}% confirmed.`
-        : "Confirm the use threshold. The HarrierStone default is 50% until you change it.",
+        ? `${Math.round(study.useThreshold.share * 100)}% confirmed`
+        : `${Math.round(study.useThreshold.share * 100)}% not confirmed yet`,
       done: study.useThreshold.confirmed,
       face: "people",
     },
@@ -66,8 +71,8 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       kind: "required",
       label: "Lock the primary metric",
       detail: study.metricsLocked
-        ? "Primary metric locked."
-        : "Choose and lock the number this rollout has to move.",
+        ? "Locked"
+        : "Not locked",
       done: study.metricsLocked && Boolean(study.primaryMetricId),
       face: "metrics",
     },
@@ -76,8 +81,8 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       kind: "required",
       label: "Finish the baseline",
       detail: baselineReady(study)
-        ? `${weeks.pre} weeks before the rollout are on file.`
-        : (baselineGap(study) ?? "Finish the baseline before go-live."),
+        ? `${weeks.pre} weeks on file`
+        : (baselineGap(study) ?? "Baseline not finished"),
       done: baselineReady(study),
       face: "metrics",
     },
@@ -87,10 +92,10 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       label: "Set the comparison",
       detail:
         study.design.type === "before_after"
-          ? "Before/after is set. It cannot separate the rollout from other changes."
+          ? "Everyone at once with no comparison group"
           : control >= study.privacyFloor
-            ? "A held-back group is linked to the outcomes it is compared on."
-            : `Hold back at least ${study.privacyFloor} people, or choose everyone at once.`,
+            ? "Held-back group linked"
+            : `Held-back group is under ${study.privacyFloor} people`,
       done:
         study.design.type === "before_after" ||
         (control >= study.privacyFloor && !missing.some((item) => item.toLowerCase().includes("hold a group"))),
@@ -100,7 +105,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "chain",
       kind: "required",
       label: "Link Investment → People → Use → Outcomes → Value → Verdict",
-      detail: missing.length === 0 ? "The chain is complete." : missing[0],
+      detail: missing.length === 0 ? "Complete" : missing[0],
       done: missing.length === 0,
       face: "start",
     },
@@ -108,7 +113,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "short_baseline",
       kind: "recommended",
       label: "Prefer four baseline weeks",
-      detail: shortFlag ?? "Baseline weeks meet the usual default of four.",
+      detail: shortFlag ?? "4 or more weeks",
       done: !shortFlag,
       face: "metrics",
     },
@@ -116,7 +121,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "conditions",
       kind: "recommended",
       label: "Mark conditions",
-      detail: conditionsSet ? "Conditions are marked." : "Mark what makes use possible. This explains a use gap; it does not decide the study.",
+      detail: conditionsSet ? "Marked" : "Not marked",
       done: conditionsSet,
       face: "people",
     },
@@ -124,7 +129,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "notice",
       kind: "recommended",
       label: "Plan the employee notice",
-      detail: study.noticePlanned ? "Notice is planned." : "People should know what is collected before the first check-in.",
+      detail: study.noticePlanned ? "Planned" : "Not planned",
       done: study.noticePlanned,
       face: "metrics",
     },
@@ -134,5 +139,5 @@ export function studyChecklist(study: Study): ChecklistItem[] {
 export function requiredChecklistGaps(study: Study): string[] {
   return studyChecklist(study)
     .filter((item) => item.kind === "required" && !item.done)
-    .map((item) => item.detail)
+    .map((item) => `${item.label}: ${item.detail}`)
 }

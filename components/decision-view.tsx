@@ -1,6 +1,7 @@
 import type { Effect, Report } from "@/lib/analysis"
 import { ChainView } from "@/components/chain-view"
 import { ChartLegend, CompareChart } from "@/components/charts"
+import { InfoButton } from "@/components/info-button"
 import { formatChange, formatDelta, formatMoney, formatPct, formatRange, formatValue, plural, readingClass } from "@/lib/format"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Study } from "@/lib/types"
@@ -9,9 +10,7 @@ export function DecisionBanner({ report, study }: { report: Report; study: Study
   return (
     <section className="banner stack" style={{ gap: "1rem" }}>
       <div>
-        <p className="kicker">
-          {study.company} · {FUNCTION_LABEL[study.functionId]} · {study.tool}
-        </p>
+        <p className="kicker">{FUNCTION_LABEL[study.functionId]}</p>
         <h2 className={readingClass(report.primary, report.decision !== "inconclusive")}>{report.title}</h2>
         <p className="max-w-3xl text-[1.05rem] leading-relaxed">{report.lede}</p>
         {report.reasons.length > 0 && (
@@ -46,17 +45,6 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
       {report.exploratory && (
         <div className="callout callout-warn">
           <p className="callout-title">Exploratory</p>
-          <p>The pre-registration was changed, or the design was locked after the measurement data was already in. The estimate describes what is on file.</p>
-        </div>
-      )}
-        {study.demo && (
-        <div className="callout">
-          <p>These are sample numbers. Replace them with an admin export or CSV.</p>
-        </div>
-      )}
-      {!study.demo && study.origin.outcomes === "synthetic" && (
-        <div className="callout callout-warn">
-          <p>Some of these numbers are sample data. Replace them with an admin export or CSV.</p>
         </div>
       )}
       {report.warnings.length > 0 && (
@@ -73,24 +61,25 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
       <section className="card stack">
         <div className="row justify-between">
           <h3 className="section-title">{primary?.name ?? "Primary outcome"}</h3>
-          {primary && <Confidence confidence={primary.confidence} />}
+          <span className="row">
+            {primary && <Confidence confidence={primary.confidence} />}
+            {primary && <InfoButton label="How the change is estimated" lines={[primary.note]} />}
+          </span>
         </div>
         {primary && primary.series.length > 1 ? (
           <>
             <ChartLegend comparison={report.comparison && primary.series.some((point) => point.control != null)} />
             <CompareChart series={primary.series} unit={primary.unit} rollout={study.design.rolloutDate} />
             <EffectTable effects={[primary]} mark={report.decision !== "inconclusive"} />
-            <p className="text-sm text-muted">{primary.note}</p>
           </>
         ) : (
-          <p className="text-muted">The chart appears once the primary metric has weeks before and after the rollout.</p>
+          <p className="text-muted">Needs weeks before and after go-live</p>
         )}
       </section>
 
       {report.effects.length > 1 && (
         <section>
           <h3 className="section-title">The other metrics</h3>
-          <p className="mb-3 max-w-3xl text-sm text-muted">The agreed metric is the one in the reading above. These are the other metrics on file.</p>
           <div className="card">
             <EffectTable effects={report.effects.filter((effect) => !effect.primary)} mark={report.decision !== "inconclusive"} />
           </div>
@@ -98,8 +87,10 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
       )}
 
       <section id="spend">
-        <h3 className="section-title">What it cost</h3>
-        <p className="mb-3 max-w-3xl text-sm text-muted">{report.costNote}</p>
+        <div className="row justify-between mb-3">
+          <h3 className="section-title">What it cost</h3>
+          <InfoButton label="How cost is read" lines={report.costNotes} />
+        </div>
         <div className="card stack">
           <div className="grid-2">
             <Fact label="Seat spend" value={formatMoney(report.spend.seats)} />
@@ -139,17 +130,26 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
       </section>
 
       <section id="people">
-        <h3 className="section-title">Adoption</h3>
-        <p className="mb-3 max-w-3xl text-sm text-muted">Who used it, at the team. This explains the rollout. It is not a second result. Teams that use a tool more may already have been different.</p>
+        <div className="row justify-between mb-3">
+          <h3 className="section-title">Adoption</h3>
+          <InfoButton
+            label="How adoption is read"
+            lines={[
+              "Who used it, at the team. It explains the rollout. The primary metric is the result.",
+              "Teams that use a tool more may already have been different.",
+              "Segments need usage for at least three teams, or a segment file.",
+            ]}
+          />
+        </div>
         <div className="card stack">
           {report.autoMapRate != null && (
             <p className="text-sm text-muted">
               {formatPct(report.autoMapRate)} of job titles were recognized without an edit.
-              {report.autoMapRate < 0.7 ? " Several still needed a person, so the picture of the work is thin." : ""}
+              {report.autoMapRate < 0.7 ? " The picture of the work is thin." : ""}
             </p>
           )}
           {report.segments.length === 0 ? (
-            <p className="text-muted">No adoption segments yet. They appear when usage is stored for at least three teams, or when a segment file is loaded.</p>
+            <p className="text-muted">No adoption segments yet</p>
           ) : (
             <table className="data">
               <thead>
@@ -182,7 +182,6 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
           {report.pulseResponseRate != null && (
             <p className="text-sm text-muted">
               Baseline response {formatPct(report.pulseResponseRate)} of {plural(study.pulses.find((wave) => wave.kind === "baseline")?.invited ?? 0, "person")} invited.
-              {report.pulseResponseRate < 0.4 ? " Under 40%, so treat it as thin." : " At or above the 40% mark."}
             </p>
           )}
         </div>
@@ -192,7 +191,6 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
         <h3 className="section-title">Reading</h3>
         <div className="card stack">
           <p>{report.nextStep}</p>
-          <p className="text-sm text-muted">Same numbers for everyone in the room. People look at adoption. Finance looks at cost. Operations looks at whether the work moved.</p>
           <div className="lens-nav no-print">
             <a className="pill" href="#people">People</a>
             <a className="pill" href="#spend">Spend</a>
@@ -203,7 +201,7 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
 
       {report.suppressed.length > 0 && (
         <section>
-          <h3 className="section-title">Hidden because the group was too small</h3>
+          <h3 className="section-title">Hidden groups</h3>
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {report.suppressed.map((line) => (
               <li key={line}>{line}</li>
@@ -235,9 +233,6 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-sm text-muted">
-            The workbook repeats this from the stored rows. On the Estimate sheet, column B is an Excel formula and column C is the number this report published. They should match.
-          </p>
         </section>
       )}
 
@@ -296,7 +291,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 function PulseTable({ report }: { report: Report }) {
-  if (report.pulses.length === 0) return <p className="text-sm text-muted">No pulse scores to show.</p>
+  if (report.pulses.length === 0) return <p className="text-sm text-muted">No check-in scores yet</p>
   return (
     <table className="data">
       <thead>

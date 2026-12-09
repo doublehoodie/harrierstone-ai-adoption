@@ -10,7 +10,7 @@ import {
 import { DEMO_STREAM_WEEKS, buildDemoWorkspace } from "./always-on-demo"
 import { addDays, mondayOf, todayISO } from "./dates"
 import { blankStudy } from "./study"
-import { DEMO_COMPANY, buildDemos } from "./synthetic"
+import { DEMO_COMPANY, buildAppDemos, buildDemos } from "./synthetic"
 import { investmentTeamIds, type BenchmarkPeer, type MetricDefinitionVersion, type StreamWeek } from "./workspace"
 
 describe("sample portfolio and streams", () => {
@@ -18,7 +18,21 @@ describe("sample portfolio and streams", () => {
   const workspace = buildDemoWorkspace(undefined, studies)
   const streamFor = (functionId: string) => workspace.streams.find((stream) => stream.functionId === functionId)!
 
-  it("links only Meridian studies whose tool matches the investment", () => {
+  it("loads only demo-company studies in the app", () => {
+    const loaded = buildAppDemos()
+    assert.ok(loaded.length > 0)
+    assert.ok(loaded.every((study) => study.company === DEMO_COMPANY))
+    assert.ok(!loaded.some((study) => study.id === "northwind" || study.id === "keel"))
+  })
+
+  it("marks the workspace as sample data and keeps a company the user chose", () => {
+    assert.equal(workspace.sample, true)
+    assert.equal(workspace.company, DEMO_COMPANY)
+    assert.equal(buildDemoWorkspace({ company: "Acme" }, studies).company, "Acme")
+    assert.equal(buildDemoWorkspace({ company: "Meridian" }, studies).company, DEMO_COMPANY)
+  })
+
+  it("links only demo-company studies whose tool matches the investment", () => {
     for (const investment of workspace.investments) {
       if (!investment.studyId) continue
       const study = studies.find((item) => item.id === investment.studyId)

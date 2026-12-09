@@ -72,7 +72,7 @@ export function StatusBoard({
           }
           note={primary?.ciLow == null ? "Needs weeks before and after" : live ? "So far. The planned window is still open." : `95% range${primary.unit === "share" || primary.unit === "score" || primary.unit === "dollars" ? "" : `, ${primary.unit}`}`}
         />
-        <Stat label="People" value={totalN ? String(totalN) : "—"} note={totalN ? `${firstN} first wave · ${heldN} held back` : "Groups not set"} />
+        <Stat label="People" value={totalN ? String(totalN) : "—"} note={totalN ? `${firstN} in the first wave and ${heldN} held back` : "Groups not set"} />
         <Stat label="Spend" value={formatMoney(report.spend.total)} note={report.spend.activeRate == null ? "No usage yet" : `${formatPct(report.spend.activeRate)} of seats used`} />
       </div>
 

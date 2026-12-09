@@ -5,7 +5,8 @@ export function SiteFooter() {
     <footer className="site-footer">
       <div className="market-inner site-footer-row">
         <div>
-          <p>HarrierStone · New York</p>
+          <p>HarrierStone</p>
+          <p className="site-footer-note">New York</p>
           <p className="site-footer-note">
             <Link href="/research#mapping">Mapping research by Yan (Paul) Zhou is in progress.</Link>
           </p>

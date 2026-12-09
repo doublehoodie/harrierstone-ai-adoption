@@ -14,11 +14,9 @@ export default async function StudyNoticePage({ params }: { params: Promise<{ id
         <PrintButton />
       </div>
       <h1 className="page-title mt-2">What this study does with your work</h1>
-      <p className="lede">
-        {study.name}. Send this before the first pulse.
-      </p>
+      <p className="lede">{study.name}</p>
       <div className="mt-8">
-        <NoticeBody study={study} />
+        <NoticeBody company={study.company} study={study} />
       </div>
     </div>
   )

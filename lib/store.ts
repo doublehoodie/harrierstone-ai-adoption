@@ -4,12 +4,12 @@ import path from "path"
 import { unstable_noStore as noStore } from "next/cache"
 import { buildDemoWorkspace } from "./always-on-demo"
 import { defaultThreshold, refreshGraph } from "./chain"
-import { buildDemos } from "./synthetic"
+import { buildAppDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 14
-const DEMO_ORDER = ["meridian", "northwind", "brightline", "halcyon", "lumen", "keel"]
+const VERSION = 15
+const DEMO_ORDER = ["meridian", "brightline", "halcyon", "lumen"]
 
 interface DB {
   version: number
@@ -58,7 +58,7 @@ export function readDb(): DB {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as DB
     if (!parsed || parsed.version !== VERSION || !Array.isArray(parsed.studies)) {
       const user = Array.isArray(parsed?.studies) ? parsed.studies.filter((study) => !study.demo) : []
-      const demos = buildDemos()
+      const demos = buildAppDemos()
       const next = {
         version: VERSION,
         studies: [...demos, ...user],
@@ -74,7 +74,7 @@ export function readDb(): DB {
     }
     return memory
   } catch {
-    const demos = buildDemos()
+    const demos = buildAppDemos()
     const next = { version: VERSION, studies: demos, workspace: buildDemoWorkspace(undefined, demos) }
     writeDb(next)
     return next
@@ -83,10 +83,14 @@ export function readDb(): DB {
 
 function demoStudies(db: DB): Study[] {
   const demos = db.studies.filter((study) => study.demo)
-  return demos.length > 0 ? demos : buildDemos()
+  return demos.length > 0 ? demos : buildAppDemos()
 }
 
-function normalizeStudy(study: Study): Study {
+/** The company is the account's. A value stored on an older study is ignored. */
+const LEGACY_USE_PREFIX = "Use \u00b7 "
+
+function normalizeStudy(study: Study, company: string): Study {
+  study.company = company
   if (!study.useThreshold) {
     study.useThreshold = defaultThreshold(study.investmentKind)
     if (study.design.locked) study.useThreshold.confirmed = true
@@ -99,11 +103,15 @@ function normalizeStudy(study: Study): Study {
   }
   if (study.question === undefined) study.question = null
   if (!study.graph?.nodes) refreshGraph(study)
+  for (const node of study.graph.nodes) {
+    if (node.kind === "use" && node.title.startsWith(LEGACY_USE_PREFIX)) node.title = node.title.slice(LEGACY_USE_PREFIX.length)
+  }
   return study
 }
 
 export function listStudies(): Study[] {
-  const studies = readDb().studies.map(normalizeStudy)
+  const company = getWorkspace().company
+  const studies = readDb().studies.map((study) => normalizeStudy(study, company))
   const demos = studies.filter((study) => study.demo).sort((a, b) => DEMO_ORDER.indexOf(a.id) - DEMO_ORDER.indexOf(b.id))
   const own = studies.filter((study) => !study.demo).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   return [...demos, ...own]
@@ -112,7 +120,7 @@ export function listStudies(): Study[] {
 export function getStudy(id: string): Study | null {
   const study = readDb().studies.find((item) => item.id === id) ?? null
   if (!study) return null
-  return normalizeStudy(study)
+  return normalizeStudy(study, getWorkspace().company)
 }
 
 export function saveStudy(study: Study): void {
@@ -132,7 +140,7 @@ export function removeStudy(id: string): void {
 export function resetDemos(): void {
   const db = readDb()
   const own = db.studies.filter((study) => !study.demo)
-  const demos = buildDemos()
+  const demos = buildAppDemos()
   writeDb({ version: VERSION, studies: [...demos, ...own], workspace: buildDemoWorkspace(db.workspace, demos) })
 }
 

@@ -1,11 +1,24 @@
 import type { Report } from "@/lib/analysis"
-import { modelHeading } from "@/lib/chain"
+import { InfoButton } from "@/components/info-button"
+import { modelHeading, useLabel } from "@/lib/chain"
 import type { Study } from "@/lib/types"
 
 function evidenceWord(evidence: Report["chain"]["links"][number]["evidence"]): string {
   if (evidence === "measured") return "Measured"
   if (evidence === "assumed") return "Assumed"
   return "Missing"
+}
+
+function methodLines(study: Study): string[] {
+  const threshold = Math.round((study.useThreshold?.share ?? 0.5) * 100)
+  return [
+    `Use: who used the tool, against the pre-registered bar (${threshold}%, ${study.useThreshold?.confirmed ? "confirmed" : "not yet confirmed"}).`,
+    "Outcomes: work metrics locked before go-live, read against a comparison group when one exists.",
+    "Value: already in dollars, converted with a named rate, or left as cost per outcome.",
+    "Conditions and Experience explain the result. Outcomes decide it.",
+    "The verdict names where the chain broke: a use gap, an outcome gap, or a value gap. Otherwise the chain holds.",
+    "The PDF and the calculations workbook repeat the same estimate. On the Estimate sheet, column B is a formula and column C is the published number.",
+  ]
 }
 
 /** One-page chain reading for the report, the PDF, and the outcome screen. */
@@ -23,21 +36,24 @@ export function ChainView({ study, report }: { study: Study; report: Report }) {
   const line = [
     investment?.title ?? study.tool ?? "Investment",
     people.map((node) => node.title).join(", ") || "People",
-    uses.map((node) => node.title).join(", ") || "Use",
+    uses.map(useLabel).join(", ") || "Use",
     outcomes.map((node) => node.title).join(", ") || "Outcomes",
     value?.title ?? "Value",
     verdict?.title ?? "Verdict",
   ].join(" → ")
   return (
     <section className="card stack" aria-label="Chain view">
-      <h3 className="font-semibold">{modelHeading()}</h3>
+      <div className="row justify-between">
+        <h3 className="font-semibold">{modelHeading()}</h3>
+        <InfoButton label="How this study is measured" lines={methodLines(study)} />
+      </div>
       <p className="text-sm">{line}</p>
       {report.chain.reason ? (
         <p className="text-sm">
           <span className="font-semibold">{report.chain.label}.</span> {report.chain.detail}
         </p>
       ) : (
-        <p className="text-sm text-muted">The chain reason appears once this rollout reaches keep, expand, or cut.</p>
+        <p className="text-sm text-muted">No verdict yet</p>
       )}
       {report.chain.valueLine && <p className="text-sm">{report.chain.valueLine}</p>}
       {report.chain.links.length > 0 && (

@@ -56,9 +56,7 @@ export function ChecklistPanel({
     <div className="stack">
       <header className="stack" style={{ gap: "0.35rem" }}>
         <h1 className="screen-title">Checklist</h1>
-        <p className="screen-note">
-          Required items gate Lock and go live. Recommended items help a reliable study and do not block.
-        </p>
+        <p className="screen-note">Required items gate Lock and go live.</p>
         <p className="text-sm text-muted">
           {requiredLeft.length === 0 ? "Required steps are complete." : `${requiredLeft.length} required ${requiredLeft.length === 1 ? "step" : "steps"} left.`}
           {recommendedLeft.length > 0 ? ` ${recommendedLeft.length} recommended still open.` : ""}

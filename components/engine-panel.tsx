@@ -50,7 +50,7 @@ export function EnginePanel({ study }: { study: Study }) {
         <div>
           <dt>Primary metric</dt>
           <dd>
-            {metric ? `${metric.name} · ${metric.direction === "lower_better" ? "lower is better" : "higher is better"}` : "None chosen"}
+            {metric ? `${metric.name} (${metric.direction === "lower_better" ? "lower is better" : "higher is better"})` : "None chosen"}
           </dd>
         </div>
         <div>
@@ -69,7 +69,17 @@ export function EnginePanel({ study }: { study: Study }) {
         </div>
         <div>
           <dt>Teams left out</dt>
-          <dd>{excluded.length === 0 ? "None." : excluded.map((team) => `${team.name}: ${team.reason}`).join(" · ")}</dd>
+          <dd>
+            {excluded.length === 0 ? (
+              "None."
+            ) : (
+              <ul>
+                {excluded.map((team) => (
+                  <li key={team.name}>{`${team.name}: ${team.reason}`}</li>
+                ))}
+              </ul>
+            )}
+          </dd>
         </div>
         <div>
           <dt>Rules fired</dt>
@@ -97,13 +107,15 @@ export function EnginePanel({ study }: { study: Study }) {
               <span className="font-semibold">{role.title}</span>
               <span className="text-sm text-muted">
                 {role.onetTitle ? ` ${role.onetCode} ${role.onetTitle}` : " Waiting for a person"}
-                {role.tasks.length > 0
-                  ? ` · ${role.tasks
-                      .slice(0, 3)
-                      .map((task) => (task.name.length > 72 ? `${task.name.slice(0, 69)}…` : task.name))
-                      .join(", ")}`
-                  : ""}
               </span>
+              {role.tasks.length > 0 && (
+                <span className="block text-sm text-muted">
+                  {role.tasks
+                    .slice(0, 3)
+                    .map((task) => (task.name.length > 72 ? `${task.name.slice(0, 69)}…` : task.name))
+                    .join(", ")}
+                </span>
+              )}
             </li>
           ))}
         </ul>
