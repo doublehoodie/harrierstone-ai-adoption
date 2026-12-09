@@ -2,24 +2,25 @@
 
 import { useState } from "react"
 
-/** One control for weeks on file, retention, and last update. */
+/** One control for stream coverage and the metric definition. */
 export function StreamInfo({
   weeks,
   retention,
   updated,
+  definition,
 }: {
   weeks: number
   retention: number
   updated: string | null
+  definition: string | null
 }) {
   const [open, setOpen] = useState(false)
-  const detail = [
+  const lines = [
     `${weeks} week${weeks === 1 ? "" : "s"} on file`,
     `Keep the last ${retention}`,
     updated ? `Updated ${updated}` : null,
-  ]
-    .filter(Boolean)
-    .join(". ")
+    definition,
+  ].filter((line): line is string => Boolean(line))
 
   return (
     <span className="stream-info">
@@ -34,7 +35,9 @@ export function StreamInfo({
       </button>
       {open && (
         <span className="stream-info-pop" role="status">
-          {detail}.
+          {lines.map((line) => (
+            <span key={line}>{line}</span>
+          ))}
         </span>
       )}
     </span>

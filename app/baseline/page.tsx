@@ -71,19 +71,17 @@ function StreamLiveCard({ stream, teams }: { stream: BaselineStream; teams: Work
           <p className="kicker">{FUNCTION_LABEL[stream.functionId]} · live</p>
           <h2 className="font-semibold">{stream.name}</h2>
         </div>
-        <StreamInfo weeks={weeks.length} retention={retention} updated={latestWeek ? shortDate(latestWeek) : null} />
+        <StreamInfo
+          weeks={weeks.length}
+          retention={retention}
+          updated={latestWeek ? shortDate(latestWeek) : null}
+          definition={
+            def
+              ? `${def.name} (${unit}). Definition from ${def.effectiveFrom}${def.note ? `. ${def.note}` : ""}`
+              : "No metric definition on this stream yet."
+          }
+        />
       </div>
-
-      <p className="text-sm">
-        {def ? (
-          <>
-            {def.name} ({unit}) · definition from {def.effectiveFrom}
-            {def.note ? ` · ${def.note}` : ""}
-          </>
-        ) : (
-          "No metric definition on this stream yet."
-        )}
-      </p>
 
       <StreamChart series={series} unit={unit} label={`${stream.name} weekly outcomes`} />
 

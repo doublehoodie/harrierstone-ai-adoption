@@ -1966,9 +1966,12 @@ fieldset.stack {
   right: 0;
   top: calc(100% + 0.35rem);
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
   width: max-content;
-  max-width: 16rem;
-  padding: 0.45rem 0.6rem;
+  max-width: 18rem;
+  padding: 0.5rem 0.65rem;
   border-radius: 8px;
   background: #1c1916;
   color: #f7f4ef;
