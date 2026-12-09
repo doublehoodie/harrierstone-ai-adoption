@@ -87,8 +87,8 @@ for (const row of read("data/interim/sample_of_reported_titles_slice.csv")) {
 
 const catalog = {
   version: commit(),
-  owner: "Paul Zhou",
-  permission: "HarrierStone uses this ontology with Paul Zhou's permission.",
+  owner: "Yan Zhou",
+  permission: "HarrierStone uses this ontology with Yan Zhou's permission.",
   occupations: [...occupations.values()].map((occ) => ({
     code: occ.code,
     title: occ.title,

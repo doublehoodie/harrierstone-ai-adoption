@@ -32,26 +32,35 @@ export function CompareChart({
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Weekly results for the rollout and comparison groups" className="w-full">
       {ticks.map((tick) => (
         <g key={tick}>
-          <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} stroke="#e0d8ca" />
-          <text x={pad.l - 8} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="#6a6258">
+          <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} stroke="#e4e4e4" />
+          <text x={pad.l - 8} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="#5f5f5f">
             {formatValue(tick, unit)}
           </text>
         </g>
       ))}
       {rolloutIndex > 0 && (
         <g>
-          <line x1={x(rolloutIndex)} x2={x(rolloutIndex)} y1={pad.t} y2={height - pad.b} stroke="#0e5c54" strokeDasharray="3 4" />
-          <text x={x(rolloutIndex) + 6} y={pad.t + 12} fontSize="11" fill="#0e5c54">
+          <line
+            x1={x(rolloutIndex)}
+            x2={x(rolloutIndex)}
+            y1={pad.t}
+            y2={height - pad.b}
+            stroke={INK}
+            strokeWidth="2"
+            strokeDasharray={DOTS}
+            strokeLinecap="round"
+          />
+          <text x={x(rolloutIndex) + 6} y={pad.t + 12} fontSize="11" fill={INK}>
             Rollout {shortDate(rollout)}
           </text>
         </g>
       )}
-      {control && <path d={control} fill="none" stroke="#9d4328" strokeWidth="2" strokeDasharray="5 4" />}
-      {treatment && <path d={treatment} fill="none" stroke="#1c1916" strokeWidth="2.4" />}
-      <text x={pad.l} y={height - 6} fontSize="11" fill="#6a6258">
+      {control && <path d={control} fill="none" stroke={COMPARISON} strokeWidth="2.6" strokeDasharray={DOTS} strokeLinecap="round" />}
+      {treatment && <path d={treatment} fill="none" stroke={INK} strokeWidth="2.4" />}
+      <text x={pad.l} y={height - 6} fontSize="11" fill="#5f5f5f">
         {shortDate(series[0].period)}
       </text>
-      <text x={width - pad.r} y={height - 6} textAnchor="end" fontSize="11" fill="#6a6258">
+      <text x={width - pad.r} y={height - 6} textAnchor="end" fontSize="11" fill="#5f5f5f">
         {shortDate(series[series.length - 1].period)}
       </text>
     </svg>
@@ -78,15 +87,37 @@ function linePath(
   return path.trim() || null
 }
 
+/** Rollout is solid ink, the comparison or baseline is dotted gray, go-live is a vertical line of dots. */
+export const INK = "#0a0a0a"
+export const COMPARISON = "#8a8a8a"
+export const DOTS = "0 5"
+
+export function LegendLine({ dotted }: { dotted: boolean }) {
+  return (
+    <svg aria-hidden width="24" height="4">
+      <line
+        x1="2"
+        x2="22"
+        y1="2"
+        y2="2"
+        stroke={dotted ? COMPARISON : INK}
+        strokeWidth="2.6"
+        strokeDasharray={dotted ? DOTS : undefined}
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
 export function ChartLegend({ comparison }: { comparison: boolean }) {
   return (
     <div className="row text-sm text-muted">
       <span className="inline-flex items-center gap-2">
-        <span className="inline-block h-0.5 w-6 bg-ink" /> Rollout
+        <LegendLine dotted={false} /> Rollout
       </span>
       {comparison && (
         <span className="inline-flex items-center gap-2">
-          <span className="inline-block h-0.5 w-6 border-t-2 border-dashed border-rust" /> Comparison
+          <LegendLine dotted /> Comparison
         </span>
       )}
     </div>

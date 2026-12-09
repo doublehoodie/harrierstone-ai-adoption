@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
-import { Newsreader, Public_Sans } from "next/font/google"
+import { EB_Garamond, IBM_Plex_Mono, Newsreader, Public_Sans } from "next/font/google"
+import { CornerNav } from "@/components/corner-nav"
 import { KestrelDock } from "@/components/kestrel-panel"
 import { Shell } from "@/components/shell"
 import { kestrelTokenCap } from "@/lib/kestrel"
@@ -8,6 +9,8 @@ import "./globals.css"
 
 const sans = Public_Sans({ subsets: ["latin"], variable: "--font-public" })
 const serif = Newsreader({ subsets: ["latin"], style: ["normal", "italic"], variable: "--font-newsreader" })
+const garamond = EB_Garamond({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-garamond" })
+const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex" })
 
 export const metadata: Metadata = {
   title: "HarrierStone",
@@ -20,10 +23,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const workspace = getWorkspace()
   return (
     <html lang="en" data-scroll-behavior="smooth">
-      <body className={`${sans.variable} ${serif.variable}`}>
+      <body className={`${sans.variable} ${serif.variable} ${garamond.variable} ${mono.variable}`}>
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:bg-white focus:px-3 focus:py-2">
           Skip to content
         </a>
+        <CornerNav />
         <Shell company={workspace.company} sample={workspace.sample} />
         <main id="main" className="app-main">{children}</main>
         <KestrelDock configured={Boolean(process.env.OPENAI_API_KEY)} tokensUsed={workspace.kestrelTokensUsed} tokenCap={kestrelTokenCap()} />

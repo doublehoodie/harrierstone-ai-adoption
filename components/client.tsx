@@ -319,13 +319,13 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
               </p>
             </div>
             <div className="row">
-              {role.headcount < study.privacyFloor && <span className="pill pill-amber">Hidden under {study.privacyFloor}</span>}
+              {role.headcount < study.privacyFloor && <span className="pill pill-warn">Hidden under {study.privacyFloor}</span>}
               {role.mapSource === "ontology" && <span className="pill">Ontology</span>}
               {role.mapSource === "onet" && <span className="pill">O*NET</span>}
               {role.reviewed && <span className="pill pill-good">Reviewed</span>}
               {role.overridden && <span className="pill">Edited</span>}
-              {!role.autoMapped && !role.reviewed && <span className="pill pill-amber">Needs a look</span>}
-              {role.autoMapped && <span className="pill pill-teal">{formatPct(role.confidence)} match</span>}
+              {!role.autoMapped && !role.reviewed && <span className="pill pill-warn">Needs a look</span>}
+              {role.autoMapped && <span className="pill pill-strong">{formatPct(role.confidence)} match</span>}
               {!role.autoMapped && role.confidence > 0 && <span className="pill">{formatPct(role.confidence)} match</span>}
             </div>
           </div>
@@ -388,7 +388,7 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
           <div className="row justify-between">
             <div>
               <h3 className="font-semibold">
-                {metric.name} {study.primaryMetricId === metric.id && <span className="pill pill-teal">Primary</span>}
+                {metric.name} {study.primaryMetricId === metric.id && <span className="pill pill-strong">Primary</span>}
               </h3>
               <p className="text-sm text-muted">{metric.description}</p>
               <p className="text-sm text-muted">{metric.sourceHint}</p>

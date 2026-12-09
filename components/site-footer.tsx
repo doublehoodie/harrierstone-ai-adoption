@@ -8,7 +8,7 @@ export function SiteFooter() {
           <p>HarrierStone</p>
           <p className="site-footer-note">New York</p>
           <p className="site-footer-note">
-            <Link href="/research#mapping">Mapping research by Yan (Paul) Zhou is in progress.</Link>
+            <Link href="/research#mapping">Mapping research by Yan Zhou is in progress.</Link>
           </p>
         </div>
         <nav className="site-footer-nav" aria-label="Company">

@@ -1,140 +1,148 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { HeroChart, HomeIcon, type HomeIconName } from "@/components/home-art"
+import { HomeChrome } from "@/components/home-chrome"
+import { HomeJoin } from "@/components/home-join"
 import { Reveal } from "@/components/reveal"
 import { SiteFooter } from "@/components/site-footer"
 
 export const metadata: Metadata = {
   title: "HarrierStone",
-  description: "What did the AI rollout accomplish, what did it return, and how much value did the tool provide?",
+  description: "Measure what your AI rollout actually changed.",
 }
 
-const QUESTIONS = [
+type Column = { icon: HomeIconName; label?: string; title: string; text: string }
+
+const QUESTIONS: Column[] = [
+  { icon: "accomplish", title: "What did it accomplish?", text: "The change in the work metric you already manage by." },
+  { icon: "cash", title: "What is the ROI?", text: "That change in dollars, set against what the rollout cost." },
+  { icon: "roi", title: "How much value did the tool provide?", text: "The cost of each unit of work, before and after the tool." },
+]
+
+const TECHNOLOGY: Column[] = [
   {
-    title: "What did it accomplish?",
-    text: "The seats are live. The report on the table is still who logged in. The meeting is about the work that moved.",
+    icon: "model",
+    label: "The model",
+    title: "The Quarry model",
+    text: "Our own measurement model, drawing on decades of industrial-organizational psychology, links use, work and value in one chain.",
   },
   {
-    title: "What is the ROI?",
-    text: "The CFO wants the gain in the metric you already manage by, set against what the rollout cost.",
+    icon: "platform",
+    label: "The platform",
+    title: "Everything on one canvas",
+    text: "Design, run and read every study in one place, next to your AI portfolio.",
   },
   {
-    title: "How much value did the tool provide?",
-    text: "People before the tool, people with the tool, and an agent do not cost the same.",
+    icon: "assistant",
+    label: "The assistant",
+    title: "Kestrel",
+    text: "Describe your rollout in one sentence and Kestrel drafts the study.",
+  },
+  {
+    icon: "ontology",
+    label: "The ontology",
+    title: "One of a kind",
+    text: "Built by our co-founder, it maps every job title to the tasks behind it across the U.S. and European occupation databases (O*NET and ESCO).",
   },
 ]
 
-const LEAVES = [
-  { title: "The change", text: "Cycle time, tickets, time to fill, days to close, pipeline. The metric you already manage by." },
-  { title: "The range", text: "When the weeks cannot separate a gain from no change, the number stays unmarked." },
-  { title: "The cost", text: "People before the tool, people with the tool, and an agent’s own work." },
-]
-
-const STEPS = [
-  { when: "Before", text: "The metric is agreed, and the weeks already on file are pulled in. A baseline is meant to be ready within two weeks." },
-  { when: "During", text: "Outcomes, seats, and check-ins arrive with the weeks. You watch the study while it is still open." },
-  { when: "Readout", text: "The change, the range, and the cost. A workbook repeats every calculation. The study reports the reading." },
+const STUDY: Column[] = [
+  { icon: "before", label: "Before", title: "Baseline on day one", text: "Weeks already on record become the baseline." },
+  { icon: "during", label: "During", title: "Watch it run", text: "Use, outcomes and check-ins arrive every week." },
+  { icon: "readout", label: "Readout", title: "The change, the range, the cost", text: "One report, with a workbook that repeats every number." },
 ]
 
 export default function LandingPage() {
   return (
-    <div className="marketing">
-      <section className="hero">
+    <div className="marketing home">
+      <HomeChrome />
+      <section className="home-band home-hero" data-theme="dark">
         <div className="market-inner">
-          <p className="kicker">For the company that already rolled the AI out</p>
-          <h1 className="page-title">AI Adoption made easy</h1>
-          <p className="lede">What did it accomplish for the business, what did it return, and how much value did the tool provide?</p>
-          <div className="market-actions">
-            <Link href="/studies/meridian/canvas" className="market-link">
-              Demo
-            </Link>
-            <Link href="/contact" className="market-link">
-              Talk with us
-            </Link>
-          </div>
-          <p className="demo-note">
-            The demo opens on a live study canvas. Connecting ChatGPT, Claude, or another system records that source. It does not pull rows, send check-ins, or sign a company in. Numbers in the sample rollouts are sample data.
-          </p>
+          <h1 className="home-h1">AI Adoption Made Easy.</h1>
+          <p className="home-sub">Measure what your AI rollout actually changed.</p>
+          <Actions />
+        </div>
+        <div className="home-hero-chart">
+          <HeroChart />
         </div>
       </section>
+      <HomeJoin from="dark" to="light" />
 
-      <section className="band">
+      <section className="home-section" data-theme="light">
         <div className="market-inner">
           <Reveal>
-            <h2 className="market-title market-lead">The enterprise AI is in. What has it actually accomplished for the business?</h2>
-            <div className="market-grid">
-              {QUESTIONS.map((item) => (
-                <article key={item.title}>
-                  <h3>{item.title}</h3>
-                  <p>{item.text}</p>
-                </article>
-              ))}
-            </div>
+            <h2 className="home-h2">The enterprise AI is in. What has it actually accomplished for the business?</h2>
+            <Columns items={QUESTIONS} />
           </Reveal>
         </div>
       </section>
+      <HomeJoin from="light" to="dark" />
 
-      <section className="market-section">
+      <section className="home-band" data-theme="dark">
         <div className="market-inner">
           <Reveal>
-            <h2 className="market-title">The answer you take into that meeting</h2>
-            <div className="market-grid">
-              {LEAVES.map((item) => (
-                <article key={item.title}>
-                  <h3>{item.title}</h3>
-                  <p>{item.text}</p>
-                </article>
-              ))}
-            </div>
+            <h2 className="home-h2">Our very own technology. Built on people research.</h2>
+            <Columns items={TECHNOLOGY} />
           </Reveal>
         </div>
       </section>
+      <HomeJoin from="dark" to="light" />
 
-      <section className="band">
+      <section className="home-section" data-theme="light">
         <div className="market-inner">
           <Reveal>
-            <h2 className="market-title">From the first session to the readout</h2>
-            <ol className="market-steps">
-              {STEPS.map((step) => (
-                <li key={step.when}>
-                  <span>{step.when}</span>
-                  <p>{step.text}</p>
-                </li>
-              ))}
-            </ol>
+            <h2 className="home-h2">A study, start to finish.</h2>
+            <Columns items={STUDY} />
           </Reveal>
         </div>
       </section>
+      <HomeJoin from="light" to="dark" />
 
-      <section className="market-section">
-        <div className="market-inner market-stat">
+      <section className="home-band home-finale" data-theme="dark">
+        <div className="market-inner home-close">
           <Reveal>
-            <p className="market-figure">56%</p>
-            <p className="market-stat-text">of CEOs reported neither higher revenue nor lower costs from AI over the prior year.</p>
-            <p className="market-source">PwC Global CEO Survey, January 2026</p>
+            <p className="home-figure">56%</p>
+            <p className="home-stat">of CEOs reported neither higher revenue nor lower costs from AI over the prior year.</p>
+            <p className="home-source">PwC Global CEO Survey, January 2026</p>
             <Link href="/research" className="market-more">
               The research
             </Link>
           </Reveal>
-        </div>
-      </section>
-
-      <section className="band">
-        <div className="market-inner market-close">
           <Reveal>
-            <h2 className="market-title">Ask it while a baseline still exists.</h2>
-            <p>After everyone has the tool, there is nothing left to compare the value against.</p>
-            <div className="market-actions">
-              <Link href="/studies/meridian/canvas" className="market-link">
-                Demo
-              </Link>
-              <Link href="/contact" className="market-link">
-                Talk with us
-              </Link>
-            </div>
+            <h2 className="home-h2">Justify your AI renewals</h2>
+            <Actions />
           </Reveal>
         </div>
+        <SiteFooter />
       </section>
-      <SiteFooter />
+    </div>
+  )
+}
+
+function Actions() {
+  return (
+    <div className="market-actions">
+      <Link href="/studies/meridian/canvas" className="market-link">
+        Demo
+      </Link>
+      <Link href="/contact" className="market-link">
+        Talk with us
+      </Link>
+    </div>
+  )
+}
+
+function Columns({ items }: { items: Column[] }) {
+  return (
+    <div className="home-cols" data-count={items.length}>
+      {items.map((item) => (
+        <article key={item.title}>
+          <HomeIcon name={item.icon} />
+          {item.label && <p className="home-label">{item.label}</p>}
+          <h3>{item.title}</h3>
+          <p>{item.text}</p>
+        </article>
+      ))}
     </div>
   )
 }

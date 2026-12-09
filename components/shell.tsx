@@ -7,9 +7,10 @@ import { Icon } from "@/components/icon"
 export function Shell({ company, sample }: { company: string; sample: boolean }) {
   const path = usePathname()
   const marketing = path === "/" || path.startsWith("/research") || path.startsWith("/contact")
+  if (path === "/") return null
 
   return (
-    <header className="no-print border-b border-line">
+    <header className={marketing ? "no-print market-bar" : "no-print border-b border-line"}>
       <div className="shell flex items-center justify-between py-4">
         <div className="row">
           <Link href="/" className="wordmark" aria-label="HarrierStone">
@@ -18,23 +19,11 @@ export function Shell({ company, sample }: { company: string; sample: boolean })
           {!marketing && (
             <span className="shell-company">
               {company}
-              {sample && <span className="pill pill-amber">Sample data</span>}
+              {sample && <span className="pill">Sample data</span>}
             </span>
           )}
         </div>
-        {marketing ? (
-          <nav className="flex items-center gap-5 text-sm" aria-label="Company">
-            <Link href="/research" className="text-muted hover:text-ink">
-              Research
-            </Link>
-            <Link href="/contact" className="text-muted hover:text-ink">
-              Contact
-            </Link>
-            <Link href="/studies/meridian/canvas" className="text-muted hover:text-ink">
-              Demo
-            </Link>
-          </nav>
-        ) : (
+        {marketing ? null : (
           <nav className="flex items-center gap-5 text-sm" aria-label="Product">
             <Link href="/rollouts" className="text-muted hover:text-ink">
               Portfolio

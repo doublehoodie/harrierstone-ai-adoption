@@ -15,7 +15,7 @@ function ItemRow({
 }) {
   const body = (
     <>
-      <span className={item.done ? "pill pill-good" : item.kind === "required" ? "pill pill-amber" : "pill"} aria-hidden>
+      <span className={item.done ? "pill pill-good" : item.kind === "required" ? "pill pill-warn" : "pill"} aria-hidden>
         {item.done ? "Done" : item.kind === "required" ? "Required" : "Recommended"}
       </span>
       <div className="stack" style={{ gap: "0.15rem", flex: 1 }}>

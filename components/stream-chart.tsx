@@ -1,13 +1,8 @@
 "use client"
 
 import { shortDate } from "@/lib/dates"
+import { COMPARISON, DOTS, INK, LegendLine } from "@/components/charts"
 import { formatValue } from "@/lib/format"
-
-const COLORS = ["#1c1916", "#0e5c54", "#9d4328", "#243a55", "#6a6258", "#8a6a2f"]
-
-export function streamColor(index: number): string {
-  return COLORS[index % COLORS.length]
-}
 
 export type StreamSeriesPoint = {
   period: string
@@ -16,7 +11,7 @@ export type StreamSeriesPoint = {
 
 export type StreamLine = { id: string; name: string; waiting: boolean }
 
-/** Live weekly series. First-wave teams are solid, waiting teams dashed. Legend and lines select a team. */
+/** Live weekly series. First-wave teams are solid ink, waiting teams dotted gray. Legend and lines select a team. */
 export function StreamChart({
   series,
   lines,
@@ -58,27 +53,27 @@ export function StreamChart({
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="w-full">
         {ticks.map((tick) => (
           <g key={tick}>
-            <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} stroke="#e0d8ca" />
-            <text x={pad.l - 8} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="#6a6258">
+            <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} stroke="#e4e4e4" />
+            <text x={pad.l - 8} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="#5f5f5f">
               {formatValue(tick, unit)}
             </text>
           </g>
         ))}
         {marker && markerX != null && (
           <g>
-            <line x1={markerX} x2={markerX} y1={pad.t - 6} y2={height - pad.b} stroke="#1c1916" strokeDasharray="2 3" />
+            <line x1={markerX} x2={markerX} y1={pad.t - 6} y2={height - pad.b} stroke={INK} strokeWidth="2" strokeDasharray={DOTS} strokeLinecap="round" />
             <text
               x={markerX + (markerX > width * 0.7 ? -6 : 6)}
               y={pad.t - 10}
               textAnchor={markerX > width * 0.7 ? "end" : "start"}
               fontSize="11"
-              fill="#1c1916"
+              fill={INK}
             >
               {marker.label}
             </text>
           </g>
         )}
-        {lines.map((line, colorIndex) => {
+        {lines.map((line) => {
           let path = ""
           let drawing = false
           series.forEach((point, index) => {
@@ -97,38 +92,35 @@ export function StreamChart({
               key={line.id}
               d={path.trim()}
               fill="none"
-              stroke={streamColor(colorIndex)}
+              stroke={line.waiting ? COMPARISON : INK}
               strokeWidth={selectedId === line.id ? 3.2 : 2.2}
-              strokeDasharray={line.waiting ? "6 4" : undefined}
+              strokeDasharray={line.waiting ? DOTS : undefined}
+              strokeLinecap="round"
               opacity={active ? 1 : 0.28}
               style={{ cursor: "pointer" }}
               onClick={() => onSelect(line.id)}
             />
           )
         })}
-        <text x={pad.l} y={height - 8} fontSize="11" fill="#6a6258">
+        <text x={pad.l} y={height - 8} fontSize="11" fill="#5f5f5f">
           {shortDate(series[0].period)}
         </text>
-        <text x={width - pad.r} y={height - 8} textAnchor="end" fontSize="11" fill="#6a6258">
+        <text x={width - pad.r} y={height - 8} textAnchor="end" fontSize="11" fill="#5f5f5f">
           {shortDate(series[series.length - 1].period)}
         </text>
       </svg>
       <div className="row" style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-        {lines.map((line, colorIndex) => {
-          const color = streamColor(colorIndex)
+        {lines.map((line) => {
           const on = selectedId === line.id
           return (
             <button
               key={line.id}
               type="button"
               className={on ? "stream-legend on" : "stream-legend"}
-              style={{ color }}
               aria-pressed={on}
               onClick={() => onSelect(line.id)}
             >
-              <svg aria-hidden width="16" height="4">
-                <line x1="0" x2="16" y1="2" y2="2" stroke={color} strokeWidth="3" strokeDasharray={line.waiting ? "4 3" : undefined} />
-              </svg>
+              <LegendLine dotted={line.waiting} />
               {line.name}
             </button>
           )

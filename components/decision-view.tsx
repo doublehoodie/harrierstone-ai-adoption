@@ -256,7 +256,7 @@ function EffectTable({ effects, mark }: { effects: Effect[]; mark: boolean }) {
           <tr key={effect.metricId}>
             <td>
               {effect.name}
-              {effect.primary && <span className="pill pill-teal ml-2">Primary</span>}
+              {effect.primary && <span className="pill pill-strong ml-2">Primary</span>}
             </td>
             <td className={`num ${readingClass(effect, mark)}`}>{effect.did == null ? "—" : formatChange(effect.did, effect.unit)}</td>
             <td className="num">{effect.ciLow == null || effect.ciHigh == null ? "—" : formatRange(effect.ciLow, effect.ciHigh, effect.unit)}</td>
@@ -277,7 +277,7 @@ function readEffect(effect: Effect, settled: boolean): string {
 
 function Confidence({ confidence }: { confidence: Effect["confidence"] }) {
   const label = { high: "Narrow range", moderate: "Usable range", low: "Fragile", insufficient: "Not enough" }[confidence]
-  const tone = confidence === "high" ? "pill-good" : confidence === "moderate" ? "pill-teal" : confidence === "low" ? "pill-amber" : "pill"
+  const tone = confidence === "high" ? "pill-good" : confidence === "moderate" ? "pill-strong" : confidence === "low" ? "pill-warn" : "pill"
   return <span className={`pill ${tone}`}>{label}</span>
 }
 

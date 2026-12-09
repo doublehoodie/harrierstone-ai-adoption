@@ -111,7 +111,7 @@ function BenchmarkCard({
       <div className="row justify-between" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
         <h2 className="font-semibold">Peer range</h2>
         <span className="row">
-          {benchmark.status === "ok" && <span className="pill pill-amber">{benchmark.label}</span>}
+          {benchmark.status === "ok" && <span className="pill">{benchmark.label}</span>}
           <InfoButton
             label="Peer range"
             lines={["Peers share the metric definition and the main O*NET role.", "Shown as ranges only."]}

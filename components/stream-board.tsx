@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { StreamChart, streamColor, type StreamSeriesPoint } from "@/components/stream-chart"
+import { StreamChart, type StreamSeriesPoint } from "@/components/stream-chart"
 import { formatPct, formatValue } from "@/lib/format"
 
 export type StreamTeamRow = {
@@ -31,7 +31,6 @@ export function StreamBoard({
   teams: StreamTeamRow[]
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const order = new Map(teams.map((row, index) => [row.id, index]))
   const shown = selectedId ? teams.filter((row) => row.id === selectedId) : teams
 
   function select(teamId: string) {
@@ -63,10 +62,9 @@ export function StreamBoard({
           </thead>
           <tbody>
             {shown.map((row) => {
-              const color = streamColor(order.get(row.id) ?? 0)
               return (
                 <tr key={row.id}>
-                  <td className="font-semibold" style={{ color }}>
+                  <td className="font-semibold">
                     {row.name}
                   </td>
                   <td className="num">{row.headcount}</td>
@@ -79,7 +77,7 @@ export function StreamBoard({
                       <div className="stream-use-cell">
                         <span className="num">{formatPct(row.useShare)}</span>
                         <div className="stream-use-meter" aria-hidden>
-                          <span style={{ width: `${Math.max(0, Math.min(100, row.useShare * 100))}%`, background: color }} />
+                          <span style={{ width: `${Math.max(0, Math.min(100, row.useShare * 100))}%` }} />
                         </div>
                       </div>
                     )}

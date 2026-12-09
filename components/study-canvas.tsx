@@ -93,15 +93,9 @@ function liveStatusFor(node: ChainNode, study: Study, report: Report): string | 
 }
 
 function kindColor(kind: ChainNode["kind"], arm?: ChainNode["arm"]): string {
-  if (kind === "investment") return "#e8eef5"
-  if (kind === "people" && arm === "control") return "#eef1f4"
-  if (kind === "people") return "#f3ebe1"
-  if (kind === "use") return "#e5f0ea"
-  if (kind === "outcome") return "#f0eee4"
-  if (kind === "value") return "#ebe6f2"
-  if (kind === "verdict") return "#e7edf4"
-  if (kind === "condition" || kind === "experience") return "#f7f5f1"
-  return "#f4f4f5"
+  if (kind === "people" && arm === "control") return "#f4f4f4"
+  if (kind === "condition" || kind === "experience") return "#fafafa"
+  return "#ffffff"
 }
 
 function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study: Study, report: Report): Node<LayerNodeData> {
@@ -124,7 +118,7 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
     draggable: true,
     connectable: true,
     style: {
-      border: selected ? "2px solid #243a55" : secondary ? "1px dashed #c9cdd4" : "1px solid #c9cdd4",
+      border: selected ? "2px solid #0a0a0a" : secondary ? "1px dashed #c9c9c9" : "1px solid #c9c9c9",
       borderRadius: 14,
       background: kindColor(node.kind, node.arm),
       width: secondary ? 188 : 268,
@@ -161,7 +155,7 @@ function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], _mode: CanvasM
     target: edge.to,
     animated: edge.evidence === "missing",
     style: {
-      stroke: edge.evidence === "broken" ? "#9d4328" : "#8a8f98",
+      stroke: edge.evidence === "broken" ? "#9d4328" : "#8a8a8a",
       strokeWidth: 1.75,
       strokeDasharray: edge.evidence === "assumed" ? "6 4" : undefined,
     },
@@ -642,7 +636,7 @@ function CanvasBoard({
         >
           <MiniMap pannable zoomable />
           <Controls showInteractive={false} />
-          <Background gap={22} size={1} color="#d8d6d0" />
+          <Background gap={22} size={1} color="#d9d9d9" />
         </ReactFlow>
       </div>
 
