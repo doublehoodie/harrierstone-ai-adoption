@@ -139,9 +139,7 @@ export function rolloutWindow(study: Study): string | null {
 }
 
 function spanThroughWeek(start: string, end: string): string {
-  const last = addDays(end, 6)
-  if (start.slice(0, 4) === last.slice(0, 4)) return `${shortDate(start)} – ${shortDate(last)}, ${last.slice(0, 4)}`
-  return `${shortDate(start)}, ${start.slice(0, 4)} – ${shortDate(last)}, ${last.slice(0, 4)}`
+  return `${shortDate(start)} – ${shortDate(addDays(end, 6))}`
 }
 
 /** @deprecated Sidebar steps retired. Canvas modes replace them. Kept for any deep links. */

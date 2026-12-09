@@ -3,13 +3,110 @@ import { describe, it } from "node:test"
 import {
   classifyStreamWeek,
   eligibleBaselineWeeks,
+  investmentUse,
   peerBenchmark,
   renewalDueSoon,
 } from "./always-on"
-import { buildDemoWorkspace } from "./always-on-demo"
-import { addDays, todayISO } from "./dates"
+import { DEMO_STREAM_WEEKS, buildDemoWorkspace } from "./always-on-demo"
+import { addDays, mondayOf, todayISO } from "./dates"
 import { blankStudy } from "./study"
-import type { BenchmarkPeer, MetricDefinitionVersion, StreamWeek } from "./workspace"
+import { DEMO_COMPANY, buildDemos } from "./synthetic"
+import { investmentTeamIds, type BenchmarkPeer, type MetricDefinitionVersion, type StreamWeek } from "./workspace"
+
+describe("sample portfolio and streams", () => {
+  const studies = buildDemos()
+  const workspace = buildDemoWorkspace(undefined, studies)
+  const streamFor = (functionId: string) => workspace.streams.find((stream) => stream.functionId === functionId)!
+
+  it("links only Meridian studies whose tool matches the investment", () => {
+    for (const investment of workspace.investments) {
+      if (!investment.studyId) continue
+      const study = studies.find((item) => item.id === investment.studyId)
+      assert.ok(study, investment.studyId)
+      assert.equal(study.company, DEMO_COMPANY)
+      assert.equal(study.tool, investment.tool)
+      assert.equal(study.functionId, investment.functionId)
+    }
+  })
+
+  it("agrees with the study for the same team and week", () => {
+    let compared = 0
+    for (const investment of workspace.investments) {
+      const study = studies.find((item) => item.id === investment.studyId)
+      if (!study) continue
+      const stream = streamFor(study.functionId)
+      const weeks = new Set(stream.weeks.map((week) => week.weekStart))
+      for (const row of study.outcomes) {
+        if (!weeks.has(row.period)) continue
+        const week = stream.weeks.find((item) => item.weekStart === row.period && item.teamId === row.teamId && item.metricId === row.metricId)
+        assert.ok(week, `${study.id} ${row.teamId} ${row.period}`)
+        assert.equal(week.value, row.value)
+        compared += 1
+      }
+      for (const row of study.usage) {
+        if (!weeks.has(row.period)) continue
+        const headcount: number = study.teams.find((item) => item.id === row.teamId)?.headcount ?? 0
+        const share: number | undefined = stream.use.find(
+          (item) => item.investmentId === investment.id && item.weekStart === row.period && item.teamId === row.teamId,
+        )?.share
+        assert.ok(share != null, `${study.id} use ${row.teamId} ${row.period}`)
+        assert.ok(Math.abs(share - row.activeUsers / headcount) < 0.001)
+      }
+    }
+    assert.ok(compared > 100)
+  })
+
+  it("covers every team in the function for the full window", () => {
+    const lastWeek = addDays(mondayOf(todayISO()), -7)
+    for (const stream of workspace.streams) {
+      const team = workspace.teams.filter((item) => item.functionId === stream.functionId)
+      assert.deepEqual([...stream.teamIds].sort(), team.map((item) => item.id).sort())
+      const weeks = [...new Set(stream.weeks.map((week) => week.weekStart))].sort()
+      assert.equal(weeks.length, DEMO_STREAM_WEEKS)
+      assert.equal(weeks[weeks.length - 1], lastWeek)
+    }
+  })
+
+  it("has no use before go-live and none for waiting teams", () => {
+    for (const stream of workspace.streams) {
+      for (const row of stream.use) {
+        const investment = workspace.investments.find((item) => item.id === row.investmentId)!
+        assert.ok(row.weekStart >= investment.goLiveDate, `${investment.tool} ${row.weekStart}`)
+        assert.ok(investment.rolloutTeamIds.includes(row.teamId), `${investment.tool} ${row.teamId}`)
+      }
+    }
+  })
+
+  it("puts no team on two tools", () => {
+    const seen = new Map<string, string>()
+    for (const investment of workspace.investments) {
+      if (investment.kind === "training") continue
+      for (const id of investmentTeamIds(investment)) {
+        assert.equal(seen.get(id), undefined, `${id} is on ${seen.get(id)} and ${investment.tool}`)
+        seen.set(id, investment.tool)
+      }
+    }
+  })
+
+  it("does not repeat one series across teams", () => {
+    const support = streamFor("support")
+    const series = (teamId: string) =>
+      support.weeks.filter((week) => week.teamId === teamId && week.metricId === "sup.resolution").map((week) => week.value).join(",")
+    assert.notEqual(series("team-billing"), series("team-orders"))
+    assert.notEqual(series("team-trust"), series("team-logistics"))
+  })
+
+  it("computes portfolio use from the stream", () => {
+    const resolve = workspace.investments.find((item) => item.id === "inv-resolve")!
+    const use = investmentUse(workspace, resolve)
+    assert.ok(use.share != null && use.share > 0.3 && use.share < 0.37, String(use.share))
+    const cursor = workspace.investments.find((item) => item.id === "inv-cursor")!
+    const cursorUse = investmentUse(workspace, cursor)
+    assert.ok(cursorUse.share != null && cursorUse.used != null)
+    assert.equal(cursorUse.people, 80)
+    assert.equal(cursorUse.used, Math.round(cursorUse.share * 80))
+  })
+})
 
 describe("renewal alert timing", () => {
   it("flags an investment within the lead window and ignores later ones", () => {
@@ -25,8 +122,9 @@ describe("renewal alert timing", () => {
       costAnnual: 1,
       renewalDate: addDays(today, 60),
       owner: "Owner",
-      teamIds: [],
-      useShare: null,
+      goLiveDate: today,
+      rolloutTeamIds: [],
+      waitingTeamIds: [],
       useThreshold: 0.5,
       spendYtd: 0,
       studyId: null,

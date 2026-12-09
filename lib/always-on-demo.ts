@@ -1,25 +1,43 @@
-import { addDays, mondayOf, todayISO } from "./dates"
-import { definitionDraft, makeStreamWeeks } from "./always-on"
-import type { BenchmarkPeer, PortfolioInvestment, Workspace, WorkspaceTeam } from "./workspace"
+import { addDays, daysBetween, mondayOf, todayISO, weeksFrom } from "./dates"
+import { definitionDraft } from "./always-on"
+import { mapTitle } from "./ontology"
+import { gaussian, hashSeed, mulberry32 } from "./rng"
+import { slug } from "./study"
+import { DEMO_COMPANY, ROSTERS, buildDemos, demoOutcomeValue, demoUseShare, drawDemoMetric } from "./synthetic"
+import { FUNCTION_LABEL, getTemplate } from "./templates"
+import type { FunctionId, Study, TemplateMetric } from "./types"
+import type {
+  BaselineStream,
+  BenchmarkPeer,
+  PortfolioInvestment,
+  StreamUseWeek,
+  StreamWeek,
+  Workspace,
+  WorkspaceTeam,
+} from "./workspace"
 import { DEFAULT_RENEWAL_LEAD_DAYS, DEFAULT_STREAM_RETENTION_WEEKS, defaultWorkspace } from "./workspace"
 
+/** Weeks of history every sample stream carries, ending with the last full week. */
+export const DEMO_STREAM_WEEKS = 26
+
 const ONET_SWE = "15-1252.00"
-const ONET_RECRUITER = "13-1071.00"
-const ONET_SUPPORT = "43-4051.00"
+const FUNCTIONS: FunctionId[] = ["engineering", "support", "hr", "sales", "marketing", "finance"]
+
+function teamId(name: string): string {
+  return `team-${slug(name)}`
+}
 
 function teams(): WorkspaceTeam[] {
-  return [
-    { id: "team-platform", name: "Platform", headcount: 36, roleTitle: "Software Engineer", onetCode: ONET_SWE },
-    { id: "team-product", name: "Product", headcount: 28, roleTitle: "Software Engineer", onetCode: ONET_SWE },
-    { id: "team-data", name: "Data", headcount: 16, roleTitle: "Data Engineer", onetCode: "15-1243.00" },
-    { id: "team-mobile", name: "Mobile", headcount: 18, roleTitle: "Mobile Engineer", onetCode: ONET_SWE },
-    { id: "team-security", name: "Security", headcount: 12, roleTitle: "Security Engineer", onetCode: "15-1212.00" },
-    { id: "team-reliability", name: "Reliability", headcount: 14, roleTitle: "Site Reliability Engineer", onetCode: "15-1244.00" },
-    { id: "team-recruiting", name: "Recruiting", headcount: 22, roleTitle: "Recruiter", onetCode: ONET_RECRUITER },
-    { id: "team-talent", name: "Talent ops", headcount: 14, roleTitle: "Recruiter", onetCode: ONET_RECRUITER },
-    { id: "team-support-a", name: "Support A", headcount: 40, roleTitle: "Customer Service Rep", onetCode: ONET_SUPPORT },
-    { id: "team-support-b", name: "Support B", headcount: 32, roleTitle: "Customer Service Rep", onetCode: ONET_SUPPORT },
-  ]
+  return FUNCTIONS.flatMap((functionId) =>
+    ROSTERS[functionId].map((row) => ({
+      id: teamId(row.team),
+      name: row.team,
+      headcount: row.headcount,
+      functionId,
+      roleTitle: row.title,
+      onetCode: mapTitle(row.title)?.code ?? null,
+    })),
+  )
 }
 
 function samplePeers(): BenchmarkPeer[] {
@@ -44,7 +62,9 @@ function samplePeers(): BenchmarkPeer[] {
   }))
 }
 
-function investments(today: string): PortfolioInvestment[] {
+function investments(today: string, lastWeek: string, studies: Study[]): PortfolioInvestment[] {
+  const live = (studyId: string, fallback: string) => studies.find((study) => study.id === studyId)?.design.rolloutDate ?? fallback
+  const ids = (...names: string[]) => names.map(teamId)
   return [
     {
       id: "inv-cursor",
@@ -57,28 +77,12 @@ function investments(today: string): PortfolioInvestment[] {
       costAnnual: 192_000,
       renewalDate: addDays(today, 60),
       owner: "VP Engineering",
-      teamIds: ["team-platform", "team-product", "team-data"],
-      useShare: 0.69,
+      goLiveDate: live("meridian", addDays(lastWeek, -3 * 7)),
+      rolloutTeamIds: ids("Platform", "Product", "Data"),
+      waitingTeamIds: ids("Mobile", "Security", "Reliability"),
       useThreshold: 0.5,
       spendYtd: 128_000,
       studyId: "meridian",
-    },
-    {
-      id: "inv-copilot",
-      name: "GitHub Copilot",
-      tool: "GitHub Copilot",
-      vendor: "Microsoft",
-      kind: "seats",
-      functionId: "engineering",
-      seats: 120,
-      costAnnual: 228_000,
-      renewalDate: addDays(today, 140),
-      owner: "VP Engineering",
-      teamIds: ["team-platform", "team-product", "team-mobile"],
-      useShare: 0.54,
-      useThreshold: 0.5,
-      spendYtd: 150_000,
-      studyId: "northwind",
     },
     {
       id: "inv-resolve",
@@ -90,204 +94,235 @@ function investments(today: string): PortfolioInvestment[] {
       seats: 0,
       costAnnual: 96_000,
       renewalDate: addDays(today, 200),
-      owner: "VP Support",
-      teamIds: ["team-support-a", "team-support-b"],
-      useShare: 0.61,
+      owner: "Head of Support",
+      goLiveDate: live("brightline", addDays(lastWeek, -15 * 7)),
+      rolloutTeamIds: ids("Billing", "Orders"),
+      waitingTeamIds: ids("Trust", "Logistics"),
       useThreshold: 0.5,
       spendYtd: 70_000,
       studyId: "brightline",
     },
     {
       id: "inv-chatgpt-hr",
-      name: "ChatGPT for recruiting",
+      name: "ChatGPT Enterprise for recruiting and total rewards",
       tool: "ChatGPT Enterprise",
       vendor: "OpenAI",
       kind: "seats",
       functionId: "hr",
-      seats: 40,
-      costAnnual: 48_000,
+      seats: 17,
+      costAnnual: 12_240,
       renewalDate: addDays(today, 45),
       owner: "CHRO",
-      teamIds: ["team-recruiting", "team-talent"],
-      useShare: 0.42,
+      goLiveDate: live("halcyon", addDays(lastWeek, -15 * 7)),
+      rolloutTeamIds: ids("Recruiting", "Total rewards"),
+      waitingTeamIds: ids("People ops", "Learning"),
       useThreshold: 0.5,
-      spendYtd: 32_000,
+      spendYtd: 9_200,
       studyId: "halcyon",
     },
     {
+      id: "inv-sales-writing",
+      name: "Sales writing assistant",
+      tool: "Sales writing assistant",
+      vendor: "Writer",
+      kind: "seats",
+      functionId: "sales",
+      seats: 54,
+      costAnnual: 42_120,
+      renewalDate: addDays(today, 100),
+      owner: "VP Sales",
+      goLiveDate: live("lumen", addDays(lastWeek, -15 * 7)),
+      rolloutTeamIds: ids("East", "West"),
+      waitingTeamIds: ids("Central", "Public sector"),
+      useThreshold: 0.5,
+      spendYtd: 31_600,
+      studyId: "lumen",
+    },
+    {
       id: "inv-claude",
-      name: "Claude for data science",
+      name: "Claude for marketing",
       tool: "Claude",
       vendor: "Anthropic",
       kind: "seats",
-      functionId: "engineering",
-      seats: 24,
-      costAnnual: 36_000,
+      functionId: "marketing",
+      seats: 27,
+      costAnnual: 9_720,
       renewalDate: addDays(today, 30),
-      owner: "Head of Data",
-      teamIds: ["team-data"],
-      useShare: 0.58,
+      owner: "CMO",
+      goLiveDate: addDays(lastWeek, -11 * 7),
+      rolloutTeamIds: ids("Product marketing", "Demand"),
+      waitingTeamIds: ids("Content", "Brand"),
       useThreshold: 0.5,
-      spendYtd: 22_000,
+      spendYtd: 7_300,
       studyId: null,
     },
     {
       id: "inv-gemini",
-      name: "Gemini for Workspace",
+      name: "Gemini for finance and ops",
       tool: "Gemini",
       vendor: "Google",
       kind: "seats",
-      functionId: "marketing",
-      seats: 60,
-      costAnnual: 42_000,
+      functionId: "finance",
+      seats: 28,
+      costAnnual: 10_080,
       renewalDate: addDays(today, 250),
-      owner: "CMO",
-      teamIds: ["team-talent"],
-      useShare: 0.33,
+      owner: "VP Finance",
+      goLiveDate: addDays(lastWeek, -7 * 7),
+      rolloutTeamIds: ids("Payables", "Revenue"),
+      waitingTeamIds: ids("Close", "FP&A"),
       useThreshold: 0.5,
-      spendYtd: 18_000,
+      spendYtd: 4_200,
       studyId: null,
     },
     {
       id: "inv-training",
       name: "AI literacy training",
-      tool: "Internal AI academy",
+      tool: "AI literacy training",
       vendor: "Internal",
       kind: "training",
       functionId: "hr",
-      seats: 200,
-      costAnnual: 75_000,
+      seats: 33,
+      costAnnual: 16_500,
       renewalDate: addDays(today, 320),
       owner: "L&D lead",
-      teamIds: ["team-recruiting", "team-support-a"],
-      useShare: null,
+      goLiveDate: addDays(lastWeek, -9 * 7),
+      rolloutTeamIds: ids("Billing", "Recruiting"),
+      waitingTeamIds: [],
       useThreshold: 0.5,
-      spendYtd: 75_000,
+      spendYtd: 16_500,
       studyId: null,
-    },
-    {
-      id: "inv-mixed",
-      name: "Support assist + seats",
-      tool: "Assist",
-      vendor: "Zendesk AI",
-      kind: "mixed",
-      functionId: "support",
-      seats: 50,
-      costAnnual: 110_000,
-      renewalDate: addDays(today, 100),
-      owner: "VP Support",
-      teamIds: ["team-support-a", "team-support-b"],
-      useShare: 0.47,
-      useThreshold: 0.5,
-      spendYtd: 88_000,
-      studyId: "lumen",
     },
   ]
 }
 
-/** Sample always-on workspace: portfolio, streams, and labeled sample peers. */
-export function buildDemoWorkspace(existing?: Partial<Workspace>): Workspace {
+function seeded(text: string): number {
+  return mulberry32(hashSeed(text))()
+}
+
+function jitter(text: string): number {
+  return gaussian(mulberry32(hashSeed(text)))
+}
+
+/** Tools nobody has studied move only a little after go-live. */
+function unstudiedValue(metric: TemplateMetric, investment: PortfolioInvestment | null, team: string, weekStart: string): number {
+  const seed = `ws:${team}:${metric.id}:${weekStart}`
+  if (!investment || !investment.rolloutTeamIds.includes(team) || weekStart < investment.goLiveDate) {
+    return drawDemoMetric(metric, metric.demo.baseline, seed)
+  }
+  const weeksLive = Math.round(daysBetween(investment.goLiveDate, weekStart) / 7)
+  const ramp = Math.min(1, (weeksLive + 1) / 6)
+  return drawDemoMetric(metric, metric.demo.baseline + metric.demo.treatShift * 0.2 * ramp, seed)
+}
+
+/** Use for an investment no study covers: seats ramp to a team-specific level; training completion climbs. */
+function unstudiedUse(investment: PortfolioInvestment, team: string, weekStart: string): number {
+  const weeksLive = Math.round(daysBetween(investment.goLiveDate, weekStart) / 7)
+  const level = seeded(`${investment.id}:${team}:level`)
+  const wobble = jitter(`${investment.id}:${team}:use:${weekStart}`)
+  const share =
+    investment.kind === "training"
+      ? (1 - Math.exp(-(weeksLive + 1) / (2.5 + level * 2))) * (0.78 + level * 0.15) + wobble * 0.01
+      : (0.36 + level * 0.3) * Math.min(1, (weeksLive + 1) / 4) + wobble * 0.035
+  return Math.round(Math.min(0.95, Math.max(0.02, share)) * 1000) / 1000
+}
+
+function buildStream(input: {
+  functionId: FunctionId
+  roster: WorkspaceTeam[]
+  investments: PortfolioInvestment[]
+  studies: Study[]
+  weeks: string[]
+  definitionStart: string
+}): BaselineStream {
+  const template = getTemplate(input.functionId)
+  const members = input.roster.filter((team) => team.functionId === input.functionId)
+  const memberIds = new Set(members.map((team) => team.id))
+  const owner = input.investments.find((item) => item.kind !== "training" && item.functionId === input.functionId) ?? null
+  const ownerStudy = owner?.studyId ? input.studies.find((study) => study.id === owner.studyId) ?? null : null
+  const definitions = template.metrics.map((metric) =>
+    definitionDraft({
+      metricId: metric.id,
+      name: metric.name,
+      unit: metric.unit,
+      direction: metric.direction,
+      effectiveFrom: input.definitionStart,
+      note: metric.description,
+    }),
+  )
+
+  const weeks: StreamWeek[] = []
+  for (const weekStart of input.weeks) {
+    for (const team of members) {
+      for (const [index, metric] of template.metrics.entries()) {
+        const value = ownerStudy
+          ? demoOutcomeValue(ownerStudy, team.id, metric.id, weekStart)
+          : unstudiedValue(metric, owner, team.id, weekStart)
+        if (value == null) continue
+        weeks.push({
+          weekStart,
+          teamId: team.id,
+          metricId: metric.id,
+          definitionVersionId: definitions[index].versionId,
+          value,
+          recordedAt: `${addDays(weekStart, 7)}T06:00:00.000Z`,
+        })
+      }
+    }
+  }
+
+  const use: StreamUseWeek[] = []
+  for (const investment of input.investments) {
+    const study = investment.studyId ? input.studies.find((item) => item.id === investment.studyId) ?? null : null
+    for (const team of investment.rolloutTeamIds) {
+      if (!memberIds.has(team)) continue
+      for (const weekStart of input.weeks) {
+        if (weekStart < investment.goLiveDate) continue
+        const share = study ? demoUseShare(study, team, weekStart) : unstudiedUse(investment, team, weekStart)
+        if (share == null) continue
+        use.push({ weekStart, teamId: team, investmentId: investment.id, share })
+      }
+    }
+  }
+
+  return {
+    id: `stream-${input.functionId}`,
+    name: `${FUNCTION_LABEL[input.functionId]} outcomes`,
+    functionId: input.functionId,
+    teamIds: members.map((team) => team.id),
+    metricIds: template.metrics.map((metric) => metric.id),
+    definitions,
+    weeks,
+    use,
+    retentionWeeks: DEFAULT_STREAM_RETENTION_WEEKS,
+  }
+}
+
+/**
+ * Sample always-on workspace for the Meridian demo: one tool per team, and one stream per
+ * function built from the same draws as the demo studies, so a team and week agree everywhere.
+ */
+export function buildDemoWorkspace(existing?: Partial<Workspace>, studies: Study[] = buildDemos()): Workspace {
   const today = todayISO()
-  const start = addDays(mondayOf(today), -20 * 7)
-  const defStart = addDays(start, -90)
+  const lastWeek = addDays(mondayOf(today), -7)
+  const weeks = weeksFrom(addDays(lastWeek, -(DEMO_STREAM_WEEKS - 1) * 7), DEMO_STREAM_WEEKS)
   const roster = teams()
-
-  const engDef = definitionDraft({
-    metricId: "eng.cycle_time",
-    name: "PR cycle time",
-    unit: "hours",
-    direction: "lower_better",
-    effectiveFrom: defStart,
-    note: "Median hours from PR open to merge",
-  })
-  const hrDef = definitionDraft({
-    metricId: "hr.time_to_fill",
-    name: "Time to fill",
-    unit: "days",
-    direction: "lower_better",
-    effectiveFrom: defStart,
-  })
-  const supportDef = definitionDraft({
-    metricId: "sup.resolution",
-    name: "Time to resolution",
-    unit: "hours",
-    direction: "lower_better",
-    effectiveFrom: defStart,
-  })
-
-  const engTeams = ["team-platform", "team-product", "team-data"]
-  const hrTeams = ["team-recruiting", "team-talent"]
-  const supportTeams = ["team-support-a", "team-support-b"]
+  const portfolio = investments(today, lastWeek, studies)
+  const definitionStart = addDays(weeks[0], -90)
 
   const base = defaultWorkspace()
   return {
     ...base,
     ...normalizePartial(existing),
-    name: existing?.name?.trim() || "Meridian workspace",
+    name: existing?.name?.trim() || `${DEMO_COMPANY} workspace`,
+    company: DEMO_COMPANY,
     renewalLeadDays: existing?.renewalLeadDays ?? DEFAULT_RENEWAL_LEAD_DAYS,
     teams: roster,
-    investments: investments(today),
+    investments: portfolio,
     benchmarkPeers: samplePeers(),
     contributeBenchmarks: true,
-    streams: [
-      {
-        id: "stream-eng",
-        name: "Engineering outcomes",
-        functionId: "engineering",
-        teamIds: engTeams,
-        metricIds: ["eng.cycle_time"],
-        definitions: [engDef],
-        retentionWeeks: DEFAULT_STREAM_RETENTION_WEEKS,
-        weeks: makeStreamWeeks({
-          teamIds: engTeams,
-          metricId: "eng.cycle_time",
-          definitionVersionId: engDef.versionId,
-          start,
-          count: 20,
-          baseline: 46,
-          noise: 0.4,
-          useShare: 0.55,
-        }),
-      },
-      {
-        id: "stream-hr",
-        name: "Recruiting outcomes",
-        functionId: "hr",
-        teamIds: hrTeams,
-        metricIds: ["hr.time_to_fill"],
-        definitions: [hrDef],
-        retentionWeeks: DEFAULT_STREAM_RETENTION_WEEKS,
-        weeks: makeStreamWeeks({
-          teamIds: hrTeams,
-          metricId: "hr.time_to_fill",
-          definitionVersionId: hrDef.versionId,
-          start,
-          count: 16,
-          baseline: 38,
-          noise: 0.6,
-          useShare: 0.4,
-        }),
-      },
-      {
-        id: "stream-support",
-        name: "Support outcomes",
-        functionId: "support",
-        teamIds: supportTeams,
-        metricIds: ["sup.resolution"],
-        definitions: [supportDef],
-        retentionWeeks: DEFAULT_STREAM_RETENTION_WEEKS,
-        weeks: makeStreamWeeks({
-          teamIds: supportTeams,
-          metricId: "sup.resolution",
-          definitionVersionId: supportDef.versionId,
-          start,
-          count: 16,
-          baseline: 18,
-          noise: 0.4,
-          useShare: 0.5,
-        }),
-      },
-    ],
+    streams: FUNCTIONS.map((functionId) =>
+      buildStream({ functionId, roster, investments: portfolio, studies, weeks, definitionStart }),
+    ),
     kestrelTokensUsed: existing?.kestrelTokensUsed ?? 0,
     privacyFloor: existing?.privacyFloor ?? 5,
     practicalEffectPct: existing?.practicalEffectPct ?? 10,

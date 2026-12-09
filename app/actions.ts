@@ -19,7 +19,7 @@ import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@
 import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
 import { getStudy, getWorkspace, removeStudy, resetDemos, saveStudy, saveWorkspace } from "@/lib/store"
 import { connectableSources } from "@/lib/connectors"
-import { normalizeWorkspace } from "@/lib/workspace"
+import { investmentTeamIds, normalizeWorkspace } from "@/lib/workspace"
 import { templateMetric, toMetric } from "@/lib/templates"
 import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type SectionId, type Study, type StudyDesign } from "@/lib/types"
 
@@ -87,30 +87,42 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
     : null
   if (investment) {
     study.portfolioInvestmentId = investment.id
+    study.company = workspace.company
     study.owner = investment.owner || study.owner
     study.weeklyLoadedCost = investment.seats > 0 ? Math.round(investment.costAnnual / 52) : study.weeklyLoadedCost
-    const roster = workspace.teams.filter((team) => investment.teamIds.includes(team.id))
+    const ids = investmentTeamIds(investment)
+    const roster = ids
+      .map((id) => workspace.teams.find((team) => team.id === id))
+      .filter((team): team is NonNullable<typeof team> => team != null)
     if (roster.length > 0) {
-      study.teams = roster.map((team, index) => ({
-        id: team.id,
-        name: team.name,
-        roleId: `role-${team.id}`,
-        headcount: team.headcount,
-        arm: index === 0 ? "treatment" : "unassigned",
-      }))
-      study.roles = roster.map((team) => ({
-        id: `role-${team.id}`,
-        title: team.roleTitle || team.name,
-        headcount: team.headcount,
-        onetCode: team.onetCode ?? null,
-        onetTitle: null,
-        confidence: team.onetCode ? 1 : 0,
-        tasks: [],
-        reviewed: Boolean(team.onetCode),
-        autoMapped: Boolean(team.onetCode),
-        overridden: false,
-        mapSource: team.onetCode ? ("onet" as const) : null,
-      }))
+      const roles = new Map<string, Study["roles"][number]>()
+      study.teams = roster.map((team) => {
+        const title = team.roleTitle || team.name
+        const roleId = `role-${slug(title)}`
+        const role = roles.get(roleId) ?? {
+          id: roleId,
+          title,
+          headcount: 0,
+          onetCode: team.onetCode ?? null,
+          onetTitle: null,
+          confidence: team.onetCode ? 1 : 0,
+          tasks: [],
+          reviewed: Boolean(team.onetCode),
+          autoMapped: Boolean(team.onetCode),
+          overridden: false,
+          mapSource: team.onetCode ? ("onet" as const) : null,
+        }
+        role.headcount += team.headcount
+        roles.set(roleId, role)
+        return {
+          id: team.id,
+          name: team.name,
+          roleId,
+          headcount: team.headcount,
+          arm: investment.rolloutTeamIds.includes(team.id) ? ("treatment" as const) : ("control" as const),
+        }
+      })
+      study.roles = [...roles.values()]
     }
   }
 
@@ -119,7 +131,7 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
   if (investment) {
     const streams = matchingStreamsForTeams(
       workspace,
-      investment.teamIds,
+      investmentTeamIds(investment),
       study.primaryMetricId ? [study.primaryMetricId] : undefined,
     )
     const stream = streams[0]

@@ -33,23 +33,19 @@ export function weeksFrom(start: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => addDays(start, i * 7))
 }
 
+/** The one display format for dates: Feb 7, 2027. */
 export function shortDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00Z`)
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`)
   return d.toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
+    year: "numeric",
     timeZone: "UTC",
   })
 }
 
 export function longDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00Z`)
-  return d.toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  })
+  return shortDate(iso)
 }
 
 export function isPre(period: string, rollout: string): boolean {

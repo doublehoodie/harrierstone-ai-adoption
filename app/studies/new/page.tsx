@@ -2,15 +2,17 @@ import { NewStudyForm } from "@/components/client"
 import { matchingStreamsForTeams } from "@/lib/always-on"
 import { todayISO } from "@/lib/dates"
 import { getWorkspace } from "@/lib/store"
+import { investmentTeamIds } from "@/lib/workspace"
 
 export default async function NewStudyPage({ searchParams }: { searchParams: Promise<{ investment?: string }> }) {
   const { investment: investmentId } = await searchParams
   const workspace = getWorkspace()
   const investment = workspace.investments.find((item) => item.id === investmentId) ?? null
-  const streams = investment ? matchingStreamsForTeams(workspace, investment.teamIds) : []
-  const teamNames = investment
-    ? workspace.teams.filter((team) => investment.teamIds.includes(team.id)).map((team) => team.name)
-    : []
+  const teamIds = investment ? investmentTeamIds(investment) : []
+  const streams = investment ? matchingStreamsForTeams(workspace, teamIds) : []
+  const names = (ids: string[]) => ids.map((id) => workspace.teams.find((team) => team.id === id)?.name ?? id)
+  const firstNames = investment ? names(investment.rolloutTeamIds) : []
+  const waitingNames = investment ? names(investment.waitingTeamIds) : []
 
   return (
     <div className="shell py-10">
@@ -26,11 +28,11 @@ export default async function NewStudyPage({ searchParams }: { searchParams: Pro
           <p className="kicker">From portfolio</p>
           <p className="text-sm">
             {investment.tool} · {investment.vendor} · {investment.seats ? `${investment.seats} seats · ` : ""}
-            {teamNames.join(", ") || "teams TBD"}
+            first: {firstNames.join(", ") || "none"} · held back: {waitingNames.join(", ") || "none"}
           </p>
           <p className="text-sm text-muted">
             {streams.length > 0
-              ? `Matching baseline stream: ${streams.map((item) => item.name).join(", ")}. Eligible weeks can attach when the canvas opens.`
+              ? `Matching baseline stream: ${streams.map((item) => item.name).join(", ")}. Eligible weeks attach for both groups when the canvas opens.`
               : "No matching always-on baseline for these teams yet. The study can still capture a baseline forward."}
           </p>
         </div>
@@ -42,6 +44,7 @@ export default async function NewStudyPage({ searchParams }: { searchParams: Pro
             investment
               ? {
                   id: investment.id,
+                  company: workspace.company,
                   tool: investment.tool,
                   vendor: investment.vendor,
                   kind: investment.kind,
@@ -49,11 +52,11 @@ export default async function NewStudyPage({ searchParams }: { searchParams: Pro
                   seats: investment.seats,
                   costAnnual: investment.costAnnual,
                   owner: investment.owner,
-                  teamIds: investment.teamIds,
+                  teamIds,
                   name: investment.name,
                   hasBaseline: streams.length > 0,
                   baselineNames: streams.map((item) => item.name),
-                  teamNames,
+                  teamNames: [...firstNames, ...waitingNames],
                 }
               : null
           }

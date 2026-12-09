@@ -6,15 +6,17 @@ import { RenewalRail } from "@/components/renewal-rail"
 import {
   daysUntil,
   investmentStudyStatus,
+  investmentUse,
   matchingStreamsForTeams,
   renewalDueSoon,
+  USE_WINDOW_WEEKS,
   type InvestmentStudyStatus,
 } from "@/lib/always-on"
 import { shortDate, todayISO } from "@/lib/dates"
 import { formatMoney, formatPct } from "@/lib/format"
 import { getStudy, getWorkspace, listStudies } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
-import type { PortfolioInvestment } from "@/lib/workspace"
+import { investmentTeamIds, type PortfolioInvestment, type Workspace } from "@/lib/workspace"
 
 export default async function PortfolioPage({
   searchParams,
@@ -87,7 +89,7 @@ export default async function PortfolioPage({
                 <Link
                   key={investment.id}
                   href={`/rollouts?investment=${investment.id}${filter === "all" ? "" : `&filter=${filter}`}`}
-                  className={active ? "study-pick active" : "study-pick"}
+                  className={active ? "study-pick portfolio-pick active" : "study-pick portfolio-pick"}
                   aria-current={active ? "page" : undefined}
                 >
                   <span className="status">
@@ -96,7 +98,7 @@ export default async function PortfolioPage({
                   </span>
                   <span className="study-pick-name">{investment.tool}</span>
                   <span className="study-pick-meta">
-                    {investment.vendor} · {FUNCTION_LABEL[investment.functionId]} · renews {investment.renewalDate}
+                    {investment.vendor} · {FUNCTION_LABEL[investment.functionId]} · renews {shortDate(investment.renewalDate)}
                   </span>
                   {renewalDueSoon(investment, workspace.renewalLeadDays) && (
                     <span className="study-pick-chain">Renewal within {workspace.renewalLeadDays} days</span>
@@ -112,12 +114,10 @@ export default async function PortfolioPage({
           <div className="study-content stack">
             {selected ? (
               <InvestmentDetail
+                workspace={workspace}
                 investment={selected.investment}
                 status={selected.status}
                 studyName={selected.study?.name ?? null}
-                streams={matchingStreamsForTeams(workspace, selected.investment.teamIds)}
-                leadDays={workspace.renewalLeadDays}
-                teamNames={workspace.teams.filter((team) => selected.investment.teamIds.includes(team.id)).map((team) => team.name)}
               />
             ) : (
               <p className="text-sm text-muted">No investments match this filter.</p>
@@ -130,65 +130,100 @@ export default async function PortfolioPage({
 }
 
 function InvestmentDetail({
+  workspace,
   investment,
   status,
   studyName,
-  streams,
-  leadDays,
-  teamNames,
 }: {
+  workspace: Workspace
   investment: PortfolioInvestment
   status: InvestmentStudyStatus
   studyName: string | null
-  streams: ReturnType<typeof matchingStreamsForTeams>
-  leadDays: number
-  teamNames: string[]
 }) {
+  const leadDays = workspace.renewalLeadDays
+  const streams = matchingStreamsForTeams(workspace, investmentTeamIds(investment))
+  const names = (ids: string[]) =>
+    ids.map((id) => workspace.teams.find((team) => team.id === id)?.name ?? id).join(", ") || "none"
+  const use = investmentUse(workspace, investment)
+  const startHref = `/studies/new?investment=${investment.id}`
+  const training = investment.kind === "training"
+
   return (
     <section className="card stack">
       <p className="kicker">{investment.vendor}</p>
       <h2 className="screen-title">{investment.tool}</h2>
       <p className="text-sm text-muted">{investment.name}</p>
       <div className="grid-2">
-        <Fact label="Seats" value={investment.seats ? String(investment.seats) : "—"} />
+        <Fact label={training ? "Trained" : "Seats"} value={seatsLine(investment, use)} />
         <Fact label="Annual cost" value={formatMoney(investment.costAnnual)} />
         <Fact label="Spend YTD" value={formatMoney(investment.spendYtd)} />
         <Fact
-          label="Use vs bar"
-          value={
-            investment.useShare == null
-              ? "Not on file"
-              : `${formatPct(investment.useShare)} (bar ${formatPct(investment.useThreshold)})`
-          }
+          label={training ? "Completed vs bar" : "Use vs bar"}
+          value={use.share == null ? "Not on file" : `${formatPct(use.share)} (bar ${formatPct(investment.useThreshold)})`}
         />
         <Fact label="Owner" value={investment.owner} />
-        <Fact label="Renewal" value={investment.renewalDate} />
+        <Fact label="Live since" value={shortDate(investment.goLiveDate)} />
+        <Fact label="Renewal" value={shortDate(investment.renewalDate)} />
       </div>
       <p className="text-sm">
-        Teams: {teamNames.join(", ") || "None linked"}. Use and spend here are context only — they do not decide keep, expand, or cut.
+        {training ? `Trained: ${names(investment.rolloutTeamIds)}.` : `First: ${names(investment.rolloutTeamIds)} · waits: ${names(investment.waitingTeamIds)}.`}{" "}
+        Use is the headcount-weighted average of the last {USE_WINDOW_WEEKS} weeks on the baseline stream. Use and spend are context only — they do not decide keep, expand, or cut.
       </p>
       <p className="text-sm">
         Study status: <strong>{statusLabel(status)}</strong>
         {studyName ? ` · ${studyName}` : ""}.
-        {streams.length > 0
-          ? ` Matching baseline stream: ${streams.map((item) => item.name).join(", ")}.`
-          : " No matching always-on baseline for these teams yet."}
+        {streams.length > 0 ? (
+          <>
+            {" "}
+            Baseline stream:{" "}
+            <Link className="underline" href={`/baseline?investment=${investment.id}`}>
+              {streams.map((item) => item.name).join(", ")}
+            </Link>
+            .
+          </>
+        ) : (
+          " No matching always-on baseline for these teams yet."
+        )}
       </p>
       {renewalDueSoon(investment, leadDays) && (
         <div className="callout">
           <p className="callout-title">Renewal within {leadDays} days</p>
-          <p>Start a study now so the decision is on file before the contract turns over.</p>
+          {investment.studyId ? (
+            <p>Read the study before the contract turns over.</p>
+          ) : (
+            <>
+              <p>Start a study now so the decision is on file before the contract turns over.</p>
+              <div className="row mt-2">
+                <Link className="btn" href={startHref}>
+                  Start a study
+                </Link>
+              </div>
+            </>
+          )}
         </div>
       )}
-      {investment.studyId && (
-        <div className="row">
+      <div className="row">
+        {investment.studyId ? (
           <Link className="btn btn-ghost" href={`/studies/${investment.studyId}`}>
             Open study
           </Link>
-        </div>
-      )}
+        ) : (
+          !renewalDueSoon(investment, leadDays) && (
+            <Link className="btn" href={startHref}>
+              Start a study
+            </Link>
+          )
+        )}
+      </div>
     </section>
   )
+}
+
+function seatsLine(investment: PortfolioInvestment, use: ReturnType<typeof investmentUse>): string {
+  if (investment.kind === "agent") return "Agent · no seats"
+  const total = investment.seats || use.people
+  if (use.used == null) return String(total)
+  return investment.kind === "training" ? `${total} · ${use.used} completed` : `${total} · ${use.used} used`
 }
 
 function Fact({ label, value }: { label: string; value: string }) {

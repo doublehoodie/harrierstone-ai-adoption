@@ -1,4 +1,4 @@
-import { addDays, mondayOf, todayISO, weeksFrom } from "./dates"
+import { addDays, mondayOf, todayISO } from "./dates"
 import { rolloutFinished } from "./progress"
 import type { Direction, OutcomePoint, Study, UsagePoint } from "./types"
 import {
@@ -7,6 +7,7 @@ import {
   type BenchmarkPeer,
   type MetricDefinitionVersion,
   type PortfolioInvestment,
+  type StreamUseWeek,
   type StreamWeek,
   type Workspace,
 } from "./workspace"
@@ -124,21 +125,23 @@ export function attachStreamBaseline(
     value: week.value,
     n: Math.max(5, study.teams.find((team) => team.id === week.teamId)?.headcount ?? 5),
   }))
-  const usage: UsagePoint[] = baseline
-    .filter((week) => week.useShare != null)
-    .map((week) => {
-      const headcount = study.teams.find((team) => team.id === week.teamId)?.headcount ?? 5
-      const active = Math.round(headcount * (week.useShare ?? 0))
-      return {
-        period: week.weekStart,
-        teamId: week.teamId,
-        activeUsers: active,
-        sessionsPerUser: 4,
-        breadth: 0.5,
-        seatCost: 0,
-        tokenCost: 0,
-      }
-    })
+  const baselineKeys = new Set(baseline.map((week) => `${week.weekStart}:${week.teamId}`))
+  const usage: UsagePoint[] = study.portfolioInvestmentId
+    ? stream.use
+        .filter((row) => row.investmentId === study.portfolioInvestmentId && baselineKeys.has(`${row.weekStart}:${row.teamId}`))
+        .map((row) => {
+          const headcount = study.teams.find((team) => team.id === row.teamId)?.headcount ?? 5
+          return {
+            period: row.weekStart,
+            teamId: row.teamId,
+            activeUsers: Math.round(headcount * row.share),
+            sessionsPerUser: 4,
+            breadth: 0.5,
+            seatCost: 0,
+            tokenCost: 0,
+          }
+        })
+    : []
 
   // Replace overlapping periods for this metric; keep other metrics.
   const keepOutcomes = study.outcomes.filter(
@@ -167,6 +170,51 @@ export function attachStreamBaseline(
 export function trimStreamRetention(stream: BaselineStream, today = todayISO()): void {
   const keepFrom = addDays(mondayOf(today), -(stream.retentionWeeks - 1) * 7)
   stream.weeks = stream.weeks.filter((week) => week.weekStart >= keepFrom)
+  stream.use = stream.use.filter((row) => row.weekStart >= keepFrom)
+}
+
+/** Weeks the portfolio averages use over. */
+export const USE_WINDOW_WEEKS = 4
+
+function useRows(workspace: Workspace, investmentId: string): StreamUseWeek[] {
+  return workspace.streams.flatMap((stream) => stream.use.filter((row) => row.investmentId === investmentId))
+}
+
+function latestWeeks(rows: StreamUseWeek[], count: number): Set<string> {
+  return new Set([...new Set(rows.map((row) => row.weekStart))].sort().slice(-count))
+}
+
+/** One team's use of one investment, averaged over its latest weeks on file. */
+export function teamUse(workspace: Workspace, investmentId: string, teamId: string, weeks = USE_WINDOW_WEEKS): number | null {
+  const rows = useRows(workspace, investmentId).filter((row) => row.teamId === teamId)
+  const keep = latestWeeks(rows, weeks)
+  const kept = rows.filter((row) => keep.has(row.weekStart))
+  if (kept.length === 0) return null
+  return kept.reduce((sum, row) => sum + row.share, 0) / kept.length
+}
+
+/** Headcount-weighted use across the first-wave teams over the latest weeks on file. */
+export function investmentUse(
+  workspace: Workspace,
+  investment: PortfolioInvestment,
+  weeks = USE_WINDOW_WEEKS,
+): { share: number | null; used: number | null; people: number } {
+  const headcount = new Map(workspace.teams.map((team) => [team.id, team.headcount]))
+  const people = investment.rolloutTeamIds.reduce((sum, id) => sum + (headcount.get(id) ?? 0), 0)
+  const first = new Set(investment.rolloutTeamIds)
+  const rows = useRows(workspace, investment.id).filter((row) => first.has(row.teamId))
+  const keep = latestWeeks(rows, weeks)
+  let weighted = 0
+  let weight = 0
+  for (const row of rows) {
+    if (!keep.has(row.weekStart)) continue
+    const size = headcount.get(row.teamId) ?? 0
+    weighted += size * row.share
+    weight += size
+  }
+  if (weight === 0) return { share: null, used: null, people }
+  const share = weighted / weight
+  return { share, used: Math.round(share * people), people }
 }
 
 export function mainRolloutOnet(study: Study): string | null {
@@ -251,33 +299,4 @@ export function definitionDraft(input: {
   }
 }
 
-export function makeStreamWeeks(input: {
-  teamIds: string[]
-  metricId: string
-  definitionVersionId: string
-  start: string
-  count: number
-  baseline: number
-  noise: number
-  useShare?: number
-}): StreamWeek[] {
-  const weeks = weeksFrom(mondayOf(input.start), input.count)
-  const rows: StreamWeek[] = []
-  for (const weekStart of weeks) {
-    for (const teamId of input.teamIds) {
-      const wobble = ((teamId.length + weekStart.charCodeAt(8)) % 7) - 3
-      rows.push({
-        weekStart,
-        teamId,
-        metricId: input.metricId,
-        definitionVersionId: input.definitionVersionId,
-        value: Math.round((input.baseline + wobble * input.noise) * 10) / 10,
-        useShare: input.useShare,
-        recordedAt: `${weekStart}T18:00:00.000Z`,
-      })
-    }
-  }
-  return rows
-}
-
-export type { BaselineStream, BenchmarkPeer, MetricDefinitionVersion, PortfolioInvestment, StreamWeek }
+export type { BaselineStream, BenchmarkPeer, MetricDefinitionVersion, PortfolioInvestment, StreamUseWeek, StreamWeek }

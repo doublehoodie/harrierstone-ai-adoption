@@ -11,42 +11,47 @@ export function streamColor(index: number): string {
 
 export type StreamSeriesPoint = {
   period: string
-  teams: { id: string; name: string; value: number }[]
+  teams: { id: string; value: number }[]
 }
 
-/** Live weekly series. Legend and lines select a team. */
+export type StreamLine = { id: string; name: string; waiting: boolean }
+
+/** Live weekly series. First-wave teams are solid, waiting teams dashed. Legend and lines select a team. */
 export function StreamChart({
   series,
+  lines,
   unit,
   label,
+  marker,
   selectedId,
   onSelect,
 }: {
   series: StreamSeriesPoint[]
+  lines: StreamLine[]
   unit: string
   label: string
+  marker: { period: string; label: string } | null
   selectedId: string | null
   onSelect: (teamId: string) => void
 }) {
   if (series.length < 2) return <p className="text-sm text-muted">Not enough weeks on the stream yet.</p>
 
   const width = 720
-  const height = 240
-  const pad = { l: 48, r: 12, t: 16, b: 36 }
+  const height = 250
+  const pad = { l: 52, r: 12, t: 26, b: 36 }
   const values = series.flatMap((point) => point.teams.map((team) => team.value))
   const min = Math.min(...values)
   const max = Math.max(...values)
-  const span = max - min || Math.abs(max) || 1
-  const yMin = min - span * 0.12
-  const yMax = max + span * 0.12
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+  const floorSpan = Math.abs(mean) * 0.15 || 1
+  const edge = (max - min) * 0.08
+  const yMin = Math.min(min - edge, mean - floorSpan)
+  const yMax = Math.max(max + edge, mean + floorSpan)
   const y = (value: number) => pad.t + (1 - (value - yMin) / (yMax - yMin)) * (height - pad.t - pad.b)
   const x = (index: number) => pad.l + (index / (series.length - 1)) * (width - pad.l - pad.r)
   const ticks = [yMax, (yMax + yMin) / 2, yMin]
-  const teamIds = [...new Set(series.flatMap((point) => point.teams.map((team) => team.id)))]
-  const names = new Map<string, string>()
-  for (const point of series) {
-    for (const team of point.teams) names.set(team.id, team.name)
-  }
+  const markerIndex = marker ? series.findIndex((point) => point.period >= marker.period) : -1
+  const markerX = markerIndex >= 0 ? x(markerIndex) : null
 
   return (
     <div className="stack" style={{ gap: "0.55rem" }}>
@@ -59,11 +64,25 @@ export function StreamChart({
             </text>
           </g>
         ))}
-        {teamIds.map((teamId, colorIndex) => {
+        {marker && markerX != null && (
+          <g>
+            <line x1={markerX} x2={markerX} y1={pad.t - 6} y2={height - pad.b} stroke="#1c1916" strokeDasharray="2 3" />
+            <text
+              x={markerX + (markerX > width * 0.7 ? -6 : 6)}
+              y={pad.t - 10}
+              textAnchor={markerX > width * 0.7 ? "end" : "start"}
+              fontSize="11"
+              fill="#1c1916"
+            >
+              {marker.label}
+            </text>
+          </g>
+        )}
+        {lines.map((line, colorIndex) => {
           let path = ""
           let drawing = false
           series.forEach((point, index) => {
-            const row = point.teams.find((team) => team.id === teamId)
+            const row = point.teams.find((team) => team.id === line.id)
             if (!row) {
               drawing = false
               return
@@ -72,17 +91,18 @@ export function StreamChart({
             drawing = true
           })
           if (!path.trim()) return null
-          const active = selectedId == null || selectedId === teamId
+          const active = selectedId == null || selectedId === line.id
           return (
             <path
-              key={teamId}
+              key={line.id}
               d={path.trim()}
               fill="none"
               stroke={streamColor(colorIndex)}
-              strokeWidth={selectedId === teamId ? 3.2 : 2.2}
+              strokeWidth={selectedId === line.id ? 3.2 : 2.2}
+              strokeDasharray={line.waiting ? "6 4" : undefined}
               opacity={active ? 1 : 0.28}
               style={{ cursor: "pointer" }}
-              onClick={() => onSelect(teamId)}
+              onClick={() => onSelect(line.id)}
             />
           )
         })}
@@ -94,20 +114,22 @@ export function StreamChart({
         </text>
       </svg>
       <div className="row" style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-        {teamIds.map((teamId, colorIndex) => {
+        {lines.map((line, colorIndex) => {
           const color = streamColor(colorIndex)
-          const on = selectedId === teamId
+          const on = selectedId === line.id
           return (
             <button
-              key={teamId}
+              key={line.id}
               type="button"
               className={on ? "stream-legend on" : "stream-legend"}
               style={{ color }}
               aria-pressed={on}
-              onClick={() => onSelect(teamId)}
+              onClick={() => onSelect(line.id)}
             >
-              <span aria-hidden style={{ width: 12, height: 3, background: color, display: "inline-block" }} />
-              {names.get(teamId) ?? teamId}
+              <svg aria-hidden width="16" height="4">
+                <line x1="0" x2="16" y1="2" y2="2" stroke={color} strokeWidth="3" strokeDasharray={line.waiting ? "4 3" : undefined} />
+              </svg>
+              {line.name}
             </button>
           )
         })}

@@ -8,7 +8,7 @@ import { buildDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 13
+const VERSION = 14
 const DEMO_ORDER = ["meridian", "northwind", "brightline", "halcyon", "lumen", "keel"]
 
 interface DB {
@@ -58,25 +58,32 @@ export function readDb(): DB {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as DB
     if (!parsed || parsed.version !== VERSION || !Array.isArray(parsed.studies)) {
       const user = Array.isArray(parsed?.studies) ? parsed.studies.filter((study) => !study.demo) : []
+      const demos = buildDemos()
       const next = {
         version: VERSION,
-        studies: [...buildDemos(), ...user],
-        workspace: buildDemoWorkspace(parsed?.workspace),
+        studies: [...demos, ...user],
+        workspace: buildDemoWorkspace(parsed?.workspace, demos),
       }
       writeDb(next)
       return next
     }
     memory = parsed
     if (!memory.workspace?.investments?.length) {
-      memory.workspace = buildDemoWorkspace(memory.workspace)
+      memory.workspace = buildDemoWorkspace(memory.workspace, demoStudies(memory))
       writeDb(memory)
     }
     return memory
   } catch {
-    const next = { version: VERSION, studies: buildDemos(), workspace: buildDemoWorkspace() }
+    const demos = buildDemos()
+    const next = { version: VERSION, studies: demos, workspace: buildDemoWorkspace(undefined, demos) }
     writeDb(next)
     return next
   }
+}
+
+function demoStudies(db: DB): Study[] {
+  const demos = db.studies.filter((study) => study.demo)
+  return demos.length > 0 ? demos : buildDemos()
 }
 
 function normalizeStudy(study: Study): Study {
@@ -125,13 +132,14 @@ export function removeStudy(id: string): void {
 export function resetDemos(): void {
   const db = readDb()
   const own = db.studies.filter((study) => !study.demo)
-  writeDb({ version: VERSION, studies: [...buildDemos(), ...own], workspace: buildDemoWorkspace(db.workspace) })
+  const demos = buildDemos()
+  writeDb({ version: VERSION, studies: [...demos, ...own], workspace: buildDemoWorkspace(db.workspace, demos) })
 }
 
 export function getWorkspace(): Workspace {
   const db = readDb()
   if (!db.workspace?.investments?.length) {
-    db.workspace = buildDemoWorkspace(db.workspace)
+    db.workspace = buildDemoWorkspace(db.workspace, demoStudies(db))
     writeDb(db)
   }
   return normalizeWorkspace(db.workspace)

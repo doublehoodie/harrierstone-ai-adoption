@@ -14,6 +14,7 @@ export interface WorkspaceTeam {
   id: string
   name: string
   headcount: number
+  functionId: FunctionId
   roleTitle?: string
   onetCode?: string | null
 }
@@ -35,9 +36,18 @@ export interface StreamWeek {
   metricId: string
   definitionVersionId: string
   value: number
-  /** Team-level use share 0–1 for this week, when collected. */
-  useShare?: number
   recordedAt: string
+}
+
+/**
+ * Team-level use of one investment in one week, 0–1. Seats: share of people active.
+ * Agent: share of eligible work items it handled. Training: share who completed it.
+ */
+export interface StreamUseWeek {
+  weekStart: string
+  teamId: string
+  investmentId: string
+  share: number
 }
 
 export interface BaselineStream {
@@ -48,6 +58,7 @@ export interface BaselineStream {
   metricIds: string[]
   definitions: MetricDefinitionVersion[]
   weeks: StreamWeek[]
+  use: StreamUseWeek[]
   retentionWeeks: number
 }
 
@@ -63,12 +74,18 @@ export interface PortfolioInvestment {
   costAnnual: number
   renewalDate: string
   owner: string
-  teamIds: string[]
-  /** Latest team-level use share against the bar; context only. */
-  useShare: number | null
+  goLiveDate: string
+  /** Teams that got the tool first. Training: the teams that were trained. */
+  rolloutTeamIds: string[]
+  /** Teams held back. They have no use on file. */
+  waitingTeamIds: string[]
   useThreshold: number
   spendYtd: number
   studyId: string | null
+}
+
+export function investmentTeamIds(investment: PortfolioInvestment): string[] {
+  return [...investment.rolloutTeamIds, ...investment.waitingTeamIds]
 }
 
 /** Anonymized peer effect for benchmarks. Demo peers are always sample data. */
@@ -87,6 +104,8 @@ export interface BenchmarkPeer {
 
 export interface Workspace {
   name: string
+  /** Company name new studies from the portfolio carry. */
+  company: string
   privacyFloor: number
   /** Whole percent, 1 to 80. New rollouts copy this into the study. */
   practicalEffectPct: number
@@ -105,6 +124,7 @@ export interface Workspace {
 export function defaultWorkspace(): Workspace {
   return {
     name: "Workspace",
+    company: "Your company",
     privacyFloor: 5,
     practicalEffectPct: 10,
     connections: {},
@@ -134,6 +154,7 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
   }
   return {
     name: typeof value?.name === "string" && value.name.trim() ? value.name.trim() : base.name,
+    company: typeof value?.company === "string" && value.company.trim() ? value.company.trim() : base.company,
     privacyFloor: Number.isFinite(floor) ? Math.min(500, Math.max(5, Math.round(floor))) : base.privacyFloor,
     practicalEffectPct: Number.isFinite(effect) ? Math.min(80, Math.max(1, Math.round(effect))) : base.practicalEffectPct,
     connections,
@@ -143,6 +164,7 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
     streams: Array.isArray(value?.streams)
       ? value.streams.map((stream) => ({
           ...stream,
+          use: Array.isArray(stream.use) ? stream.use : [],
           retentionWeeks: stream.retentionWeeks || DEFAULT_STREAM_RETENTION_WEEKS,
         }))
       : base.streams,

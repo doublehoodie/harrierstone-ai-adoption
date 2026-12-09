@@ -424,6 +424,56 @@ function draw(mean: number, noise: number, seedText: string): number {
   return mean + gaussian(mulberry32(hashSeed(seedText))) * noise
 }
 
+/** A demo draw with the template's noise and rounding. */
+export function drawDemoMetric(metric: TemplateMetric, mean: number, seedText: string): number {
+  return roundMetric(metric, draw(mean, metric.demo.noise, seedText))
+}
+
+function weekOffset(study: Study, weekStart: string): number {
+  return Math.round(daysBetween(study.design.rolloutDate, weekStart) / 7)
+}
+
+/**
+ * The value the sample generator gives a study team in any week, with the same seed the
+ * study's stored rows use. Weeks the study stores return exactly the stored value.
+ */
+export function demoOutcomeValue(study: Study, teamId: string, metricId: string, weekStart: string): number | null {
+  const stored = study.outcomes.find((row) => row.period === weekStart && row.teamId === teamId && row.metricId === metricId)
+  if (stored) return stored.value
+  const metric = getTemplate(study.functionId).metrics.find((item) => item.id === metricId)
+  const team = study.teams.find((item) => item.id === teamId)
+  if (!metric || !team) return null
+  const offset = weekOffset(study, weekStart)
+  if (offset < 0) return drawDemoMetric(metric, metric.demo.baseline, `${study.id}:${team.id}:${metric.id}:pre:${offset + 8}`)
+  const shift = team.arm === "treatment" ? metric.demo.treatShift : team.arm === "control" ? metric.demo.controlShift : 0
+  return drawDemoMetric(metric, metric.demo.baseline + shift, `${study.id}:${team.id}:${metric.id}:post:${offset}`)
+}
+
+/**
+ * Team use of the study's tool in a week, 0–1, or null before rollout and for teams that wait.
+ * Seats: active people over headcount. Agent: units handled over eligible work items.
+ */
+export function demoUseShare(study: Study, teamId: string, weekStart: string): number | null {
+  const team = study.teams.find((item) => item.id === teamId)
+  if (!team || team.arm !== "treatment") return null
+  const offset = weekOffset(study, weekStart)
+  if (offset < 0 || team.headcount <= 0) return null
+  if (study.investmentKind === "agent") {
+    const denominator = study.metrics.find((item) => item.costDenominator)
+    if (!denominator) return null
+    const volume = demoOutcomeValue(study, teamId, denominator.id, weekStart)
+    if (volume == null || volume <= 0) return null
+    const eligible = denominator.perPerson ? volume * team.headcount : volume
+    const stored = study.agents.find((row) => row.period === weekStart && row.teamId === teamId)
+    const units = stored?.units ?? team.headcount * 8
+    return Math.round(Math.min(1, units / eligible) * 1000) / 1000
+  }
+  if (study.investmentKind === "training") return null
+  const stored = study.usage.find((row) => row.period === weekStart && row.teamId === teamId)
+  const active = stored?.activeUsers ?? Math.round(team.headcount * usageRate(study.id, team.id, offset))
+  return Math.round((active / team.headcount) * 1000) / 1000
+}
+
 function roundMetric(metric: TemplateMetric, value: number): number {
   const safe = metric.unit === "share" ? Math.min(1, Math.max(0, value)) : Math.max(0, value)
   if (metric.unit === "share") return Math.round(safe * 1000) / 1000
@@ -528,12 +578,16 @@ function buildDemo(input: DemoInput): Study {
   return study
 }
 
+/** The sample company every portfolio-linked study belongs to. */
+export const DEMO_COMPANY = "Meridian"
+
 export function buildDemos(): Study[] {
   const liveMonday = mondayOf(todayISO())
+  const endedRollout = addDays(liveMonday, -16 * 7)
   return [
     buildDemo({
       id: "meridian",
-      company: "Meridian",
+      company: DEMO_COMPANY,
       name: "Cursor for platform engineering",
       functionId: "engineering",
       investmentKind: "seats",
@@ -572,7 +626,7 @@ export function buildDemos(): Study[] {
     }),
     buildDemo({
       id: "brightline",
-      company: "Brightline",
+      company: DEMO_COMPANY,
       name: "Tier-1 resolution agent",
       functionId: "support",
       investmentKind: "agent",
@@ -580,35 +634,35 @@ export function buildDemos(): Study[] {
       summary: "An agent closes routine billing and orders tickets. Trust and logistics are specialist desks and are not candidates for it.",
       population: "Customer support",
       owner: "Head of Support",
-      rolloutDate: "2026-08-17",
+      rolloutDate: endedRollout,
       expandIntoControl: false,
       responseRate: 0.71,
     }),
     buildDemo({
       id: "halcyon",
-      company: "Halcyon",
-      name: "HR assistant pilot",
+      company: DEMO_COMPANY,
+      name: "ChatGPT Enterprise for recruiting and total rewards",
       functionId: "hr",
       investmentKind: "seats",
-      tool: "People Assistant",
+      tool: "ChatGPT Enterprise",
       summary: "A small pilot for recruiting and total rewards. People ops and learning are the comparison. The groups are small and the outcome is noisy.",
       population: "People team",
       owner: "CHRO",
-      rolloutDate: "2026-08-17",
+      rolloutDate: endedRollout,
       expandIntoControl: true,
       responseRate: 0.34,
     }),
     buildDemo({
       id: "lumen",
-      company: "Lumen",
-      name: "CRM writing assistant",
+      company: DEMO_COMPANY,
+      name: "Sales writing assistant",
       functionId: "sales",
       investmentKind: "seats",
-      tool: "Lumen Assist",
+      tool: "Sales writing assistant",
       summary: "A writing assistant for East and West. Central and public sector are the comparison. The question was whether win rate moved.",
       population: "Quota-carrying sales",
       owner: "VP Sales",
-      rolloutDate: "2026-08-17",
+      rolloutDate: endedRollout,
       expandIntoControl: true,
       responseRate: 0.52,
     }),

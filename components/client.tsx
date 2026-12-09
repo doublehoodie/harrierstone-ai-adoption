@@ -35,6 +35,7 @@ import {
 import { FieldConnectors } from "@/components/field-connectors"
 import { Status, UploadButton, useRunner } from "@/components/use-runner"
 import { sourcesFor } from "@/lib/connectors"
+import { shortDate } from "@/lib/dates"
 import { formatPct } from "@/lib/format"
 import { lockPhrase } from "@/lib/method"
 import {
@@ -70,7 +71,7 @@ export function ResetDemos() {
         className="btn btn-ghost"
         disabled={pending}
         onClick={() => {
-          if (!confirm("Reset the four demo studies? Studies you created stay.")) return
+          if (!confirm("Reset the six demo studies and the sample portfolio? Studies you created stay.")) return
           run(() => resetDemoStudies())
         }}
       >
@@ -88,6 +89,7 @@ export function NewStudyForm({
   defaultDate: string
   investment?: {
     id: string
+    company: string
     tool: string
     vendor: string
     kind: string
@@ -108,7 +110,7 @@ export function NewStudyForm({
   return (
     <form action={action} className="stack">
       <input type="hidden" name="rolloutDate" value={defaultDate} />
-      <input type="hidden" name="company" value="Your company" />
+      <input type="hidden" name="company" value={investment?.company || "Your company"} />
       <input type="hidden" name="owner" value={investment?.owner || "Study owner"} />
       <input
         type="hidden"
@@ -538,7 +540,7 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
         {countdown && mode === "forward" && <p className="text-sm">{countdown}</p>}
         {mode === "past" && (
           <p className="text-sm text-muted">
-            {weeks.pre > 0 ? `${weeks.pre} weeks from before ${study.design.rolloutDate} are on file.` : "Nothing from before the rollout date is on file yet."}
+            {weeks.pre > 0 ? `${weeks.pre} weeks from before ${shortDate(study.design.rolloutDate)} are on file.` : "Nothing from before the rollout date is on file yet."}
           </p>
         )}
         {shortFlag && <p className="text-sm">{shortFlag}</p>}
