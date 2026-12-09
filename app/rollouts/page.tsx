@@ -43,9 +43,6 @@ export default async function PortfolioPage({
         <div className="workspace-top justify-between">
           <div className="min-w-0">
             <h1 className="screen-title">Portfolio</h1>
-            <p className="screen-note">
-              Every AI investment in this workspace. Use and spend are context only — a keep / expand / cut comes from a study.
-            </p>
           </div>
           <div className="row">
             <Link href="/baseline" className="btn btn-ghost">
