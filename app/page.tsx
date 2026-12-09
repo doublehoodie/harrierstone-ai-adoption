@@ -5,6 +5,7 @@ import { HomeChrome } from "@/components/home-chrome"
 import { HomeJoin } from "@/components/home-join"
 import { Reveal } from "@/components/reveal"
 import { SiteFooter } from "@/components/site-footer"
+import { demoLocked } from "@/lib/demo-lock"
 
 export const metadata: Metadata = {
   title: "HarrierStone",
@@ -122,9 +123,11 @@ export default function LandingPage() {
 function Actions() {
   return (
     <div className="market-actions">
-      <Link href="/studies/meridian/canvas" className="market-link">
-        Demo
-      </Link>
+      {demoLocked() ? null : (
+        <Link href="/studies/meridian/canvas" className="market-link">
+          Demo
+        </Link>
+      )}
       <Link href="/contact" className="market-link">
         Talk with us
       </Link>

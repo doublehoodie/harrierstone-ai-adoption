@@ -3,6 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
+import { demoLocked } from "@/lib/demo-lock"
 
 /** Research, Contact, and Demo. Fixed at the top right of the marketing pages only. */
 export function CornerNav() {
@@ -26,7 +27,7 @@ export function CornerNav() {
     <nav className={`corner-nav no-print${onDark ? " on-dark" : ""}`} aria-label="Company">
       <Link href="/research">Research</Link>
       <Link href="/contact">Contact</Link>
-      <Link href="/studies/meridian/canvas">Demo</Link>
+      {demoLocked() ? null : <Link href="/studies/meridian/canvas">Demo</Link>}
     </nav>
   )
 }
