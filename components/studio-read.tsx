@@ -5,21 +5,36 @@ import { ChainView } from "@/components/chain-view"
 import { DecisionView } from "@/components/decision-view"
 import { WarRoom } from "@/components/war-room"
 import type { Report } from "@/lib/analysis"
+import { peerBenchmark, type BenchmarkResult } from "@/lib/always-on"
 import { modelHeading } from "@/lib/chain"
+import { formatChange, formatRange } from "@/lib/format"
 import { liveLabel, rolloutFinished, rolloutWindow, weekCounts } from "@/lib/progress"
 import type { Study } from "@/lib/types"
+import type { BenchmarkPeer } from "@/lib/workspace"
 
 /** Read mode: the study report. Live while the window is open; final when it has ended. */
-export function StudioRead({ study, report }: { study: Study; report: Report }) {
+export function StudioRead({
+  study,
+  report,
+  peers = [],
+  privacyFloor = 5,
+}: {
+  study: Study
+  report: Report
+  peers?: BenchmarkPeer[]
+  privacyFloor?: number
+}) {
   const finished = rolloutFinished(study)
   const ongoing = Boolean(liveLabel(study)) || (study.design.locked && !finished)
   const weeks = weekCounts(study)
   const window = rolloutWindow(study)
+  const benchmark = peerBenchmark(study, peers, privacyFloor)
 
   if (finished) {
     return (
       <div className="studio-read">
         <DecisionView study={study} report={report} reportPage />
+        <BenchmarkCard study={study} report={report} benchmark={benchmark} />
         <ModelHow study={study} />
       </div>
     )
@@ -60,6 +75,7 @@ export function StudioRead({ study, report }: { study: Study; report: Report }) 
             </p>
           </section>
         )}
+        <BenchmarkCard study={study} report={report} benchmark={benchmark} />
         <ModelHow study={study} />
       </div>
     )
@@ -85,6 +101,53 @@ export function StudioRead({ study, report }: { study: Study; report: Report }) 
         </section>
       )}
     </div>
+  )
+}
+
+function BenchmarkCard({
+  study,
+  report,
+  benchmark,
+}: {
+  study: Study
+  report: Report
+  benchmark: BenchmarkResult
+}) {
+  const primary = report.primary
+  return (
+    <section className="card stack" aria-label="Benchmarks">
+      <div className="row justify-between" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+        <h2 className="font-semibold">Peer range</h2>
+        {benchmark.status === "ok" && <span className="pill pill-amber">{benchmark.label}</span>}
+      </div>
+      <p className="text-sm">
+        Your result
+        {primary?.did == null
+          ? " is not on file yet."
+          : ` for ${primary.name}: ${formatChange(primary.did, primary.unit)}${
+              primary.ciLow != null && primary.ciHigh != null
+                ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})`
+                : ""
+            }.`}
+      </p>
+      {benchmark.status === "ok" ? (
+        <p className="text-sm">
+          <strong>{benchmark.label}.</strong> Across {benchmark.companies} anonymized companies with the same metric definition and the same main O*NET role, peer changes sit between{" "}
+          {formatChange(benchmark.low, benchmark.unit)} and {formatChange(benchmark.high, benchmark.unit)} (mid {formatChange(benchmark.mid, benchmark.unit)}). Ranges only — no company names.
+        </p>
+      ) : (
+        <p className="text-sm text-muted">{benchmark.reason}</p>
+      )}
+      {study.baselineFromStream && (
+        <p className="text-sm text-muted">
+          Baseline from stream {study.baselineFromStream.streamName}
+          {study.baselineFromStream.definitionVersionId
+            ? ` · definition ${study.baselineFromStream.definitionVersionId}`
+            : ""}
+          {study.baselineFromStream.weeksAttached ? ` · ${study.baselineFromStream.weeksAttached} weeks attached` : ""}.
+        </p>
+      )}
+    </section>
   )
 }
 

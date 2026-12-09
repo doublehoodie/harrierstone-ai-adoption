@@ -29,10 +29,13 @@ export function Shell() {
         ) : (
           <nav className="flex items-center gap-5 text-sm" aria-label="Product">
             <Link href="/rollouts" className="text-muted hover:text-ink">
-              Rollouts
+              Portfolio
+            </Link>
+            <Link href="/baseline" className="text-muted hover:text-ink">
+              Baseline
             </Link>
             <Link href="/studies/new" className="text-muted hover:text-ink">
-              New rollout
+              New study
             </Link>
             <Link href="/settings" className="nav-icon-link" aria-label="Settings">
               <Icon name="settings" size={18} />

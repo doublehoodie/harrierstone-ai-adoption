@@ -1,87 +1,149 @@
 import Link from "next/link"
-import { analyze, type Report } from "@/lib/analysis"
-import { ChartLegend, CompareChart } from "@/components/charts"
 import { ResetDemos } from "@/components/client"
-import { StudyMenu } from "@/components/study-menu"
-import { WarRoom } from "@/components/war-room"
-import { formatChange, formatRange, readingClass } from "@/lib/format"
-import { lockedBeforeGoLive } from "@/lib/method"
-import { liveLabel, rolloutPhase, rolloutWindow } from "@/lib/progress"
-import { statusLabel, statusTone, studyStatus } from "@/lib/status"
-import { listStudies } from "@/lib/store"
+import {
+  investmentStudyStatus,
+  matchingStreamsForTeams,
+  renewalDueSoon,
+  type InvestmentStudyStatus,
+} from "@/lib/always-on"
+import { formatMoney, formatPct } from "@/lib/format"
+import { getStudy, getWorkspace, listStudies } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
-import type { Study } from "@/lib/types"
+import type { PortfolioInvestment } from "@/lib/workspace"
 
-export default async function RolloutsPage({ searchParams }: { searchParams: Promise<{ study?: string }> }) {
-  const { study: requested } = await searchParams
+export default async function PortfolioPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ filter?: string; investment?: string }>
+}) {
+  const { filter: rawFilter, investment: requested } = await searchParams
+  const filter = parseFilter(rawFilter)
+  const workspace = getWorkspace()
   const studies = listStudies()
+  const studyById = new Map(studies.map((study) => [study.id, study]))
+
+  const rows = workspace.investments
+    .map((investment) => {
+      const study = investment.studyId ? studyById.get(investment.studyId) ?? getStudy(investment.studyId) : null
+      const status = investmentStudyStatus(investment, study)
+      return { investment, study, status }
+    })
+    .filter((row) => filter === "all" || row.status === filter)
+
   const selected =
-    studies.find((study) => study.id === requested) ??
-    studies.find((study) => study.openWeek) ??
-    studies.find((study) => liveLabel(study)) ??
-    [...studies].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
-  const report = selected ? analyze(selected) : null
-  const live = selected ? liveLabel(selected) : null
+    rows.find((row) => row.investment.id === requested) ??
+    rows.find((row) => renewalDueSoon(row.investment, workspace.renewalLeadDays)) ??
+    rows[0]
+
+  const renewing = workspace.investments.filter((item) => renewalDueSoon(item, workspace.renewalLeadDays))
 
   return (
     <div className="study-frame">
       <div className="shell study-frame-inner">
         <div className="workspace-top justify-between">
           <div className="min-w-0">
-            <h1 className="screen-title">Rollouts</h1>
-            <p className="screen-note">The open study stays on the right. Pick another one from the list.</p>
+            <h1 className="screen-title">Portfolio</h1>
+            <p className="screen-note">
+              Every AI investment in this workspace. Use and spend are context only — a keep / expand / cut comes from a study.
+            </p>
           </div>
-          <Link href="/studies/new" className="btn">
-            New rollout
-          </Link>
+          <div className="row">
+            <Link href="/baseline" className="btn btn-ghost">
+              Baseline streams
+            </Link>
+            <Link href="/studies/new" className="btn">
+              New study
+            </Link>
+          </div>
         </div>
+
+        {renewing.length > 0 && (
+          <section className="card stack" style={{ marginBottom: "1rem" }}>
+            <p className="kicker">Renewal calendar</p>
+            <h2 className="font-semibold">Due within {workspace.renewalLeadDays} days</h2>
+            <ul className="stack" style={{ gap: "0.65rem" }}>
+              {renewing.map((investment) => {
+                const streams = matchingStreamsForTeams(workspace, investment.teamIds)
+                return (
+                  <li key={investment.id} className="row justify-between" style={{ flexWrap: "wrap", gap: "0.5rem" }}>
+                    <div>
+                      <p className="font-semibold">{investment.tool}</p>
+                      <p className="text-sm text-muted">
+                        Renews {investment.renewalDate}
+                        {streams.length > 0 ? ` · Baseline ready (${streams.map((item) => item.name).join(", ")})` : " · No matching baseline stream yet"}
+                      </p>
+                    </div>
+                    <Link className="btn" href={`/studies/new?investment=${investment.id}`}>
+                      Start a study
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )}
+
         <div className="study-shell">
-          <nav className="study-nav" aria-label="Studies">
-            {studies.map((study) => {
-              const status = studyStatus(study)
-              const phase = rolloutPhase(study)
-              const active = study.id === selected?.id
-              const flag = study.pausedAt && status === "live" ? "Paused" : statusLabel(status)
-              const tone = statusTone(status)
+          <nav className="study-nav" aria-label="AI investments">
+            <div className="portfolio-filters" role="tablist" aria-label="Study status">
+              {(
+                [
+                  ["all", "All"],
+                  ["never", "Never studied"],
+                  ["live", "Study live"],
+                  ["ended", "Ended"],
+                ] as const
+              ).map(([id, label]) => (
+                <Link
+                  key={id}
+                  href={id === "all" ? "/rollouts" : `/rollouts?filter=${id}`}
+                  className={filter === id ? "btn" : "btn btn-ghost"}
+                  aria-current={filter === id ? "page" : undefined}
+                >
+                  {label}
+                </Link>
+              ))}
+            </div>
+            {rows.map(({ investment, status }) => {
+              const active = investment.id === selected?.investment.id
               return (
-                <div key={study.id} className={active ? "study-pick active" : "study-pick"}>
-                  <Link href={`/rollouts?study=${study.id}`} className="study-pick-link" aria-current={active ? "page" : undefined}>
-                    <span className="status">
-                      <span className={`status-dot ${tone}`} />
-                      {flag}
-                    </span>
-                    <span className="study-pick-name">{study.name}</span>
-                    <span className="study-pick-meta">
-                      {study.company} · {FUNCTION_LABEL[study.functionId]}
-                    </span>
-                    <span className="study-pick-chain">
-                      {[
-                        study.tool || "Investment",
-                        `${study.teams.filter((team) => team.arm === "treatment").length} groups`,
-                        study.metrics.find((metric) => metric.id === study.primaryMetricId)?.name ?? "Outcome",
-                        "Verdict",
-                      ].join(" → ")}
-                    </span>
-                  </Link>
-                  <StudyMenu studyId={study.id} name={study.name} phase={phase} canDelete />
-                </div>
+                <Link
+                  key={investment.id}
+                  href={`/rollouts?investment=${investment.id}${filter === "all" ? "" : `&filter=${filter}`}`}
+                  className={active ? "study-pick active" : "study-pick"}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <span className="status">
+                    <span className={`status-dot ${statusTone(status)}`} />
+                    {statusLabel(status)}
+                  </span>
+                  <span className="study-pick-name">{investment.tool}</span>
+                  <span className="study-pick-meta">
+                    {investment.vendor} · {FUNCTION_LABEL[investment.functionId]} · renews {investment.renewalDate}
+                  </span>
+                  {renewalDueSoon(investment, workspace.renewalLeadDays) && (
+                    <span className="study-pick-chain">Renewal within {workspace.renewalLeadDays} days</span>
+                  )}
+                </Link>
               )
             })}
             <div className="mt-4">
               <ResetDemos />
             </div>
           </nav>
+
           <div className="study-content stack">
-            {selected && report && live && <WarRoom study={selected} report={report} home />}
-            {selected && report && !live && <FinishedStudy study={selected} report={report} />}
-            {selected && report?.primary && report.primary.series.length > 1 && (
-              <section className="card stack">
-                <div className="row justify-between">
-                  <h2 className="font-semibold">{report.primary.name}</h2>
-                  {report.primary.series.some((point) => point.control != null) && <ChartLegend comparison />}
-                </div>
-                <CompareChart series={report.primary.series} unit={report.primary.unit} rollout={selected.design.rolloutDate} />
-              </section>
+            {selected ? (
+              <InvestmentDetail
+                investment={selected.investment}
+                status={selected.status}
+                studyName={selected.study?.name ?? null}
+                streams={matchingStreamsForTeams(workspace, selected.investment.teamIds)}
+                leadDays={workspace.renewalLeadDays}
+                teamNames={workspace.teams.filter((team) => selected.investment.teamIds.includes(team.id)).map((team) => team.name)}
+              />
+            ) : (
+              <p className="text-sm text-muted">No investments match this filter.</p>
             )}
           </div>
         </div>
@@ -90,26 +152,93 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
   )
 }
 
-function FinishedStudy({ study, report }: { study: Study; report: Report }) {
-  const primary = report.primary
-  const when = rolloutWindow(study)
+function InvestmentDetail({
+  investment,
+  status,
+  studyName,
+  streams,
+  leadDays,
+  teamNames,
+}: {
+  investment: PortfolioInvestment
+  status: InvestmentStudyStatus
+  studyName: string | null
+  streams: ReturnType<typeof matchingStreamsForTeams>
+  leadDays: number
+  teamNames: string[]
+}) {
   return (
     <section className="card stack">
-      <p className="kicker">{study.company}</p>
-      <h2 className="screen-title">{study.name}</h2>
-      {when ? <p className="text-sm text-muted">{when}</p> : null}
-      {primary?.did != null &&
-        (report.decision === "inconclusive" ? (
-          <p>{`No decision yet. ${primary.name} is ${formatChange(primary.did, primary.unit)}${primary.ciLow != null && primary.ciHigh != null ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})` : ""}.`}</p>
-        ) : (
-          <p className={readingClass(primary, true)}>{`${primary.name} is ${formatChange(primary.did, primary.unit)}${primary.ciLow != null && primary.ciHigh != null ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})` : ""}.`}</p>
-        ))}
-      {lockedBeforeGoLive(study) && (
-        <p className="text-sm text-muted">The metric and the groups were locked before go-live. The first wave and the hold-back stay as agreed.</p>
+      <p className="kicker">{investment.vendor}</p>
+      <h2 className="screen-title">{investment.tool}</h2>
+      <p className="text-sm text-muted">{investment.name}</p>
+      <div className="grid-2">
+        <Fact label="Seats" value={investment.seats ? String(investment.seats) : "—"} />
+        <Fact label="Annual cost" value={formatMoney(investment.costAnnual)} />
+        <Fact label="Spend YTD" value={formatMoney(investment.spendYtd)} />
+        <Fact
+          label="Use vs bar"
+          value={
+            investment.useShare == null
+              ? "Not on file"
+              : `${formatPct(investment.useShare)} (bar ${formatPct(investment.useThreshold)})`
+          }
+        />
+        <Fact label="Owner" value={investment.owner} />
+        <Fact label="Renewal" value={investment.renewalDate} />
+      </div>
+      <p className="text-sm">
+        Teams: {teamNames.join(", ") || "None linked"}. Use and spend here are context only — they do not decide keep, expand, or cut.
+      </p>
+      <p className="text-sm">
+        Study status: <strong>{statusLabel(status)}</strong>
+        {studyName ? ` · ${studyName}` : ""}.
+        {streams.length > 0
+          ? ` Matching baseline stream: ${streams.map((item) => item.name).join(", ")}.`
+          : " No matching always-on baseline for these teams yet."}
+      </p>
+      {renewalDueSoon(investment, leadDays) && (
+        <div className="callout">
+          <p className="callout-title">Renewal within {leadDays} days</p>
+          <p>Start a study now so the decision is on file before the contract turns over.</p>
+        </div>
       )}
-      <Link href={`/studies/${study.id}`} className="btn">
-        Open the rollout
-      </Link>
+      <div className="row">
+        <Link className="btn" href={`/studies/new?investment=${investment.id}`}>
+          Start a study
+        </Link>
+        {investment.studyId && (
+          <Link className="btn btn-ghost" href={`/studies/${investment.studyId}`}>
+            Open study
+          </Link>
+        )}
+      </div>
     </section>
   )
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <p className="kicker">{label}</p>
+      <p className="mt-1 font-semibold">{value}</p>
+    </div>
+  )
+}
+
+function parseFilter(value: string | undefined): "all" | InvestmentStudyStatus {
+  if (value === "never" || value === "live" || value === "ended") return value
+  return "all"
+}
+
+function statusLabel(status: InvestmentStudyStatus): string {
+  if (status === "never") return "Never studied"
+  if (status === "live") return "Study live"
+  return "Ended"
+}
+
+function statusTone(status: InvestmentStudyStatus): "good" | "warn" | "neutral" {
+  if (status === "ended") return "good"
+  if (status === "live") return "warn"
+  return "neutral"
 }

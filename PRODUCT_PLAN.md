@@ -112,6 +112,16 @@ Anything else is refused with a plain-language reason. There is no separate Comp
 
 Provide a keyboard-usable outline view of the same graph for accessibility.
 
+### Between studies: the always-on layer (what the subscription pays for)
+
+A study answers one investment decision and runs about 12 weeks. The subscription is for what happens between studies: it keeps a client ready for the next decision. Three workspace-level features, all outside any single study:
+
+- **Always-on baseline.** The client picks teams and outcome metrics (from the function templates) to keep collecting every week, together with team-level AI use, through connectors or a regular CSV upload. When a new study starts, its Outcomes node can take the past weeks from a matching stream, so the baseline is ready on day one instead of after weeks of forward capture. Metric definitions are versioned with dates. Integrity rule: stream weeks dated before the rollout date count as baseline only when they were recorded under a metric definition that existed before the study was created; weeks after the rollout date loaded before lock still trigger the existing withhold rule; a definition changed to fit a study does not count. Default retention: the last 52 weeks.
+- **AI portfolio and renewal calendar.** A registry of every AI investment (tool, agent or training): vendor, seats, cost, contract renewal date, owner, teams covered, team-level use against its threshold, spend, and study status (never studied, study live, or the latest verdict with its date). About 90 days before each renewal (configurable), it flags the investment and offers "Start a study," which opens a new study with the Investment node filled in and says whether an always-on baseline already exists. Use and spend here are context, not verdicts: the portfolio never labels an investment good or bad without a study (principle 1).
+- **Benchmarks.** A client's results compared with anonymized results for similar roles and the same metric definitions at other clients, matched through role mapping (the ontology, O*NET otherwise). They come only from completed, locked studies of clients who agreed by contract to contribute (design partners already grant anonymized benchmark rights). A benchmark shows only when at least 5 companies contribute and every group in it passes the privacy floor; it shows ranges, never company names; otherwise it says "Not enough peers yet." Benchmarks appear in Read mode next to the client's own result. Demo benchmarks use clearly labeled sample peers.
+
+These features feed studies; they never replace them. Only a study produces a keep / expand / cut verdict.
+
 ## 5. Capabilities (MVP scope)
 
 The MVP aims to cover all of these. Depth per area is the builder's call.
@@ -129,6 +139,9 @@ The MVP aims to cover all of these. Depth per area is the builder's call.
 | **Analysis** | Before/after with comparison (e.g., difference-in-differences); adoption segments (behavioral clustering of usage); cost per outcome for **human / human + AI / agent-only** work. Show ranges and confidence, not just point estimates. Per-link evidence status (measured / assumed / missing) and a verdict reason (use gap, outcome gap, value gap, chain holds). |
 | **Decision report** | Opens with a one-page chain view. One-page executive summary + drill-downs. Three lenses on the same data: people/adoption (CHRO), portfolio/spend (Head of AI), operations/throughput (COO). Export to PDF/slides. |
 | **Existing tools** | If a client already uses DX, Jellyfish, CloudZero, etc., import their exports rather than duplicating them. |
+| **Always-on baseline** | Workspace-level weekly streams of chosen outcome metrics and team-level AI use, with versioned metric definitions, that a new study can draw its baseline from (section 4). |
+| **AI portfolio and renewal calendar** | A registry of every AI investment with seats, cost, renewal date, team-level use and spend, and study status; alerts about 90 days before renewal; "Start a study" from any investment. |
+| **Benchmarks** | Anonymized peer ranges by role and metric from completed, consented studies; shown only with at least 5 companies and every group over the floor. |
 
 **Out of scope:** shadow-AI detection or anything requiring software on employee devices.
 
@@ -152,6 +165,8 @@ The MVP aims to cover all of these. Depth per area is the builder's call.
 - Every completed study shows the full chain, or names the link that broke.
 - Every dollar figure in a report traces to a rate with a source and an owner.
 - A user can go from a template to a lockable chain in one sitting, without help.
+- A subscriber's next rollout or renewal starts with a baseline already on file.
+- No renewal on the portfolio arrives without a study offer at least 90 days ahead.
 
 ## 8. Known risks to design around
 
@@ -163,6 +178,10 @@ The MVP aims to cover all of these. Depth per area is the builder's call.
 - **Client-defined value drifts into vanity metrics** → lock the whole chain before go-live; every rate needs a source and an owner.
 - **A canvas is harder than forms for non-technical users** → starter graphs from templates and Kestrel, inline validation, an outline view.
 - **Some roles have no credible dollar link** → cost-effectiveness is a complete answer; never invent a rate.
+- **Clients see no reason to renew between rollouts** → the always-on layer (baseline, portfolio and renewal calendar, benchmarks) delivers value every week; studies are the deep dives it makes possible.
+- **The portfolio drifts into another usage dashboard** → use and spend are shown as context; only studies give verdicts.
+- **Benchmarks could identify a company or team** → only consented, completed studies; at least 5 companies; every group over the floor; ranges only.
+- **Always-on data widens what is stored** → team-level only, versioned definitions, 52-week default retention, deletion on request.
 
 ## 9. Decisions made while building the MVP
 
@@ -199,9 +218,17 @@ The MVP aims to cover all of these. Depth per area is the builder's call.
 - **One-minute start (December 2026):** new rollouts ask for the study question, one sentence, name, tool and function. A starter drafts the chain on the canvas. Company, owner, dates and cost are filled on the Investment node; Kestrel refines from the same sentence.
 - **Live and Read (December 2026):** Live keeps the canvas with a short data-status line on each node. Read is the study report (war room while ongoing; final DecisionView with model, PDF, and calculations when ended). `/studies/[id]/report` redirects to `?mode=read`. Rollouts list a compact chain miniature.
 
+- **Subscription value (December 2026):** the subscription pays for the always-on layer between studies (always-on baseline, AI portfolio and renewal calendar, benchmarks; section 4); each study is a deep dive that layer makes possible. Implemented in the workspace: Portfolio home (`/rollouts`, nav label Portfolio) with status filters, Baseline streams (`/baseline`), renewal flags (default 90 days), Start a study prefills, Read-mode peer ranges. The first study may later be sold as a fixed-price project credited toward a subscription; not decided.
+- **Baseline from streams (December 2026):** the "design was locked after measurement data was already loaded" withhold rule does not apply to always-on stream weeks dated before the rollout and recorded under a metric definition that existed before the study was created. Post-rollout weeks loaded before lock still withhold the verdict. A definition effective after the study was created does not count. Implemented: `classifyStreamWeek` / `attachStreamBaseline` in `lib/always-on.ts`, with tests for all three cases.
+- **Portfolio home (December 2026):** Rollouts is renamed Portfolio. No separate Studies nav; filter by never studied / study live / ended. Use and spend are context only.
+- **Benchmarks matching (December 2026):** peers require the same metric definition id and the same O*NET code on the main rollout role (largest treatment headcount). No metric-only fallback. Demo peers show a visible "Sample peers" label; data is tagged `demo: true` and never mixed with real clients.
+
 ### Still open (December 2026)
 
 - The final name of the model and of the product, and a trademark clearance search.
 - Who owns the measurement model: kept flexible, to be decided with the co-founder.
 - Whether the training-evaluation crosswalk appears in the client report or only in sales materials (decide after discovery interviews).
 - Task-level use (which tasks AI is used for, reported for groups only) once connectors can provide it.
+- How many contributing companies a benchmark needs once there are enough clients (5 is the starting rule), and the exact consent wording in client contracts.
+- Which connectors the always-on baseline needs first, and whether clients without live connectors can keep a stream going with a monthly CSV.
+- Whether the first study is sold as a fixed-price project credited toward a subscription (decide after discovery interviews).

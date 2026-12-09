@@ -22,15 +22,18 @@ export default async function CanvasPage({ params }: { params: Promise<{ id: str
   if (metric && treat != null && control != null) {
     balance = `Before the rollout, the first wave was at ${formatValue(treat, metric.unit)} ${metric.unit === "share" ? "" : metric.unit} and the held-back group at ${formatValue(control, metric.unit)} ${metric.unit === "share" ? "" : metric.unit}.`
   }
+  const workspace = getWorkspace()
   return (
     <StudyCanvas
       study={study}
       report={report}
       occupations={listOccupations()}
       templates={listTemplates()}
-      connections={getWorkspace().connections}
+      connections={workspace.connections}
       balance={balance}
       postAlreadyIn={weeks.post >= 2}
+      peers={workspace.benchmarkPeers}
+      privacyFloor={workspace.privacyFloor}
     />
   )
 }

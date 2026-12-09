@@ -16,6 +16,7 @@ import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
 import { fileNextDay, fillBaseline, fillMeasurement, loadSampleOrg, writePulse } from "@/lib/synthetic"
 import { askKestrel, kestrelTokenCap, type KestrelMessage } from "@/lib/kestrel"
 import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@/lib/kestrel-plan"
+import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
 import { getStudy, getWorkspace, removeStudy, resetDemos, saveStudy, saveWorkspace } from "@/lib/store"
 import { connectableSources } from "@/lib/connectors"
 import { normalizeWorkspace } from "@/lib/workspace"
@@ -28,6 +29,7 @@ const KINDS: InvestmentKind[] = ["seats", "agent", "training", "mixed"]
 function refresh(id?: string) {
   revalidatePath("/")
   revalidatePath("/rollouts")
+  revalidatePath("/baseline")
   if (!id) return
   revalidatePath(`/studies/${id}`, "layout")
   revalidatePath(`/notice/${id}`)
@@ -78,7 +80,57 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
   const workspace = getWorkspace()
   study.privacyFloor = workspace.privacyFloor
   study.design.practicalEffectPct = workspace.practicalEffectPct / 100
+
+  const portfolioInvestmentId = text(formData, "portfolioInvestmentId")
+  const investment = portfolioInvestmentId
+    ? workspace.investments.find((item) => item.id === portfolioInvestmentId) ?? null
+    : null
+  if (investment) {
+    study.portfolioInvestmentId = investment.id
+    study.owner = investment.owner || study.owner
+    study.weeklyLoadedCost = investment.seats > 0 ? Math.round(investment.costAnnual / 52) : study.weeklyLoadedCost
+    const roster = workspace.teams.filter((team) => investment.teamIds.includes(team.id))
+    if (roster.length > 0) {
+      study.teams = roster.map((team, index) => ({
+        id: team.id,
+        name: team.name,
+        roleId: `role-${team.id}`,
+        headcount: team.headcount,
+        arm: index === 0 ? "treatment" : "unassigned",
+      }))
+      study.roles = roster.map((team) => ({
+        id: `role-${team.id}`,
+        title: team.roleTitle || team.name,
+        headcount: team.headcount,
+        onetCode: team.onetCode ?? null,
+        onetTitle: null,
+        confidence: team.onetCode ? 1 : 0,
+        tasks: [],
+        reviewed: Boolean(team.onetCode),
+        autoMapped: Boolean(team.onetCode),
+        overridden: false,
+        mapSource: team.onetCode ? ("onet" as const) : null,
+      }))
+    }
+  }
+
   applyStarter(study, questionRaw)
+
+  if (investment) {
+    const streams = matchingStreamsForTeams(
+      workspace,
+      investment.teamIds,
+      study.primaryMetricId ? [study.primaryMetricId] : undefined,
+    )
+    const stream = streams[0]
+    if (stream && study.primaryMetricId) {
+      attachStreamBaseline(study, stream, study.primaryMetricId)
+      refreshGraph(study)
+    }
+    investment.studyId = study.id
+    saveWorkspace(workspace)
+  }
+
   saveStudy(study)
   redirect(`/studies/${study.id}/canvas`)
 }

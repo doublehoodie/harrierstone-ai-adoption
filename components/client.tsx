@@ -81,7 +81,27 @@ export function ResetDemos() {
   )
 }
 
-export function NewStudyForm({ defaultDate }: { defaultDate: string }) {
+export function NewStudyForm({
+  defaultDate,
+  investment = null,
+}: {
+  defaultDate: string
+  investment?: {
+    id: string
+    tool: string
+    vendor: string
+    kind: string
+    functionId: string
+    seats: number
+    costAnnual: number
+    owner: string
+    teamIds: string[]
+    name: string
+    hasBaseline: boolean
+    baselineNames: string[]
+    teamNames: string[]
+  } | null
+}) {
   const [state, action, pending] = useActionState(createStudy, empty)
   const [question, setQuestion] = useState("")
   const hint = STUDY_QUESTIONS.find((item) => item.id === question)?.hint
@@ -89,9 +109,19 @@ export function NewStudyForm({ defaultDate }: { defaultDate: string }) {
     <form action={action} className="stack">
       <input type="hidden" name="rolloutDate" value={defaultDate} />
       <input type="hidden" name="company" value="Your company" />
-      <input type="hidden" name="owner" value="Study owner" />
-      <input type="hidden" name="population" value="The people in this rollout" />
-      <input type="hidden" name="investmentKind" value="seats" />
+      <input type="hidden" name="owner" value={investment?.owner || "Study owner"} />
+      <input
+        type="hidden"
+        name="population"
+        value={investment?.teamNames.length ? investment.teamNames.join(", ") : "The people in this rollout"}
+      />
+      <input type="hidden" name="investmentKind" value={investment?.kind || "seats"} />
+      {investment && <input type="hidden" name="functionId" value={investment.functionId} />}
+      {investment && <input type="hidden" name="portfolioInvestmentId" value={investment.id} />}
+      {investment && <input type="hidden" name="vendor" value={investment.vendor} />}
+      {investment && <input type="hidden" name="seats" value={String(investment.seats)} />}
+      {investment && <input type="hidden" name="costAnnual" value={String(investment.costAnnual)} />}
+      {investment && <input type="hidden" name="teamIds" value={investment.teamIds.join(",")} />}
       <label className="field">
         <span>What this rollout is trying to learn</span>
         <select
@@ -119,32 +149,46 @@ export function NewStudyForm({ defaultDate }: { defaultDate: string }) {
           name="summary"
           required
           placeholder="Cursor for platform engineering; hold mobile and security back."
+          defaultValue={investment ? `${investment.tool} for ${investment.teamNames.join(", ") || "the listed teams"}.` : undefined}
         />
       </label>
       <div className="grid-2">
         <label className="field">
           <span>Study name</span>
-          <input className="input" name="name" required placeholder="Cursor for platform" />
+          <input className="input" name="name" required placeholder="Cursor for platform" defaultValue={investment?.name ?? ""} />
         </label>
         <label className="field">
           <span>Tool or agent</span>
-          <input className="input" name="tool" required placeholder="Cursor" />
+          <input className="input" name="tool" required placeholder="Cursor" defaultValue={investment?.tool ?? ""} readOnly={Boolean(investment)} />
         </label>
-        <label className="field">
-          <span>Function</span>
-          <select className="input" name="functionId" defaultValue="engineering">
-            <option value="hr">HR</option>
-            <option value="engineering">Engineering</option>
-            <option value="support">Customer support</option>
-            <option value="sales">Sales</option>
-            <option value="finance">Finance and ops</option>
-            <option value="marketing">Marketing</option>
-          </select>
-        </label>
+        {!investment && (
+          <label className="field">
+            <span>Function</span>
+            <select className="input" name="functionId" defaultValue="engineering">
+              <option value="hr">HR</option>
+              <option value="engineering">Engineering</option>
+              <option value="support">Customer support</option>
+              <option value="sales">Sales</option>
+              <option value="finance">Finance and ops</option>
+              <option value="marketing">Marketing</option>
+            </select>
+          </label>
+        )}
       </div>
-      <p className="form-note">
-        A starter drafts the chain. Company, owner, dates and cost live on the Investment node. Use the floating Kestrel to refine the same sentence.
-      </p>
+      {investment ? (
+        <p className="form-note">
+          Prefills: {investment.vendor}, {investment.seats ? `${investment.seats} seats, ` : ""}
+          {investment.costAnnual ? `$${Math.round(investment.costAnnual).toLocaleString("en-US")} / year, ` : ""}
+          teams {investment.teamNames.join(", ") || "linked"}.
+          {investment.hasBaseline
+            ? ` Baseline stream ready: ${investment.baselineNames.join(", ")}.`
+            : " No matching baseline stream yet."}
+        </p>
+      ) : (
+        <p className="form-note">
+          A starter drafts the chain. Company, owner, dates and cost live on the Investment node. Use the floating Kestrel to refine the same sentence.
+        </p>
+      )}
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       <button className="btn" disabled={pending} type="submit">
         {pending ? "Opening…" : "Open starter on the canvas"}

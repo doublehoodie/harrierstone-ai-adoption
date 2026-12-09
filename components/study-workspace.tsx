@@ -119,7 +119,7 @@ function WorkspaceInner({
       <header className="studio-bar no-print">
         <div className="studio-bar-left">
           <Link href="/rollouts" className="crumb">
-            Rollouts
+            Portfolio
           </Link>
           <div className="min-w-0">
             <p className="studio-title">{study.name}</p>

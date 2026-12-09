@@ -58,7 +58,7 @@ import type { Occupation } from "@/lib/ontology"
 import { baselineReady, weekCounts } from "@/lib/progress"
 import { defaultMode, isCanvasMode, type CanvasMode } from "@/lib/status"
 import type { ChainNode, Study, Template } from "@/lib/types"
-import type { Connection as SourceConnection } from "@/lib/workspace"
+import type { BenchmarkPeer, Connection as SourceConnection } from "@/lib/workspace"
 
 type LayerNodeData = {
   label: string
@@ -397,6 +397,8 @@ function CanvasBoard({
   connections,
   balance,
   postAlreadyIn,
+  peers = [],
+  privacyFloor = 5,
 }: {
   study: Study
   report: Report
@@ -405,6 +407,8 @@ function CanvasBoard({
   connections: Record<string, SourceConnection>
   balance: string | null
   postAlreadyIn: boolean
+  peers?: BenchmarkPeer[]
+  privacyFloor?: number
 }) {
   const graph = study.graph
   const locked = Boolean(study.design.locked)
@@ -549,7 +553,7 @@ function CanvasBoard({
   if (mode === "read") {
     return (
       <StudyWorkspace study={study} report={report} detailOpen={false}>
-        <StudioRead study={study} report={report} />
+        <StudioRead study={study} report={report} peers={peers} privacyFloor={privacyFloor} />
       </StudyWorkspace>
     )
   }
@@ -660,6 +664,8 @@ export function StudyCanvas(props: {
   connections: Record<string, SourceConnection>
   balance: string | null
   postAlreadyIn: boolean
+  peers?: BenchmarkPeer[]
+  privacyFloor?: number
 }) {
   return (
     <ReactFlowProvider>
