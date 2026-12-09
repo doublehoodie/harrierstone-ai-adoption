@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { ResetDemos } from "@/components/client"
+import { PortfolioFilters } from "@/components/portfolio-filters"
 import {
   investmentStudyStatus,
   matchingStreamsForTeams,
@@ -82,25 +83,7 @@ export default async function PortfolioPage({
 
         <div className="study-shell">
           <nav className="study-nav" aria-label="AI investments">
-            <div className="portfolio-filters" role="tablist" aria-label="Study status">
-              {(
-                [
-                  ["all", "All"],
-                  ["never", "Never studied"],
-                  ["live", "Study live"],
-                  ["ended", "Ended"],
-                ] as const
-              ).map(([id, label]) => (
-                <Link
-                  key={id}
-                  href={id === "all" ? "/rollouts" : `/rollouts?filter=${id}`}
-                  className={filter === id ? "btn" : "btn btn-ghost"}
-                  aria-current={filter === id ? "page" : undefined}
-                >
-                  {label}
-                </Link>
-              ))}
-            </div>
+            <PortfolioFilters filter={filter} />
             {rows.map(({ investment, status }) => {
               const active = investment.id === selected?.investment.id
               return (

@@ -1936,10 +1936,41 @@ fieldset.stack {
 }
 
 .portfolio-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
+  position: relative;
   margin-bottom: 0.85rem;
+}
+
+.portfolio-filter-trigger {
+  width: 100%;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.portfolio-filter-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin-top: 0.35rem;
+  padding: 0.35rem;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.portfolio-filter-menu button {
+  text-align: left;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  cursor: pointer;
+  color: var(--color-ink);
+}
+
+.portfolio-filter-menu button:hover,
+.portfolio-filter-menu button.on {
+  background: #f3f1ec;
 }
 
 @media (max-width: 860px) {
