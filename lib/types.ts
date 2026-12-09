@@ -317,6 +317,17 @@ export interface Study {
   useThreshold: UseThreshold
   /** Linked layers for this study. */
   graph: StudyGraph
+  /** When the baseline was drawn from an always-on stream. */
+  baselineFromStream?: {
+    streamId: string
+    streamName: string
+    metricId: string
+    definitionVersionId: string | null
+    definitionEffectiveFrom: string | null
+    weeksAttached: number
+  } | null
+  /** Portfolio investment this study was started from, when any. */
+  portfolioInvestmentId?: string | null
   /** Set while the current measurement week is still arriving day by day. */
   openWeek?: OpenWeek
 

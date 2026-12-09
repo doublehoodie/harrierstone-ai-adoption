@@ -2,12 +2,13 @@ import "server-only"
 import fs from "fs"
 import path from "path"
 import { unstable_noStore as noStore } from "next/cache"
+import { buildDemoWorkspace } from "./always-on-demo"
 import { defaultThreshold, refreshGraph } from "./chain"
 import { buildDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 11
+const VERSION = 12
 const DEMO_ORDER = ["meridian", "northwind", "brightline", "halcyon", "lumen", "keel"]
 
 interface DB {
@@ -57,14 +58,22 @@ export function readDb(): DB {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as DB
     if (!parsed || parsed.version !== VERSION || !Array.isArray(parsed.studies)) {
       const user = Array.isArray(parsed?.studies) ? parsed.studies.filter((study) => !study.demo) : []
-      const next = { version: VERSION, studies: [...buildDemos(), ...user], workspace: parsed?.workspace }
+      const next = {
+        version: VERSION,
+        studies: [...buildDemos(), ...user],
+        workspace: buildDemoWorkspace(parsed?.workspace),
+      }
       writeDb(next)
       return next
     }
     memory = parsed
-    return parsed
+    if (!memory.workspace?.investments?.length) {
+      memory.workspace = buildDemoWorkspace(memory.workspace)
+      writeDb(memory)
+    }
+    return memory
   } catch {
-    const next = { version: VERSION, studies: buildDemos() }
+    const next = { version: VERSION, studies: buildDemos(), workspace: buildDemoWorkspace() }
     writeDb(next)
     return next
   }
@@ -116,11 +125,16 @@ export function removeStudy(id: string): void {
 export function resetDemos(): void {
   const db = readDb()
   const own = db.studies.filter((study) => !study.demo)
-  writeDb({ version: VERSION, studies: [...buildDemos(), ...own], workspace: db.workspace })
+  writeDb({ version: VERSION, studies: [...buildDemos(), ...own], workspace: buildDemoWorkspace(db.workspace) })
 }
 
 export function getWorkspace(): Workspace {
-  return normalizeWorkspace(readDb().workspace)
+  const db = readDb()
+  if (!db.workspace?.investments?.length) {
+    db.workspace = buildDemoWorkspace(db.workspace)
+    writeDb(db)
+  }
+  return normalizeWorkspace(db.workspace)
 }
 
 export function saveWorkspace(workspace: Workspace): void {

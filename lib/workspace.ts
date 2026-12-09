@@ -1,7 +1,88 @@
+import type { Direction, FunctionId, InvestmentKind } from "./types"
+
+export const DEFAULT_RENEWAL_LEAD_DAYS = 90
+export const DEFAULT_STREAM_RETENTION_WEEKS = 52
+export const BENCHMARK_MIN_COMPANIES = 5
+
 export interface Connection {
   connected: boolean
   connectedAt: string | null
   address: string | null
+}
+
+export interface WorkspaceTeam {
+  id: string
+  name: string
+  headcount: number
+  roleTitle?: string
+  onetCode?: string | null
+}
+
+export interface MetricDefinitionVersion {
+  versionId: string
+  metricId: string
+  name: string
+  unit: string
+  direction: Direction
+  /** ISO date this version became effective. */
+  effectiveFrom: string
+  note?: string
+}
+
+export interface StreamWeek {
+  weekStart: string
+  teamId: string
+  metricId: string
+  definitionVersionId: string
+  value: number
+  /** Team-level use share 0–1 for this week, when collected. */
+  useShare?: number
+  recordedAt: string
+}
+
+export interface BaselineStream {
+  id: string
+  name: string
+  functionId: FunctionId
+  teamIds: string[]
+  metricIds: string[]
+  definitions: MetricDefinitionVersion[]
+  weeks: StreamWeek[]
+  retentionWeeks: number
+}
+
+export interface PortfolioInvestment {
+  id: string
+  name: string
+  tool: string
+  vendor: string
+  kind: InvestmentKind
+  functionId: FunctionId
+  seats: number
+  /** Annual contract cost in dollars. */
+  costAnnual: number
+  renewalDate: string
+  owner: string
+  teamIds: string[]
+  /** Latest team-level use share against the bar; context only. */
+  useShare: number | null
+  useThreshold: number
+  spendYtd: number
+  studyId: string | null
+}
+
+/** Anonymized peer effect for benchmarks. Demo peers are always sample data. */
+export interface BenchmarkPeer {
+  id: string
+  /** Always true in this preview — never mix with real client data. */
+  demo: true
+  metricId: string
+  onetCode: string
+  companyKey: string
+  did: number
+  ciLow: number
+  ciHigh: number
+  groupMinHeadcount: number
 }
 
 export interface Workspace {
@@ -12,6 +93,13 @@ export interface Workspace {
   connections: Record<string, Connection>
   /** Tokens Kestrel has used during testing. The cap lives in the server environment. */
   kestrelTokensUsed: number
+  /** Days before renewal to flag an investment. */
+  renewalLeadDays: number
+  teams: WorkspaceTeam[]
+  streams: BaselineStream[]
+  investments: PortfolioInvestment[]
+  benchmarkPeers: BenchmarkPeer[]
+  contributeBenchmarks: boolean
 }
 
 export function defaultWorkspace(): Workspace {
@@ -21,6 +109,12 @@ export function defaultWorkspace(): Workspace {
     practicalEffectPct: 10,
     connections: {},
     kestrelTokensUsed: 0,
+    renewalLeadDays: DEFAULT_RENEWAL_LEAD_DAYS,
+    teams: [],
+    streams: [],
+    investments: [],
+    benchmarkPeers: [],
+    contributeBenchmarks: true,
   }
 }
 
@@ -28,6 +122,7 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
   const base = defaultWorkspace()
   const floor = Number(value?.privacyFloor)
   const effect = Number(value?.practicalEffectPct)
+  const lead = Number(value?.renewalLeadDays)
   const connections: Record<string, Connection> = {}
   for (const [id, row] of Object.entries(value?.connections ?? {})) {
     if (!row || typeof row !== "object") continue
@@ -43,6 +138,17 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
     practicalEffectPct: Number.isFinite(effect) ? Math.min(80, Math.max(1, Math.round(effect))) : base.practicalEffectPct,
     connections,
     kestrelTokensUsed: Number.isFinite(Number(value?.kestrelTokensUsed)) ? Math.max(0, Math.round(Number(value?.kestrelTokensUsed))) : 0,
+    renewalLeadDays: Number.isFinite(lead) ? Math.min(365, Math.max(14, Math.round(lead))) : base.renewalLeadDays,
+    teams: Array.isArray(value?.teams) ? value.teams : base.teams,
+    streams: Array.isArray(value?.streams)
+      ? value.streams.map((stream) => ({
+          ...stream,
+          retentionWeeks: stream.retentionWeeks || DEFAULT_STREAM_RETENTION_WEEKS,
+        }))
+      : base.streams,
+    investments: Array.isArray(value?.investments) ? value.investments : base.investments,
+    benchmarkPeers: Array.isArray(value?.benchmarkPeers) ? value.benchmarkPeers : base.benchmarkPeers,
+    contributeBenchmarks: value?.contributeBenchmarks !== false,
   }
 }
 
