@@ -1505,6 +1505,8 @@ fieldset.stack {
 }
 
 .market-link {
+  position: relative;
+  z-index: 0;
   color: var(--color-ink);
   font-weight: 620;
   text-decoration: none;
@@ -1512,12 +1514,28 @@ fieldset.stack {
   border-radius: 4px;
   padding: 0.42rem 0.75rem;
   background: transparent;
-  transition: border-color 280ms ease, background-color 280ms ease;
+  overflow: hidden;
+  transition: border-color 280ms ease, color 420ms ease;
+}
+
+.market-link::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, #1c1916 0%, #3d362f 48%, #1c1916 100%);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 460ms ease;
 }
 
 .market-link:hover {
   border-color: var(--color-ink);
-  background: rgba(28, 25, 22, 0.04);
+  color: var(--color-paper);
+}
+
+.market-link:hover::before {
+  transform: scaleX(1);
 }
 
 .market-more {
