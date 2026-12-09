@@ -53,7 +53,7 @@ export default function ResearchPage() {
             </p>
             <div className="row mt-8">
               <Link href="/studies/meridian/canvas" className="btn">
-                Open the demo
+                Demo
               </Link>
               <Link href="/contact" className="btn btn-ghost">
                 Talk with us

@@ -45,7 +45,7 @@ export default function LandingPage() {
           <p className="lede">What did it accomplish for the business, what did it return, and how much value did the tool provide?</p>
           <div className="market-actions">
             <Link href="/studies/meridian/canvas" className="market-link">
-              Open the demo
+              Demo
             </Link>
             <Link href="/contact" className="market-link">
               Talk with us
@@ -125,7 +125,7 @@ export default function LandingPage() {
             <p>After everyone has the tool, there is nothing left to compare the value against.</p>
             <div className="market-actions">
               <Link href="/studies/meridian/canvas" className="market-link">
-                Open the demo
+                Demo
               </Link>
               <Link href="/contact" className="market-link">
                 Talk with us

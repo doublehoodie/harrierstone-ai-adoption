@@ -23,7 +23,7 @@ export function Shell() {
               Contact
             </Link>
             <Link href="/studies/meridian/canvas" className="text-muted hover:text-ink">
-              Open the demo
+              Demo
             </Link>
           </nav>
         ) : (

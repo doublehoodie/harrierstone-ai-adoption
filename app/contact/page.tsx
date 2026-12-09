@@ -25,7 +25,7 @@ export default function ContactPage() {
           <p className="lede">A working session names the metric and the baseline, so the value of the tool can be read. The demo is open if you want to see the shape of it first.</p>
           <div className="row mt-8">
             <Link href="/studies/meridian/canvas" className="btn">
-              Open the demo
+              Demo
             </Link>
           </div>
         </div>
