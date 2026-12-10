@@ -50,7 +50,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </section>
           )}
           {current === "connectors" && (
-            <ConnectorList sources={sources} connections={workspace.connections} bulk />
+            <div className="stack">
+              <p className="text-sm text-muted">Live pulls are not wired yet. A connection records the account. Numbers still arrive by CSV.</p>
+              <ConnectorList sources={sources} connections={workspace.connections} bulk />
+            </div>
           )}
         </div>
       </div>

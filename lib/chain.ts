@@ -14,11 +14,11 @@ export function useLabel(node: Pick<ChainNode, "title" | "teamId">): string {
 }
 
 export const CONDITION_ITEMS = [
-  { id: "manager", title: "Manager support" },
-  { id: "time", title: "Time to learn" },
-  { id: "policy", title: "Clear AI policy" },
-  { id: "training", title: "Training offered" },
-  { id: "access", title: "Access" },
+  { id: "manager", title: "Manager support", question: "Do managers actively support using it?" },
+  { id: "time", title: "Time to learn", question: "Do people have time to learn it?" },
+  { id: "policy", title: "Clear AI policy", question: "Is there a clear policy for using it?" },
+  { id: "training", title: "Training offered", question: "Is training offered?" },
+  { id: "access", title: "Access", question: "Can people get access?" },
 ] as const
 
 export type ConditionId = (typeof CONDITION_ITEMS)[number]["id"]
@@ -98,6 +98,7 @@ const LANE = {
 
 export function layerLabel(kind: ChainNode["kind"]): string {
   if (kind === "outcome") return "Outcomes"
+  if (kind === "condition") return "Condition"
   if (kind === "comparison") return "Comparison"
   return KIND_NAME[kind]
 }
@@ -389,18 +390,21 @@ export function refreshGraph(study: Study): void {
         x: was.x ?? item.x,
         y: was.y ?? item.y,
         met: item.kind === "condition" ? (was.met ?? item.met) : item.met,
+        asOf: item.kind === "condition" ? (was.asOf ?? item.asOf) : item.asOf,
+        note: was.note ?? item.note,
+        source: was.source ?? item.source,
+        vendor: was.vendor ?? item.vendor,
+        annualCost: was.annualCost ?? item.annualCost,
+        seats: was.seats ?? item.seats,
+        channel: was.channel ?? item.channel,
         conversion: item.kind === "value" ? (was.conversion ?? item.conversion) : item.conversion,
         title: item.kind === "value" && was.conversion ? was.title : item.title,
         threshold:
           item.kind === "use"
-            ? {
-                ...(was.threshold ?? item.threshold ?? study.useThreshold),
-                // Study-level confirmation and share win when the owner updates the bar.
-                share: study.useThreshold.share,
-                basis: study.useThreshold.basis,
-                origin: study.useThreshold.origin,
-                confirmed: study.useThreshold.confirmed,
-              }
+            ? was.threshold &&
+              (was.threshold.share !== study.useThreshold.share || was.threshold.basis !== study.useThreshold.basis || Boolean(was.thresholdReason))
+              ? was.threshold
+              : (item.threshold ?? study.useThreshold)
             : item.threshold,
         thresholdReason: item.kind === "use" ? (was.thresholdReason ?? item.thresholdReason) : item.thresholdReason,
         cadence: item.kind === "use" ? (was.cadence ?? item.cadence) : item.cadence,

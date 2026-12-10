@@ -18,7 +18,7 @@ import {
   type OnNodeDrag,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
-import { useCallback, useEffect, useMemo, useState, useActionState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import {
   addCanvasNode,
@@ -26,25 +26,15 @@ import {
   disconnectChain,
   moveChainNode,
   removeCanvasNode,
-  renameChainNode,
-  setJoinsValueTotal,
-  setValueConversion,
-  updateChainEdge,
+  uploadOrg,
+  useSampleOrg,
 } from "@/app/actions"
-import {
-  BaselinePanel,
-  ConditionsPanel,
-  DesignPanel,
-  MeasurePanel,
-  OutcomesPanel,
-  RolesPanel,
-  SetupForm,
-} from "@/components/client"
+import { LinkInspector, NodeInspector } from "@/components/node-inspector"
 import { Icon } from "@/components/icon"
-import { InfoButton } from "@/components/info-button"
 import { StudioRead } from "@/components/studio-read"
 import { StudyWorkspace } from "@/components/study-workspace"
-import { Status, useRunner } from "@/components/use-runner"
+import { Status, UploadButton, useRunner } from "@/components/use-runner"
+import { sourceFaceLabel } from "@/lib/node-source"
 import {
   CANVAS_PALETTE,
   KIND_TONE,
@@ -59,7 +49,7 @@ import {
 import type { Report } from "@/lib/analysis"
 import type { Occupation } from "@/lib/ontology"
 import { baselineReady, weekCounts } from "@/lib/progress"
-import { defaultMode, isCanvasMode, type CanvasMode } from "@/lib/status"
+import { canonicalMode, defaultMode, type CanvasMode } from "@/lib/status"
 import type { ChainNode, Study, Template } from "@/lib/types"
 import type { BenchmarkPeer, Connection as SourceConnection } from "@/lib/workspace"
 
@@ -68,6 +58,7 @@ type LayerNodeData = {
   kind: ChainNode["kind"]
   subtitle: string
   meta?: string
+  source?: string
   secondary: boolean
   lane?: string
   status?: string | null
@@ -111,14 +102,28 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
       label: layerLabel(node.kind),
       kind: node.kind,
       subtitle: node.title,
-      meta: node.kind === "people" && node.headcount ? `${node.headcount} people` : undefined,
+      meta:
+        node.kind === "condition"
+          ? node.met === true
+            ? "Yes"
+            : node.met === false
+              ? "No"
+              : "?"
+          : node.kind === "outcome" && study.metrics.find((metric) => metric.id === node.metricId)?.addedAfterGoLive
+            ? "Added after go-live"
+            : node.kind === "people" && node.headcount
+              ? `${node.headcount} people`
+              : undefined,
+      source: node.kind === "investment" || node.kind === "people" || node.kind === "use" || node.kind === "outcome" ? sourceFaceLabel(study, node) : undefined,
       secondary,
       lane,
-      status: mode === "live" ? liveStatusFor(node, study, report) : null,
+      status: mode === "run" ? liveStatusFor(node, study, report) : null,
       mark: kindTone(node.kind).mark,
     },
     draggable: true,
     connectable: true,
+    initialWidth: secondary ? 188 : 268,
+    initialHeight: secondary ? 72 : 92,
     style: {
       border: selected ? "2px solid #0a0a0a" : secondary ? "1px dashed #c9c9c9" : "1px solid #c9c9c9",
       borderRadius: 14,
@@ -141,6 +146,7 @@ function LayerNode({ data }: { data: LayerNodeData }) {
       {data.lane && <span className="studio-node-lane">{data.lane}</span>}
       <strong className="studio-node-title">{data.subtitle}</strong>
       {data.meta && <span className="studio-node-meta">{data.meta}</span>}
+      {data.source && <span className="studio-node-source">{data.source}</span>}
       {data.status && <span className="studio-node-status">{data.status}</span>}
       <Handle type="source" position={Position.Right} className="studio-handle" />
     </div>
@@ -162,236 +168,6 @@ function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], _mode: CanvasM
       strokeDasharray: edge.evidence === "assumed" ? "6 4" : undefined,
     },
   }
-}
-
-function RenameField({ studyId, nodeId, title, locked }: { studyId: string; nodeId: string; title: string; locked: boolean }) {
-  const { run, pending, error } = useRunner()
-  const [value, setValue] = useState(title)
-  useEffect(() => setValue(title), [title])
-  return (
-    <div className="stack" style={{ gap: "0.4rem" }}>
-      <label className="field">
-        <span>Name on the canvas</span>
-        <input className="input" value={value} disabled={locked || pending} onChange={(event) => setValue(event.target.value)} />
-      </label>
-      <button
-        type="button"
-        className="btn btn-ghost"
-        disabled={locked || pending || value.trim() === title}
-        onClick={() => run(() => renameChainNode(studyId, nodeId, value))}
-      >
-        Save name
-      </button>
-      {error && <p className="form-error">{error}</p>}
-    </div>
-  )
-}
-
-function EdgePanel({ study, edgeId }: { study: Study; edgeId: string }) {
-  const edge = study.graph.edges.find((item) => item.id === edgeId)
-  const [state, action, pending] = useActionState(updateChainEdge, null)
-  if (!edge) return <p className="text-sm text-muted">Link removed</p>
-  const from = study.graph.nodes.find((node) => node.id === edge.from)
-  const to = study.graph.nodes.find((node) => node.id === edge.to)
-  return (
-    <form action={action} className="stack">
-      <h2 className="font-semibold">Link</h2>
-      <p className="text-sm text-muted">
-        {from?.title ?? edge.from} → {to?.title ?? edge.to}
-      </p>
-      <input type="hidden" name="id" value={study.id} />
-      <input type="hidden" name="edgeId" value={edge.id} />
-      <label className="field">
-        <span>Why this link</span>
-        <input className="input" name="rationale" defaultValue={edge.rationale ?? ""} placeholder="Why we expect this use to move this outcome" />
-      </label>
-      <label className="field">
-        <span>Tasks (comma-separated; ontology or O*NET)</span>
-        <input className="input" name="tasks" defaultValue={(edge.taskIds ?? []).join(", ")} placeholder="Draft a job description, Screen notes" />
-      </label>
-      {state && !state.ok && <p className="form-error">{state.error}</p>}
-      <button className="btn btn-ghost" disabled={pending || study.design.locked} type="submit">
-        Save link
-      </button>
-    </form>
-  )
-}
-
-function ValuePanel({ study, nodeId }: { study: Study; nodeId?: string }) {
-  const value =
-    study.graph.nodes.find((node) => node.kind === "value" && node.id === nodeId) ??
-    study.graph.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId) ??
-    study.graph.nodes.find((node) => node.kind === "value")
-  const conversion = value?.conversion ?? { kind: "none" as const }
-  const [state, action, pending] = useActionState(setValueConversion, null)
-  const { run, pending: joinPending } = useRunner()
-  const rate = conversion.kind === "rate" ? conversion : null
-  return (
-    <form action={action} className="stack">
-      <div className="row justify-between">
-        <h2 className="font-semibold">Value</h2>
-        <InfoButton
-          label="Value rules"
-          lines={[
-            "A rate comes from you, with a source and an owner.",
-            "Values add into a total only when marked as not overlapping.",
-          ]}
-        />
-      </div>
-      {value && <RenameField studyId={study.id} nodeId={value.id} title={value.title} locked={study.design.locked} />}
-      <input type="hidden" name="id" value={study.id} />
-      <input type="hidden" name="metricId" value={value?.metricId ?? study.primaryMetricId ?? ""} />
-      <label className="field">
-        <span>How value is read</span>
-        <select className="input" name="kind" defaultValue={conversion.kind}>
-          <option value="none">Not converted to money</option>
-          <option value="dollars">Already in dollars</option>
-          <option value="rate">Convert with a rate you supply</option>
-        </select>
-      </label>
-      <div className="grid-2">
-        <label className="field">
-          <span>Rate amount</span>
-          <input className="input" name="amount" type="number" min={0.01} step={0.01} defaultValue={rate?.amount ?? ""} />
-        </label>
-        <label className="field">
-          <span>Unit</span>
-          <input className="input" name="unit" defaultValue={rate?.unit ?? "hour"} />
-        </label>
-        <label className="field">
-          <span>Source</span>
-          <input className="input" name="source" defaultValue={rate?.source ?? ""} />
-        </label>
-        <label className="field">
-          <span>Owner</span>
-          <input className="input" name="owner" defaultValue={rate?.owner ?? ""} />
-        </label>
-        <label className="field">
-          <span>Date</span>
-          <input className="input" name="date" type="date" defaultValue={rate?.date?.slice(0, 10) ?? ""} />
-        </label>
-      </div>
-      {value && value.metricId !== study.primaryMetricId && (
-        <label className="row text-sm">
-          <input
-            type="checkbox"
-            checked={Boolean(value.joinsValueTotal)}
-            disabled={study.design.locked || joinPending}
-            onChange={(event) => run(() => setJoinsValueTotal(study.id, value.id, event.target.checked))}
-          />
-          No overlap with the primary: include in a total
-        </label>
-      )}
-      {state && !state.ok && <p className="form-error">{state.error}</p>}
-      <button className="btn btn-ghost" disabled={pending || study.design.locked} type="submit">
-        Save value
-      </button>
-    </form>
-  )
-}
-
-function DetailBody({
-  study,
-  selected,
-  selectedFace,
-  selectedEdgeId,
-  occupations,
-  templates,
-  connections,
-  balance,
-  postAlreadyIn,
-  report,
-}: {
-  study: Study
-  selected: ChainNode | null
-  selectedFace: CanvasFace | null
-  selectedEdgeId: string | null
-  occupations: Occupation[]
-  templates: Template[]
-  connections: Record<string, SourceConnection>
-  balance: string | null
-  postAlreadyIn: boolean
-  report: Report
-}) {
-  if (selectedEdgeId) return <EdgePanel study={study} edgeId={selectedEdgeId} />
-  if (!selectedFace || !selected) {
-    return <p className="text-sm text-muted">Nothing selected</p>
-  }
-  if (selected.kind === "verdict") {
-    return (
-      <div className="stack">
-        <h2 className="font-semibold">Verdict</h2>
-        <p className="text-sm">
-          {report.chain.reason ? (
-            <>
-              <strong>{report.chain.label}.</strong> {report.chain.detail}
-            </>
-          ) : (
-            "No verdict yet"
-          )}
-        </p>
-        {report.chain.valueLine && <p className="text-sm">{report.chain.valueLine}</p>}
-      </div>
-    )
-  }
-  if (selectedFace === "start" || selected.kind === "investment") {
-    return (
-      <div className="stack">
-        <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
-        <SetupForm study={study} />
-        <DesignPanel study={study} balance={balance} postAlreadyIn={postAlreadyIn} />
-      </div>
-    )
-  }
-  if (selected.kind === "use") {
-    return (
-      <div className="stack">
-        <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
-        <p className="form-note">Cadence: {selected.cadence ?? "weekly"}</p>
-        <DesignPanel study={study} balance={balance} postAlreadyIn={postAlreadyIn} />
-      </div>
-    )
-  }
-  if (selectedFace === "people" || selected.kind === "people" || selected.kind === "condition" || selected.kind === "experience") {
-    return (
-      <div className="stack">
-        {selected.kind === "people" && (
-          <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
-        )}
-        <RolesPanel study={study} occupations={occupations} />
-        <ConditionsPanel study={study} />
-      </div>
-    )
-  }
-  if (selectedFace === "metrics" || selected.kind === "outcome") {
-    return (
-      <div className="stack">
-        {selected.kind === "outcome" && (
-          <RenameField studyId={study.id} nodeId={selected.id} title={selected.title} locked={study.design.locked} />
-        )}
-        <OutcomesPanel study={study} templates={templates} />
-        <BaselinePanel study={study} connections={connections} />
-        <MeasurePanel study={study} connections={connections} />
-      </div>
-    )
-  }
-  return (
-    <div className="stack">
-      <ValuePanel study={study} nodeId={selected.id} />
-      <article className="stack">
-        <h2 className="font-semibold">Chain reading</h2>
-        <p className="text-sm">
-          {report.chain.reason ? (
-            <>
-              <strong>{report.chain.label}.</strong> {report.chain.detail}
-            </>
-          ) : (
-            "No verdict yet"
-          )}
-        </p>
-      </article>
-    </div>
-  )
 }
 
 function CanvasBoard({
@@ -420,7 +196,7 @@ function CanvasBoard({
   const search = useSearchParams()
   const faceParam = search.get("face") as CanvasFace | null
   const modeParam = search.get("mode")
-  const mode: CanvasMode = isCanvasMode(modeParam) ? modeParam : defaultMode(study)
+  const mode: CanvasMode = canonicalMode(modeParam) ?? defaultMode(study)
   const { run, pending, error, warnings } = useRunner()
   const { screenToFlowPosition, fitView } = useReactFlow()
   const [selectedId, setSelectedId] = useState<string | null>(() => {
@@ -433,8 +209,8 @@ function CanvasBoard({
   const [outline, setOutline] = useState(false)
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
 
-  function selectFace(face: string) {
-    const match = graph.nodes.find((node) => faceOf(node.kind) === face)
+  function selectNode(nodeId: string | undefined, face: string) {
+    const match = (nodeId && graph.nodes.find((node) => node.id === nodeId)) || graph.nodes.find((node) => faceOf(node.kind) === face)
     if (match) {
       setSelectedId(match.id)
       setSelectedEdgeId(null)
@@ -462,7 +238,6 @@ function CanvasBoard({
   }, [graph, selectedId, mode, study, report, setNodes, setEdges])
 
   const selected = graph.nodes.find((node) => node.id === selectedId) ?? null
-  const selectedFace = selected ? faceOf(selected.kind) : null
 
   const onConnect = useCallback(
     (conn: Connection) => {
@@ -490,7 +265,8 @@ function CanvasBoard({
   }
 
   function removeSelected() {
-    if (!selectedId || locked) return
+    const addedLater = selected?.kind === "outcome" && study.metrics.some((metric) => metric.id === selected.metricId && metric.addedAfterGoLive)
+    if (!selectedId || (locked && !addedLater)) return
     run(async () => {
       const result = await removeCanvasNode(study.id, selectedId)
       if (result.ok) setSelectedId(null)
@@ -517,8 +293,8 @@ function CanvasBoard({
 
   function onDrop(event: React.DragEvent) {
     event.preventDefault()
-    if (locked) return
     const kind = event.dataTransfer.getData("application/harrier-kind") as CanvasKind
+    if (locked && kind !== "outcome") return
     if (!CANVAS_PALETTE.some((item) => item.kind === kind)) return
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
     run(async () => {
@@ -540,22 +316,15 @@ function CanvasBoard({
     })
   }
 
-  const detail = (
-    <DetailBody
-      study={study}
-      selected={selected}
-      selectedFace={selectedFace}
-      selectedEdgeId={selectedEdgeId}
-      occupations={occupations}
-      templates={templates}
-      connections={connections}
-      balance={balance}
-      postAlreadyIn={postAlreadyIn}
-      report={report}
-    />
+  const detail = selectedEdgeId ? (
+    <LinkInspector study={study} edgeId={selectedEdgeId} />
+  ) : selected ? (
+    <NodeInspector study={study} node={selected} report={report} mode={mode} occupations={occupations} connections={connections} />
+  ) : (
+    <p className="text-sm text-muted">Nothing selected</p>
   )
 
-  if (mode === "read") {
+  if (mode === "report") {
     return (
       <StudyWorkspace study={study} report={report} detailOpen={false}>
         <StudioRead study={study} report={report} peers={peers} privacyFloor={privacyFloor} />
@@ -567,7 +336,7 @@ function CanvasBoard({
     <StudyWorkspace
       study={study}
       report={report}
-      onSelectFace={selectFace}
+      onSelectNode={selectNode}
       detail={detail}
       detailOpen={Boolean(selected || selectedEdgeId)}
     >
@@ -577,7 +346,7 @@ function CanvasBoard({
             <div
               key={item.kind}
               className="studio-palette-item"
-              draggable={!locked}
+              draggable={!locked || item.kind === "outcome"}
               onDragStart={(event) => onDragStart(event, item.kind)}
               style={{ background: KIND_TONE[item.kind].fill, color: KIND_TONE[item.kind].mark, boxShadow: `inset 3px 0 0 ${KIND_TONE[item.kind].mark}` }}
               title={item.hint}
@@ -587,6 +356,9 @@ function CanvasBoard({
           ))}
         </div>
         <div className="row">
+          {!locked && (
+            <UploadButton label="Add teams from a file" disabled={pending} onFile={(csv) => run(() => uploadOrg(study.id, csv))} />
+          )}
           <button type="button" className="icon-btn" aria-label="Fit to screen" title="Fit to screen" onClick={() => fitView({ padding: 0.22, maxZoom: 0.9, duration: 200 })}>
             <Icon name="fit" size={16} />
           </button>
@@ -601,7 +373,7 @@ function CanvasBoard({
             className="icon-btn"
             aria-label="Remove"
             title="Remove"
-            disabled={pending || locked || !selected || selected.kind === "investment" || selected.kind === "verdict"}
+            disabled={pending || (locked && !(selected?.kind === "outcome" && study.metrics.some((metric) => metric.id === selected.metricId && metric.addedAfterGoLive))) || !selected || selected.kind === "investment" || selected.kind === "verdict"}
             onClick={removeSelected}
           >
             <Icon name="remove" size={16} />
@@ -610,6 +382,14 @@ function CanvasBoard({
       </div>
 
       <div className="studio-flow" onDragOver={onDragOver} onDrop={onDrop}>
+        {!locked && study.teams.length === 0 && (
+          <div className="canvas-empty">
+            <p>No groups on this study yet.</p>
+            <button type="button" className="btn" disabled={pending} onClick={() => run(() => useSampleOrg(study.id))}>
+              Load a sample org
+            </button>
+          </div>
+        )}
         <ReactFlow
           nodes={nodes}
           edges={edges}

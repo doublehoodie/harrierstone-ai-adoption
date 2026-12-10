@@ -2,6 +2,7 @@ import type { Effect, Report } from "@/lib/analysis"
 import { ChainView } from "@/components/chain-view"
 import { ChartLegend, CompareChart } from "@/components/charts"
 import { InfoButton } from "@/components/info-button"
+import { longDate } from "@/lib/dates"
 import { formatChange, formatDelta, formatMoney, formatPct, formatRange, formatValue, plural, readingClass } from "@/lib/format"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Study } from "@/lib/types"
@@ -13,6 +14,7 @@ export function DecisionBanner({ report, study }: { report: Report; study: Study
         <p className="kicker">{FUNCTION_LABEL[study.functionId]}</p>
         <h2 className={readingClass(report.primary, report.decision !== "inconclusive")}>{report.title}</h2>
         <p className="max-w-3xl text-[1.05rem] leading-relaxed">{report.lede}</p>
+        {report.endedEarly && <p className="mt-3 text-sm">{report.endedEarly}</p>}
         {report.reasons.length > 0 && (
           <ul className="mt-4 max-w-3xl list-disc space-y-1 pl-5 text-sm">
             {report.reasons.map((reason) => (
@@ -42,6 +44,7 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
         </div>
       </div>
       <DecisionBanner report={report} study={study} />
+      <AfterGoLive report={report} />
       {report.exploratory && (
         <div className="callout callout-warn">
           <p className="callout-title">Exploratory</p>
@@ -237,6 +240,23 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
       )}
 
     </div>
+  )
+}
+
+export function AfterGoLive({ report }: { report: Report }) {
+  const changes = report.postLiveChanges ?? []
+  if (changes.length === 0) return null
+  return (
+    <section className="stack">
+      <h3 className="section-title">Changes after go-live</h3>
+      <ul className="list-disc space-y-1 pl-5 text-sm">
+        {changes.map((change) => (
+          <li key={`${change.at}-${change.text}`}>
+            {change.text.startsWith("Rate added") ? change.text : `${longDate(change.at)}. ${change.text}`}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

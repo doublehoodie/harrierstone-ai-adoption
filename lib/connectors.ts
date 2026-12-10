@@ -1,4 +1,4 @@
-export type SourceCategory = "usage" | "outcomes" | "spend" | "existing" | "mcp"
+export type SourceCategory = "usage" | "outcomes" | "spend" | "existing" | "org" | "mcp"
 
 export interface SourceAdapter {
   id: string
@@ -16,6 +16,7 @@ export interface SourceAdapter {
 }
 
 export const SOURCES: SourceAdapter[] = [
+  { id: "csv-org", name: "Org CSV", category: "org", mode: "csv", note: "Title, team, and headcount. Names and emails are discarded." },
   { id: "csv-usage", name: "Usage CSV", category: "usage", mode: "csv", note: "Who (team), how often, how broadly, and seat or token cost." },
   {
     id: "chatgpt",
@@ -205,6 +206,7 @@ export const SOURCE_GROUPS: { id: SourceCategory; label: string }[] = [
   { id: "usage", label: "Admin usage" },
   { id: "outcomes", label: "System of record" },
   { id: "spend", label: "Billing" },
+  { id: "org", label: "People" },
   { id: "existing", label: "Tools already in use" },
   { id: "mcp", label: "Custom server" },
 ]

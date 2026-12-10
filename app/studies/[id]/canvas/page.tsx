@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 import { StudyCanvas } from "@/components/study-canvas"
 import { analyze } from "@/lib/analysis"
 import { isPre } from "@/lib/dates"
@@ -9,8 +9,22 @@ import { getStudy, getWorkspace } from "@/lib/store"
 import { listTemplates } from "@/lib/templates"
 import type { Arm, Study } from "@/lib/types"
 
-export default async function CanvasPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CanvasPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams: Promise<{ mode?: string; panel?: string; face?: string }>
+}) {
   const { id } = await params
+  const query = await searchParams
+  if (query.mode === "design" || query.mode === "live" || query.mode === "read") {
+    const next = query.mode === "design" ? "build" : query.mode === "live" ? "run" : "report"
+    const forwarded = new URLSearchParams({ mode: next })
+    if (query.panel) forwarded.set("panel", query.panel)
+    if (query.face) forwarded.set("face", query.face)
+    redirect(`/studies/${id}/canvas?${forwarded.toString()}`)
+  }
   const study = await getStudy(id)
   if (!study) notFound()
   const report = analyze(study)

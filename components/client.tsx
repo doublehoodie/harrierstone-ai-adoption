@@ -5,14 +5,11 @@ import {
   acceptHighConfidence,
   acceptRole,
   addCustomMetric,
-  amendStudy,
   applyProposal,
   createStudy,
   generateBaseline,
   generateMeasurement,
   launchPulse,
-  lockDesign,
-  lockMetrics,
   markNotice,
   resetDemoStudies,
   setArm,
@@ -38,7 +35,6 @@ import { Status, UploadButton, useRunner } from "@/components/use-runner"
 import { sourcesFor } from "@/lib/connectors"
 import { shortDate } from "@/lib/dates"
 import { formatPct } from "@/lib/format"
-import { lockPhrase } from "@/lib/method"
 import {
   baselineCountdown,
   baselineMode,
@@ -51,7 +47,8 @@ import {
 import type { ActionResult } from "@/lib/result"
 import { CONDITION_ITEMS } from "@/lib/chain"
 import type { Occupation } from "@/lib/ontology"
-import { STUDY_QUESTIONS } from "@/lib/starters"
+import { STUDY_QUESTIONS, questionLabel } from "@/lib/starters"
+import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Arm, Study, Template } from "@/lib/types"
 import type { Connection } from "@/lib/workspace"
 
@@ -186,8 +183,47 @@ export function NewStudyForm({
   )
 }
 
+function FactList({ rows }: { rows: { label: string; value: string }[] }) {
+  return (
+    <dl className="stack" style={{ gap: "0.65rem" }}>
+      {rows.map((row) => (
+        <div key={row.label}>
+          <dt className="kicker">{row.label}</dt>
+          <dd>{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+const ROLLOUT_LABEL = {
+  comparison: "Hold a group back",
+  staggered: "Give it to them later",
+  before_after: "Everyone at once",
+} as const
+
+const ARM_LABEL = { treatment: "First wave", control: "Hold back", unassigned: "Left out" } as const
+
 export function SetupForm({ study }: { study: Study }) {
   const [state, action, pending] = useActionState(updateSetup, empty)
+  if (study.design.locked) {
+    return (
+      <FactList
+        rows={[
+          { label: "Study name", value: study.name },
+          { label: "Tool or agent", value: study.tool },
+          { label: "Who it covers", value: study.population },
+          { label: "Owner", value: study.owner },
+          { label: "Rollout date", value: shortDate(study.design.rolloutDate) },
+          { label: "Function", value: FUNCTION_LABEL[study.functionId] },
+          { label: "Investment", value: study.investmentKind },
+          { label: "Question", value: questionLabel(study.question) },
+          { label: "What is being rolled out", value: study.summary || "Not set" },
+          { label: "Privacy floor", value: String(study.privacyFloor) },
+        ]}
+      />
+    )
+  }
   return (
     <form action={action} className="stack">
       <input type="hidden" name="id" value={study.id} />
@@ -288,6 +324,23 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
   const { run, pending, error, warnings } = useRunner()
   const roles = [...study.roles].sort((a, b) => Number(a.reviewed) - Number(b.reviewed) || a.confidence - b.confidence)
   const auto = study.roles.filter((role) => role.autoMapped).length
+  if (study.design.locked) {
+    return (
+      <div className="stack">
+        {roles.length === 0 && <p className="text-sm text-muted">No roles on file</p>}
+        {roles.map((role) => (
+          <p key={role.id}>
+            <strong>{role.title}</strong>
+            <span className="text-sm text-muted">
+              {" "}
+              {role.headcount} {role.headcount === 1 ? "person" : "people"}
+              {role.onetTitle ? `. ${role.onetTitle}` : ""}
+            </span>
+          </p>
+        ))}
+      </div>
+    )
+  }
   return (
     <div className="stack">
       <div className="row">
@@ -373,22 +426,18 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
 
 export function OutcomesPanel({ study, templates }: { study: Study; templates: Template[] }) {
   const { run, pending, error, warnings } = useRunner()
-  const [amendState, amendAction, amendPending] = useActionState(amendStudy, empty)
   const [customState, customAction, customPending] = useActionState(addCustomMetric, empty)
   const selected = new Set(study.metrics.map((metric) => metric.id))
+  const locked = study.metricsLocked
   return (
     <div className="stack">
-      {study.metricsLocked && (
-        <div className="callout callout-good">
-          <p className="callout-title">{lockPhrase(study.registeredAt, study.design.rolloutDate)}</p>
-        </div>
-      )}
       {study.metrics.map((metric) => (
         <article key={metric.id} className="card">
           <div className="row justify-between">
             <div>
               <h3 className="font-semibold">
                 {metric.name} {study.primaryMetricId === metric.id && <span className="pill pill-strong">Primary</span>}
+                {metric.addedAfterGoLive && <span className="pill">Added after go-live</span>}
               </h3>
               <p className="text-sm text-muted">{metric.description}</p>
               <p className="text-sm text-muted">{metric.sourceHint}</p>
@@ -397,9 +446,9 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
                 <span className="pill">{metric.unit}</span>
               </div>
             </div>
-            {!study.metricsLocked && (
+            {(!locked || metric.addedAfterGoLive) && (
               <div className="row">
-                {study.primaryMetricId !== metric.id && (
+                {!locked && study.primaryMetricId !== metric.id && (
                   <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => setPrimary(study.id, metric.id))}>
                     Make primary
                   </button>
@@ -412,10 +461,9 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
           </div>
         </article>
       ))}
-      {!study.metricsLocked && (
-        <>
-          <div className="card stack">
-            <h3 className="font-semibold">Add a template metric</h3>
+      <div className="card stack">
+            <h3 className="font-semibold">{locked ? "Add an outcome" : "Add a template metric"}</h3>
+            {locked && <p className="text-sm text-muted">Added after go-live. Not used for the verdict.</p>}
             {templates.map((template) => {
               const available = template.metrics.filter((metric) => !selected.has(metric.id))
               if (available.length === 0) return null
@@ -462,25 +510,7 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
               Add metric
             </button>
           </form>
-          <button type="button" className="btn" disabled={pending} onClick={() => run(() => lockMetrics(study.id))}>
-            Agree these metrics
-          </button>
-          <p className="form-note">The verdict reads the primary metric on this list.</p>
-        </>
-      )}
-      {study.metricsLocked && (
-        <form action={amendAction} className="card stack">
-          <h3 className="font-semibold">Change the agreed metrics</h3>
-          <p className="text-sm text-muted">Changing the agreed metrics marks this estimate exploratory.</p>
-          <input type="hidden" name="id" value={study.id} />
-          <input type="hidden" name="what" value="metrics" />
-          <textarea className="input" name="note" placeholder="What changed, and why." />
-          {amendState && !amendState.ok && <p className="form-error">{amendState.error}</p>}
-          <button className="btn btn-rust" disabled={amendPending} type="submit">
-            Amend and unlock
-          </button>
-        </form>
-      )}
+          {!locked && <p className="form-note">The verdict reads the primary metric on this list.</p>}
       <Status error={error} warnings={warnings} />
     </div>
   )
@@ -496,6 +526,18 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
   const shortFlag = shortBaselineFlag(study)
   return (
     <div className="stack">
+      {study.design.locked ? (
+        <div className="card stack">
+          <h3 className="font-semibold">Baseline</h3>
+          <FactList
+            rows={[
+              { label: "Plan", value: mode === "forward" ? "Capture weeks forward before go-live" : "Past weeks on file" },
+              { label: "Baseline weeks", value: String(planned) },
+              { label: "Weeks on file", value: String(weeks.pre) },
+            ]}
+          />
+        </div>
+      ) : (
       <form action={planAction} className="card stack">
         <div className="row justify-between">
           <h3 className="font-semibold">Baseline</h3>
@@ -543,6 +585,7 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
           </button>
         )}
       </form>
+      )}
       <div className="card stack">
         <div className="row justify-between">
           <h3 className="font-semibold">{mode === "forward" ? "Capture weeks before go-live" : "Weeks before the rollout"}</h3>
@@ -628,10 +671,23 @@ export function DesignPanel({
 }) {
   const { run, pending, error, warnings } = useRunner()
   const [state, action, formPending] = useActionState(updateDesign, empty)
-  const [amendState, amendAction, amendPending] = useActionState(amendStudy, empty)
+  const locked = study.design.locked
   return (
     <div className="stack">
-      {!study.design.locked && (
+      {locked ? (
+        <FactList
+          rows={[
+            { label: "How it rolls out", value: ROLLOUT_LABEL[study.design.type] },
+            { label: "Go-live date", value: shortDate(study.design.rolloutDate) },
+            { label: "Planned measurement weeks", value: String(study.design.plannedPostWeeks) },
+            { label: "Use bar", value: `${Math.round(study.useThreshold.share * 100)}%` },
+            {
+              label: "Groups",
+              value: study.teams.map((team) => `${team.name} (${ARM_LABEL[team.arm]}, ${team.headcount})`).join(", ") || "None",
+            },
+          ]}
+        />
+      ) : (
         <form action={action} className="card stack">
           <input type="hidden" name="id" value={study.id} />
           <label className="field">
@@ -696,25 +752,18 @@ export function DesignPanel({
           </button>
         </form>
       )}
+      {!locked && (
       <div className="card stack">
         <div className="row">
-          <button type="button" className="btn btn-ghost" disabled={pending || study.design.locked} onClick={() => run(() => applyProposal(study.id))}>
+          <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => applyProposal(study.id))}>
             Suggest a split
-          </button>
-          <button type="button" className="btn" disabled={pending || study.design.locked} onClick={() => run(() => lockDesign(study.id))}>
-            Confirm groups
           </button>
         </div>
         {balance && <p className="text-sm">{balance}</p>}
-        {postAlreadyIn && !study.design.locked && (
+        {postAlreadyIn && (
           <div className="callout callout-warn">
             <p>Measurement weeks are in, so locking now marks this retrospective.</p>
           </div>
-        )}
-        {study.design.locked && (
-          <p className="text-sm">
-            {lockPhrase(study.design.lockedAt, study.design.rolloutDate, study.design.retrospective)}. Use threshold: {Math.round(study.useThreshold.share * 100)}%, locked with the groups.
-          </p>
         )}
         {study.teams.map((team) => (
           <div key={team.id} className="row justify-between border-t border-line py-2">
@@ -724,25 +773,14 @@ export function DesignPanel({
             </div>
             <div className="row">
               {(["treatment", "control", "unassigned"] as const).map((arm) => (
-                <ArmButton key={arm} studyId={study.id} teamId={team.id} arm={arm} current={team.arm} disabled={pending || study.design.locked} run={run} />
+                <ArmButton key={arm} studyId={study.id} teamId={team.id} arm={arm} current={team.arm} disabled={pending} run={run} />
               ))}
             </div>
           </div>
         ))}
       </div>
-      <ConditionsPanel study={study} />
-      {study.design.locked && (
-        <form action={amendAction} className="card stack">
-          <h3 className="font-semibold">Change the groups</h3>
-          <input type="hidden" name="id" value={study.id} />
-          <input type="hidden" name="what" value="design" />
-          <textarea className="input" name="note" placeholder="What changed, and why." />
-          {amendState && !amendState.ok && <p className="form-error">{amendState.error}</p>}
-          <button className="btn btn-rust" disabled={amendPending} type="submit">
-            Amend and unlock
-          </button>
-        </form>
       )}
+      <ConditionsPanel study={study} />
       <Status error={error} warnings={warnings} />
     </div>
   )
@@ -874,7 +912,6 @@ export function MeasurePanel({ study, connections }: { study: Study; connections
 
 export function ConditionsPanel({ study }: { study: Study }) {
   const { run, pending, error, warnings } = useRunner()
-  const locked = study.design.locked
   const nodes = study.graph?.nodes.filter((node) => node.kind === "condition") ?? []
   return (
     <div className="card stack">
@@ -901,7 +938,7 @@ export function ConditionsPanel({ study }: { study: Study }) {
                     key={value}
                     type="button"
                     className={active ? "btn" : "btn btn-ghost"}
-                    disabled={pending || locked}
+                    disabled={pending}
                     onClick={() => run(() => setCondition(study.id, item.id, value))}
                   >
                     {label}

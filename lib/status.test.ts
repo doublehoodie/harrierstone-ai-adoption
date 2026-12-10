@@ -17,7 +17,7 @@ describe("study status", () => {
     })
     assert.equal(studyStatus(study), "draft")
     assert.equal(statusLabel("draft"), "Draft")
-    assert.equal(defaultMode(study), "design")
+    assert.equal(defaultMode(study), "build")
   })
 
   it("marks locked sample studies as live or ended", () => {
@@ -28,9 +28,9 @@ describe("study status", () => {
     }
   })
 
-  it("defaults ended studies to Read mode", () => {
+  it("defaults ended studies to Report", () => {
     const ended = buildDemos().find((study) => studyStatus(study) === "ended")
     if (!ended) return
-    assert.equal(defaultMode(ended), "read")
+    assert.equal(defaultMode(ended), "report")
   })
 })

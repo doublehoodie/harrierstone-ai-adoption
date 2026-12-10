@@ -3,16 +3,18 @@
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
-import { lockAndGoLive } from "@/app/actions"
+import { endStudyNow, lockAndGoLive, startFollowUp } from "@/app/actions"
 import { ChecklistPanel } from "@/components/checklist-panel"
+import { StudySettings } from "@/components/study-settings"
 import { Icon } from "@/components/icon"
 import { Status, useRunner } from "@/components/use-runner"
 import { requiredChecklistGaps } from "@/lib/checklist"
+import { longDate } from "@/lib/dates"
 import type { Report } from "@/lib/analysis"
 import type { Occupation } from "@/lib/ontology"
 import {
+  canonicalMode,
   defaultMode,
-  isCanvasMode,
   modeLabel,
   statusDetail,
   statusLabel,
@@ -23,26 +25,26 @@ import {
 import type { Study, Template } from "@/lib/types"
 import type { Connection as SourceConnection } from "@/lib/workspace"
 
-export type WorkspacePanel = "checklist" | "detail" | null
+export type WorkspacePanel = "checklist" | "detail" | "settings" | null
 
 export function StudyWorkspace({
   study,
   report,
   children,
-  onSelectFace,
+  onSelectNode,
   detail,
   detailOpen = false,
 }: {
   study: Study
   report: Report
   children: ReactNode
-  onSelectFace?: (face: string) => void
+  onSelectNode?: (nodeId: string | undefined, face: string) => void
   detail?: ReactNode
   detailOpen?: boolean
 }) {
   return (
     <Suspense fallback={<div className="studio-loading">Loading the study…</div>}>
-      <WorkspaceInner study={study} report={report} onSelectFace={onSelectFace} detail={detail} detailOpen={detailOpen}>
+      <WorkspaceInner study={study} report={report} onSelectNode={onSelectNode} detail={detail} detailOpen={detailOpen}>
         {children}
       </WorkspaceInner>
     </Suspense>
@@ -53,14 +55,14 @@ function WorkspaceInner({
   study,
   report: _report,
   children,
-  onSelectFace,
+  onSelectNode,
   detail,
   detailOpen,
 }: {
   study: Study
   report: Report
   children: ReactNode
-  onSelectFace?: (face: string) => void
+  onSelectNode?: (nodeId: string | undefined, face: string) => void
   detail?: ReactNode
   detailOpen: boolean
 }) {
@@ -74,15 +76,17 @@ function WorkspaceInner({
 
   const modeParam = search.get("mode")
   const panelParam = search.get("panel")
-  const initialMode = isCanvasMode(modeParam) ? modeParam : defaultMode(study)
+  const initialMode = canonicalMode(modeParam) ?? defaultMode(study)
   const [mode, setMode] = useState<CanvasMode>(initialMode)
   const [panel, setPanel] = useState<WorkspacePanel>(() => {
-    if (panelParam === "checklist" || panelParam === "detail") return panelParam
+    if (panelParam === "checklist" || panelParam === "detail" || panelParam === "settings") return panelParam
     return null
   })
+  const [lockDialog, setLockDialog] = useState<"confirm" | "gaps" | null>(null)
 
   useEffect(() => {
-    if (isCanvasMode(modeParam) && modeParam !== mode) setMode(modeParam)
+    const next = canonicalMode(modeParam)
+    if (next && next !== mode) setMode(next)
   }, [modeParam, mode])
 
   useEffect(() => {
@@ -113,7 +117,8 @@ function WorkspaceInner({
   }
 
   const locked = Boolean(study.design.locked)
-  const readOnlyDesign = locked && mode === "design"
+  const readOnlyDesign = locked && mode === "build"
+  const lockDate = study.wentLiveAt || study.design.lockedAt
 
   return (
     <div className="studio" data-mode={mode} data-status={status}>
@@ -137,7 +142,7 @@ function WorkspaceInner({
         </div>
 
         <div className="studio-modes" role="tablist" aria-label="Canvas mode">
-          {(["design", "live", "read"] as const).map((item) => (
+          {(["build", "run", "report"] as const).map((item) => (
             <button
               key={item}
               type="button"
@@ -152,34 +157,129 @@ function WorkspaceInner({
         </div>
 
         <div className="studio-bar-right">
+          <button type="button" className="icon-btn" aria-label="Study settings" title="Study settings" aria-pressed={panel === "settings"} onClick={() => choosePanel("settings")}>
+            <Icon name="settings" size={16} />
+          </button>
           <button type="button" className={panel === "checklist" ? "btn" : "btn btn-ghost"} onClick={() => choosePanel("checklist")}>
             Checklist
           </button>
-          {mode === "design" && (
-            <button
-              type="button"
-              className="btn"
-              disabled={pending || locked || requiredGaps.length > 0}
-              onClick={() => run(() => lockAndGoLive(study.id))}
-            >
-              {locked ? "Locked" : "Lock and go live"}
+          {mode === "build" && !locked && (
+            <button type="button" className="btn" disabled={pending} onClick={() => setLockDialog(requiredGaps.length > 0 ? "gaps" : "confirm")}>
+              Lock and go live
             </button>
           )}
-          {mode === "read" && (
-            <>
-              <a className="btn btn-ghost" href={`/studies/${study.id}/calculations`}>
-                Calculations
-              </a>
-              <a className="btn btn-ghost" href={`/studies/${study.id}/pdf`} download>
-                PDF
-              </a>
-            </>
+          {mode === "run" && status === "live" && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={pending}
+              onClick={() => run(async () => {
+                const result = await endStudyNow(study.id)
+                if (result.ok) router.push(`/studies/${study.id}/canvas?mode=report`)
+                return result
+              })}
+            >
+              End study now
+            </button>
           )}
         </div>
       </header>
 
       {readOnlyDesign && (
-        <p className="studio-banner no-print">Design locked</p>
+        <div className="studio-banner no-print">
+          <p>Locked at go-live on {lockDate ? longDate(lockDate) : "the go-live date"}.</p>
+          <button
+            type="button"
+            className="btn"
+            disabled={pending}
+            onClick={() => run(async () => {
+              const result = await startFollowUp(study.id)
+              if (result.ok && result.nodeId) router.push(`/studies/${result.nodeId}/canvas?mode=build`)
+              return result
+            })}
+          >
+            Start a follow-up study
+          </button>
+        </div>
+      )}
+      {lockDialog && (
+        <div className="confirm-backdrop" role="presentation" onClick={() => setLockDialog(null)}>
+          <div
+            className="confirm-dialog confirm-dialog-wide stack"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lock-dialog-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {lockDialog === "gaps" ? (
+              <>
+                <h2 id="lock-dialog-title" className="font-semibold">Still needed before go-live</h2>
+                <ul className="list-disc space-y-1 pl-5 text-sm">
+                  {requiredGaps.map((gap) => (
+                    <li key={gap}>{gap}</li>
+                  ))}
+                </ul>
+                <div className="row">
+                  <button type="button" className="btn" onClick={() => setLockDialog(null)}>
+                    Keep editing
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 id="lock-dialog-title" className="font-semibold">Lock and go live</h2>
+                <div>
+                  <p className="kicker">What locks</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                    <li>Groups and who waits: {study.teams.map((team) => `${team.name} (${team.arm === "treatment" ? "first wave" : team.arm === "control" ? "waits" : "left out"})`).join(", ") || "none"}</li>
+                    <li>
+                      Agreed metrics and the primary metric:{" "}
+                      {study.metrics.filter((metric) => !metric.addedAfterGoLive).map((metric) => (metric.id === study.primaryMetricId ? `${metric.name} (primary)` : metric.name)).join(", ") || "none"}
+                    </li>
+                    <li>
+                      Each use bar:{" "}
+                      {study.graph.nodes.filter((node) => node.kind === "use").map((node) => `${node.title} ${Math.round((node.threshold?.share ?? study.useThreshold.share) * 100)}%`).join(", ") || `${Math.round(study.useThreshold.share * 100)}%`}
+                    </li>
+                    <li>
+                      The baseline window: {study.design.baselineMode === "forward" ? "capture forward" : "past weeks on file"}, {study.design.plannedBaselineWeeks} weeks
+                    </li>
+                    <li>The go-live date: {longDate(study.design.rolloutDate)}</li>
+                    <li>The links: {study.graph.edges.length} on the chain</li>
+                  </ul>
+                </div>
+                <div>
+                  <p className="kicker">What stays editable</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                    <li>Node names and notes</li>
+                    <li>Data sources and uploads</li>
+                    <li>Condition answers</li>
+                    <li>Value rates</li>
+                    <li>Employee check-in sends</li>
+                    <li>New outcomes, labeled Added after go-live, not used for the verdict</li>
+                  </ul>
+                </div>
+                {error && <p className="form-error">{error}</p>}
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={pending}
+                    onClick={() => run(async () => {
+                      const result = await lockAndGoLive(study.id)
+                      if (result.ok) setLockDialog(null)
+                      return result
+                    })}
+                  >
+                    Lock and go live
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setLockDialog(null)}>
+                    Keep editing
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       <div className="studio-body">
@@ -190,7 +290,7 @@ function WorkspaceInner({
         {panel && (
           <aside className="studio-drawer no-print" aria-label="Study panel">
             <div className="studio-drawer-head">
-              <strong>{panel === "checklist" ? "Checklist" : "Details"}</strong>
+              <strong>{panel === "checklist" ? "Checklist" : panel === "settings" ? "Study settings" : "Details"}</strong>
               <button type="button" className="icon-btn" aria-label="Close" onClick={() => choosePanel(null)}>
                 <Icon name="close" size={16} />
               </button>
@@ -199,13 +299,14 @@ function WorkspaceInner({
               {panel === "checklist" && (
                 <ChecklistPanel
                   study={study}
-                  onSelectFace={(face) => {
-                    onSelectFace?.(face)
+                  onSelectItem={(item) => {
+                    onSelectNode?.(item.nodeId, item.face)
                     setPanel("detail")
                     pushQuery(mode, "detail")
                   }}
                 />
               )}
+              {panel === "settings" && <StudySettings study={study} />}
               {panel === "detail" && (detail ?? <p className="text-sm text-muted">Nothing selected</p>)}
             </div>
           </aside>

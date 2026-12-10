@@ -2,7 +2,7 @@
 
 import { ChartLegend, CompareChart } from "@/components/charts"
 import { ChainView } from "@/components/chain-view"
-import { DecisionView } from "@/components/decision-view"
+import { AfterGoLive, DecisionView } from "@/components/decision-view"
 import { InfoButton } from "@/components/info-button"
 import { WarRoom } from "@/components/war-room"
 import type { Report } from "@/lib/analysis"
@@ -57,6 +57,8 @@ export function StudioRead({
             </a>
           </div>
         </div>
+        {report.endedEarly && <p className="text-sm">{report.endedEarly}</p>}
+        <AfterGoLive report={report} />
         <WarRoom study={study} report={report} />
         <ChainView study={study} report={report} />
         {report.primary && report.primary.series.length > 1 && (

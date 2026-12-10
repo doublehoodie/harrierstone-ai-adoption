@@ -14,9 +14,11 @@ import {
   type InvestmentStudyStatus,
 } from "@/lib/always-on"
 import { shortDate, todayISO } from "@/lib/dates"
+import { statusLabel as studyStatusLabel, studyStatus } from "@/lib/status"
 import { formatMoney, formatPct } from "@/lib/format"
 import { getStudy, getWorkspace, listStudies } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
+import type { Study } from "@/lib/types"
 import { investmentTeamIds, type PortfolioInvestment, type Workspace } from "@/lib/workspace"
 
 export default async function PortfolioPage({
@@ -33,8 +35,11 @@ export default async function PortfolioPage({
   const listed = []
   for (const investment of workspace.investments) {
     const study = investment.studyId ? studyById.get(investment.studyId) ?? (await getStudy(investment.studyId)) : null
+    const linked = studies
+      .filter((item) => item.portfolioInvestmentId === investment.id || item.id === investment.studyId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     const status = investmentStudyStatus(investment, study)
-    listed.push({ investment, study, status })
+    listed.push({ investment, study, status, linked })
   }
   const rows = listed.filter((row) => filter === "all" || row.status === filter)
 
@@ -121,6 +126,7 @@ export default async function PortfolioPage({
                 investment={selected.investment}
                 status={selected.status}
                 studyName={selected.study?.name ?? null}
+                linked={selected.linked}
               />
             ) : (
               <p className="text-sm text-muted">No matches</p>
@@ -137,11 +143,13 @@ function InvestmentDetail({
   investment,
   status,
   studyName,
+  linked,
 }: {
   workspace: Workspace
   investment: PortfolioInvestment
   status: InvestmentStudyStatus
   studyName: string | null
+  linked: Study[]
 }) {
   const leadDays = workspace.renewalLeadDays
   const streams = matchingStreamsForTeams(workspace, investmentTeamIds(investment))
@@ -195,14 +203,25 @@ function InvestmentDetail({
           </>
         )}
         <Fact
-          label="Study"
+          label={linked.length > 1 ? "Studies" : "Study"}
           value={
-            <>
-              {statusLabel(status)}
-              {studyName && studyName !== investment.name && (
-                <span className="block text-sm font-normal text-muted">{studyName}</span>
-              )}
-            </>
+            linked.length > 0 ? (
+              <span className="stack" style={{ gap: "0.35rem" }}>
+                {linked.map((item) => (
+                  <Link key={item.id} className="underline" href={`/studies/${item.id}/canvas`}>
+                    {item.name}
+                    <span className="text-sm font-normal text-muted"> {studyStatusLabel(studyStatus(item))}</span>
+                  </Link>
+                ))}
+              </span>
+            ) : (
+              <>
+                {statusLabel(status)}
+                {studyName && studyName !== investment.name && (
+                  <span className="block text-sm font-normal text-muted">{studyName}</span>
+                )}
+              </>
+            )
           }
         />
         <Fact

@@ -9,7 +9,8 @@ import { CONDITION_ITEMS, canvasEdges, connectFaces, link, refreshGraph, type Ca
 import { occupation } from "@/lib/ontology"
 import { installOrg, roleFromTitle } from "@/lib/org"
 import { requiredChecklistGaps } from "@/lib/checklist"
-import { rolloutFinished, weekCounts } from "@/lib/progress"
+import { applyGoLive, buildFollowUp, endStudyEarly, lockedDesignError, markAddedOutcome, rateAddedLine, recordPostLiveChange } from "@/lib/lifecycle"
+import { rolloutFinished } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
 import { applyStarter, isStudyQuestion } from "@/lib/starters"
 import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
@@ -20,9 +21,10 @@ import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@
 import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
 import { getStudy, getWorkspace, removeStudy, resetDemos, saveStudy, saveWorkspace } from "@/lib/store"
 import { connectableSources } from "@/lib/connectors"
+import { sourceFromChoice, sourceOptionLabel } from "@/lib/node-source"
 import { investmentTeamIds, normalizeWorkspace } from "@/lib/workspace"
 import { templateMetric, toMetric } from "@/lib/templates"
-import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type SectionId, type Study, type StudyDesign } from "@/lib/types"
+import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type Metric, type SectionId, type Study, type StudyDesign } from "@/lib/types"
 
 const FUNCTIONS: FunctionId[] = ["hr", "engineering", "support", "sales", "finance", "marketing"]
 const KINDS: InvestmentKind[] = ["seats", "agent", "training", "mixed"]
@@ -155,6 +157,7 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
 export async function updateSetup(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
   return await edit(id, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     const name = text(formData, "name")
     const tool = text(formData, "tool")
     const population = text(formData, "population")
@@ -169,11 +172,8 @@ export async function updateSetup(_prev: ActionResult | null, formData: FormData
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(rolloutDate)) return { ok: false, error: "Choose a rollout date." }
     if (!Number.isFinite(floor) || floor < 5) return { ok: false, error: "The privacy floor cannot be lower than 5." }
-    if (study.design.locked && (rolloutDate !== study.design.rolloutDate || floor !== study.privacyFloor)) {
-      return { ok: false, error: "Rollout date and the privacy floor are part of the locked design. Amend the design before changing them." }
-    }
     if (functionId !== study.functionId) {
-      if (study.metricsLocked) return { ok: false, error: "Metrics are locked. Amend the pre-registration before changing the function." }
+      if (study.metricsLocked) return { ok: false, error: lockedDesignError() }
       study.functionId = functionId
       applyTemplateMetrics(study)
     }
@@ -204,13 +204,7 @@ export async function uploadOrg(studyId: string, csv: string): Promise<ActionRes
   const parsed = parseOrgCsv(csv)
   if (parsed.rows.length === 0) return { ok: false, error: parsed.errors[0] ?? "Nothing to import." }
   return await edit(studyId, (study) => {
-    if (study.design.locked) {
-      study.amendments.push({
-        at: new Date().toISOString(),
-        what: "design",
-        note: "The org chart was replaced after the design was locked.",
-      })
-    }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     installOrg(study, parsed.rows, "upload")
     return { ok: true, warnings: ["This replaced the org chart and cleared stored outcomes.", ...parsed.warnings, ...parsed.errors] }
   })
@@ -218,13 +212,7 @@ export async function uploadOrg(studyId: string, csv: string): Promise<ActionRes
 
 export async function useSampleOrg(studyId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) {
-      study.amendments.push({
-        at: new Date().toISOString(),
-        what: "design",
-        note: "A sample org replaced the roster after the design was locked.",
-      })
-    }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     loadSampleOrg(study)
     return { ok: true, warnings: ["Sample org loaded and previous outcome rows were cleared. Review every match under 75%."] }
   })
@@ -273,16 +261,21 @@ export async function setRoleMapping(studyId: string, roleId: string, code: stri
 
 export async function toggleMetric(studyId: string, metricId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
     const existing = study.metrics.find((metric) => metric.id === metricId)
     if (existing) {
+      if (study.metricsLocked && !existing.addedAfterGoLive) return { ok: false, error: lockedDesignError() }
       study.metrics = study.metrics.filter((metric) => metric.id !== metricId)
-      if (study.primaryMetricId === metricId) study.primaryMetricId = study.metrics[0]?.id ?? null
+      if (study.primaryMetricId === metricId) study.primaryMetricId = study.metrics.find((metric) => !metric.addedAfterGoLive)?.id ?? null
+      refreshGraph(study)
       return
     }
     const found = templateMetric(metricId)
     if (!found) return { ok: false, error: "That metric is not in a template." }
-    study.metrics.push(toMetric(found))
+    const metric = toMetric(found)
+    if (study.metricsLocked) markAddedOutcome(metric, study)
+    else study.primaryMetricId ??= metric.id
+    study.metrics.push(metric)
+    refreshGraph(study)
   })
 }
 
@@ -297,7 +290,6 @@ export async function setPrimary(studyId: string, metricId: string): Promise<Act
 export async function addCustomMetric(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
   return await edit(id, (study) => {
-    if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
     const name = text(formData, "name")
     const unit = text(formData, "unit")
     const description = text(formData, "description")
@@ -305,7 +297,7 @@ export async function addCustomMetric(_prev: ActionResult | null, formData: Form
     if (!name || !unit) return { ok: false, error: "A custom metric needs a name and a unit." }
     if (direction !== "higher_better" && direction !== "lower_better") return { ok: false, error: "Say whether higher or lower is better." }
     const metricId = `custom-${crypto.randomUUID().slice(0, 8)}`
-    study.metrics.push({
+    const metric: Metric = {
       id: metricId,
       name,
       description: description || name,
@@ -316,39 +308,20 @@ export async function addCustomMetric(_prev: ActionResult | null, formData: Form
       perPerson: false,
       costDenominator: false,
       costUnit: name.toLowerCase(),
-    })
-    study.primaryMetricId ??= metricId
-  })
-}
-
-export async function lockMetrics(studyId: string): Promise<ActionResult> {
-  return await edit(studyId, (study) => {
-    if (study.metrics.length === 0) return { ok: false, error: "Choose at least one metric." }
-    if (!study.primaryMetricId || !study.metrics.some((metric) => metric.id === study.primaryMetricId)) {
-      return { ok: false, error: "Choose a primary metric. The decision hangs on one outcome." }
     }
-    study.metricsLocked = true
-    study.registeredAt = new Date().toISOString()
-  })
-}
-
-export async function amendStudy(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
-  const id = text(formData, "id")
-  const what = text(formData, "what")
-  const note = text(formData, "note")
-  if (what !== "metrics" && what !== "design") return { ok: false, error: "Unknown amendment." }
-  if (note.length < 8) return { ok: false, error: "Write what changed and why. A blank note is how cherry-picking starts." }
-  return await edit(id, (study) => {
-    if (what === "metrics") study.metricsLocked = false
-    if (what === "design") {
-      study.design.locked = false
-      study.design.retrospective = false
-      study.useThreshold.confirmed = false
-    }
-    study.amendments.push({ at: new Date().toISOString(), what, note })
+    if (study.metricsLocked) markAddedOutcome(metric, study)
+    else study.primaryMetricId ??= metricId
+    study.metrics.push(metric)
     refreshGraph(study)
-    return { ok: true, warnings: ["This study is now exploratory. The estimate describes what is on file."] }
   })
+}
+
+export async function lockMetrics(_studyId: string): Promise<ActionResult> {
+  return { ok: false, error: "Lock and go live is the only lock." }
+}
+
+export async function amendStudy(_prev: ActionResult | null, _formData: FormData): Promise<ActionResult> {
+  return { ok: false, error: "The design locks at go-live and does not unlock." }
 }
 
 function paused(study: Study): ActionResult | null {
@@ -368,15 +341,16 @@ export async function uploadOutcomes(studyId: string, csv: string): Promise<Acti
     for (const point of parsed.points) map.set(`${point.period}|${point.teamId}|${point.metricId}`, point)
     study.outcomes = [...map.values()]
     study.origin.outcomes = "upload"
+    recordPostLiveChange(study, "Outcomes uploaded")
     return { ok: true, warnings: [...parsed.warnings, ...parsed.errors] }
   })
 }
 
 export async function generateBaseline(studyId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (!study.metricsLocked) return { ok: false, error: "Lock the metrics before generating a baseline." }
     if (study.teams.length === 0) return { ok: false, error: "Import an org first." }
     fillBaseline(study)
+    recordPostLiveChange(study, "Baseline weeks filled")
     return { ok: true, warnings: ["Eight synthetic baseline weeks were added for the template metrics. Custom metrics are not filled."] }
   })
 }
@@ -388,6 +362,7 @@ export async function launchPulse(studyId: string, channel: "email" | "slack"): 
     if (study.teams.length === 0) return { ok: false, error: "Import an org before sending a pulse." }
     const kind = study.pulses.some((wave) => wave.kind === "baseline") ? "followup" : "baseline"
     writePulse(study, kind, todayISO(), 0.58, channel)
+    recordPostLiveChange(study, "Employee check-in sent")
     return {
       ok: true,
       warnings: ["This wave is simulated. Response counts are not from a real send. Connect email or Slack before relying on them."],
@@ -409,7 +384,7 @@ export async function markNotice(studyId: string): Promise<ActionResult> {
 
 export async function setArm(studyId: string, teamId: string, arm: Arm | "unassigned"): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The design is locked. Amend it before moving a team." }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     const team = study.teams.find((item) => item.id === teamId)
     if (!team) return { ok: false, error: "Unknown team." }
     if (arm !== "unassigned" && team.headcount < study.privacyFloor) {
@@ -422,7 +397,7 @@ export async function setArm(studyId: string, teamId: string, arm: Arm | "unassi
 
 export async function applyProposal(studyId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The design is locked." }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (study.teams.length === 0) return { ok: false, error: "Import an org first." }
     for (const row of proposeArms(study)) {
       const team = study.teams.find((item) => item.id === row.teamId)
@@ -435,7 +410,7 @@ export async function applyProposal(studyId: string): Promise<ActionResult> {
 export async function updateDesign(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
   return await edit(id, (study) => {
-    if (study.design.locked) return { ok: false, error: "The design is locked. Amend it before changing the comparison." }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     const type = text(formData, "type") as StudyDesign["type"]
     if (type !== "comparison" && type !== "staggered" && type !== "before_after") {
       return { ok: false, error: "Choose a comparison, a staggered rollout, or a before/after." }
@@ -475,12 +450,12 @@ export async function updateDesign(_prev: ActionResult | null, formData: FormDat
 
 export async function renameChainNode(studyId: string, nodeId: string, title: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before renaming nodes." }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId)
     if (!node) return { ok: false, error: "That node is not on the canvas." }
     const next = title.trim()
     if (next.length < 2) return { ok: false, error: "Give the node a short name." }
+    if (next !== node.title) recordPostLiveChange(study, `Renamed ${node.title} to ${next}`)
     node.title = next
     if (node.kind === "people" && node.teamId) {
       const team = study.teams.find((item) => item.id === node.teamId)
@@ -507,7 +482,7 @@ export async function updateChainEdge(
   const id = text(formData, "id")
   const edgeId = text(formData, "edgeId")
   return await edit(id, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before editing links." }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
     const edge = study.graph.edges.find((item) => item.id === edgeId)
     if (!edge) return { ok: false, error: "That link is not on the chain." }
@@ -529,7 +504,7 @@ export async function updateChainEdge(
 
 export async function setJoinsValueTotal(studyId: string, nodeId: string, joins: boolean): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing value." }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId && item.kind === "value")
     if (!node) return { ok: false, error: "That value node is not on the canvas." }
@@ -540,32 +515,8 @@ export async function setJoinsValueTotal(studyId: string, nodeId: string, joins:
   })
 }
 
-export async function lockDesign(studyId: string): Promise<ActionResult> {
-  return await edit(studyId, (study) => {
-    if (!study.metricsLocked) return { ok: false, error: "Lock the metrics first." }
-    if (!study.useThreshold.confirmed) {
-      return { ok: false, error: "Confirm the use threshold before locking. The HarrierStone default is 50% until you change it." }
-    }
-    const floor = study.privacyFloor
-    const treatment = study.teams.filter((team) => team.arm === "treatment").reduce((sum, team) => sum + team.headcount, 0)
-    const control = study.teams.filter((team) => team.arm === "control").reduce((sum, team) => sum + team.headcount, 0)
-    if (treatment < floor) return { ok: false, error: `The rollout group needs at least ${floor} people.` }
-    if (study.design.type !== "before_after" && control < floor) {
-      return { ok: false, error: `The comparison group needs at least ${floor} people. A before/after is allowed, and it cannot separate the rollout from other changes.` }
-    }
-    const weeks = weekCounts(study)
-    if (weeks.pre < 4) return { ok: false, error: "Need at least four baseline weeks on the primary metric before locking." }
-    if (study.design.type === "staggered" && study.design.secondWaveDate && study.design.secondWaveDate <= study.design.rolloutDate) {
-      return { ok: false, error: "The later wave has to start after the first rollout." }
-    }
-    study.design.retrospective = weeks.post >= 2
-    study.design.locked = true
-    study.design.lockedAt = new Date().toISOString()
-    refreshGraph(study)
-    if (study.design.retrospective) {
-      return { ok: true, warnings: ["Measurement data was already loaded, so this lock is retrospective. The estimate describes what is on file."] }
-    }
-  })
+export async function lockDesign(_studyId: string): Promise<ActionResult> {
+  return { ok: false, error: "Lock and go live is the only lock." }
 }
 
 export async function uploadUsage(studyId: string, csv: string): Promise<ActionResult> {
@@ -578,6 +529,7 @@ export async function uploadUsage(studyId: string, csv: string): Promise<ActionR
     if (parsed.points.length === 0) return { ok: false, error: parsed.errors[0] ?? "No usage rows were usable." }
     study.usage = parsed.points
     study.origin.usage = "upload"
+    recordPostLiveChange(study, "Usage uploaded")
     return { ok: true, warnings: [...parsed.warnings, ...parsed.errors] }
   })
 }
@@ -603,6 +555,7 @@ export async function uploadSpend(studyId: string, csv: string): Promise<ActionR
     }
     study.otherSpend = parsed.other
     study.origin.usage = "upload"
+    recordPostLiveChange(study, "Spend uploaded")
     return { ok: true, warnings: parsed.warnings }
   })
 }
@@ -617,6 +570,7 @@ export async function uploadAgents(studyId: string, csv: string): Promise<Action
     if (parsed.points.length === 0) return { ok: false, error: parsed.errors[0] ?? "No agent rows were usable." }
     study.agents = parsed.points
     study.origin.usage = "upload"
+    recordPostLiveChange(study, "Agent usage uploaded")
     return { ok: true, warnings: parsed.warnings }
   })
 }
@@ -764,17 +718,18 @@ export async function setCondition(studyId: string, conditionId: string, met: "y
   const allowed = new Set(CONDITION_ITEMS.map((item) => item.id))
   if (!allowed.has(conditionId as ConditionId)) return { ok: false, error: "Unknown condition." }
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing conditions." }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.kind === "condition" && item.conditionId === conditionId)
     if (!node) return { ok: false, error: "That condition is not on the chain." }
     node.met = met === "yes" ? true : met === "no" ? false : null
+    const label = met === "yes" ? "in place" : met === "no" ? "missing" : "not set"
+    recordPostLiveChange(study, `${node.title} marked ${label}`)
   })
 }
 
 export async function connectChain(studyId: string, fromId: string, toId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing links." }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
     const connected = connectFaces(study.graph, fromId, toId)
     if ("error" in connected) {
@@ -786,7 +741,7 @@ export async function connectChain(studyId: string, fromId: string, toId: string
 
 export async function disconnectChain(studyId: string, edgeId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing links." }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
     const face = canvasEdges(study.graph).find((edge) => edge.id === edgeId)
     const remove = new Set(face?.underlying ?? [edgeId])
@@ -804,9 +759,339 @@ export async function moveChainNode(studyId: string, nodeId: string, x: number, 
   })
 }
 
+export async function saveInspector(studyId: string, nodeId: string, field: string, value: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    const locked = study.design.locked
+    const deny = () => ({ ok: false as const, error: lockedDesignError() })
+
+    if (field === "title") return renameChainNodeFields(study, node, value)
+    if (field === "note") {
+      const next = value.trim()
+      if (next === (node.note ?? "")) return
+      node.note = next || undefined
+      recordPostLiveChange(study, `Note on ${node.title}`)
+      return
+    }
+    if (field === "source") {
+      const next = sourceFromChoice(value)
+      const before = node.source?.adapterId ?? ""
+      if ((next?.adapterId ?? "") === before) return
+      node.source = next ?? undefined
+      recordPostLiveChange(study, next ? `Source on ${node.title} set to ${sourceOptionLabel(next.adapterId)}` : `Source cleared on ${node.title}`)
+      return
+    }
+    if (field === "met" && node.kind === "condition") {
+      if (value !== "yes" && value !== "no" && value !== "unset") return { ok: false, error: "Choose yes, no, or not checked yet." }
+      node.met = value === "yes" ? true : value === "no" ? false : null
+      recordPostLiveChange(study, `${node.title} marked ${value === "yes" ? "yes" : value === "no" ? "no" : "not checked yet"}`)
+      return
+    }
+    if (field === "asOf" && node.kind === "condition") {
+      if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return { ok: false, error: "Choose a date." }
+      node.asOf = value || undefined
+      recordPostLiveChange(study, `As-of date on ${node.title}`)
+      return
+    }
+    if (field === "channel" && node.kind === "experience") {
+      if (value !== "email" && value !== "slack") return { ok: false, error: "Choose email or Slack." }
+      node.channel = value
+      recordPostLiveChange(study, `Check-in channel set to ${value}`)
+      return
+    }
+
+    if (locked) return deny()
+
+    if (field === "tool" && node.kind === "investment") {
+      const next = value.trim()
+      if (next.length < 2) return { ok: false, error: "Name the tool." }
+      study.tool = next
+      node.tool = next
+      return
+    }
+    if (field === "vendor" && node.kind === "investment") {
+      node.vendor = value.trim() || undefined
+      return
+    }
+    if (field === "owner" && node.kind === "investment") {
+      const next = value.trim()
+      if (next.length < 2) return { ok: false, error: "Name the owner." }
+      study.owner = next
+      return
+    }
+    if (field === "investmentKind" && node.kind === "investment") {
+      if (!KINDS.includes(value as InvestmentKind)) return { ok: false, error: "Choose an investment type." }
+      study.investmentKind = value as InvestmentKind
+      if (study.useThreshold.origin === "harrierstone_default") {
+        study.useThreshold.basis = study.investmentKind === "agent" ? "work_items" : "seats"
+      }
+      refreshGraph(study)
+      return
+    }
+    if (field === "annualCost" && node.kind === "investment") {
+      const amount = Number(value)
+      if (!Number.isFinite(amount) || amount < 0) return { ok: false, error: "Annual cost cannot be negative." }
+      node.annualCost = amount
+      return
+    }
+    if (field === "seats" && node.kind === "investment") {
+      const seats = Number(value)
+      if (!Number.isFinite(seats) || seats < 0) return { ok: false, error: "Seats cannot be negative." }
+      node.seats = Math.round(seats)
+      return
+    }
+    if (field === "rolloutDate" && node.kind === "investment") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return { ok: false, error: "Choose a go-live date." }
+      study.design.rolloutDate = value
+      node.rolloutDate = value
+      return
+    }
+    if (field === "headcount" && node.kind === "people" && node.teamId) {
+      const count = Number(value)
+      if (!Number.isFinite(count) || count < 1) return { ok: false, error: "Headcount has to be at least 1." }
+      const team = study.teams.find((item) => item.id === node.teamId)
+      if (!team) return { ok: false, error: "Unknown group." }
+      team.headcount = Math.round(count)
+      node.headcount = team.headcount
+      refreshGraph(study)
+      return
+    }
+    if (field === "arm" && node.kind === "people" && node.teamId) {
+      if (value !== "treatment" && value !== "control") return { ok: false, error: "Choose whether this group gets it first or waits." }
+      const team = study.teams.find((item) => item.id === node.teamId)
+      if (!team) return { ok: false, error: "Unknown group." }
+      if (team.headcount < study.privacyFloor) {
+        return { ok: false, error: `${team.name} is under ${study.privacyFloor}. Groups under ${study.privacyFloor} stay out of the results.` }
+      }
+      team.arm = value
+      refreshGraph(study)
+      return
+    }
+    if (node.kind === "use" && (field === "useShare" || field === "useBasis" || field === "useReason" || field === "cadence")) {
+      return saveUseField(study, node, field, value)
+    }
+    if (node.kind === "outcome" && node.metricId && (field === "unit" || field === "direction" || field === "measured" || field === "primary")) {
+      return saveOutcomeField(study, node, field, value)
+    }
+    if (field === "compared" && node.kind === "outcome") {
+      const [teamId, flag] = value.split(":")
+      return setComparedGroup(study, node, teamId ?? "", flag === "on")
+    }
+    return { ok: false, error: "That field cannot be saved from here." }
+  })
+}
+
+function renameChainNodeFields(study: Study, node: Study["graph"]["nodes"][number], title: string): ActionResult | void {
+  const next = title.trim()
+  if (next.length < 2) return { ok: false, error: "Give the node a short name." }
+  if (next === node.title) return
+  recordPostLiveChange(study, `Renamed ${node.title} to ${next}`)
+  node.title = next
+  if (node.kind === "people" && node.teamId) {
+    const team = study.teams.find((item) => item.id === node.teamId)
+    if (team) team.name = next
+  }
+  if (node.kind === "outcome" && node.metricId) {
+    const metric = study.metrics.find((item) => item.id === node.metricId)
+    if (metric) metric.name = next
+  }
+  if (node.kind === "investment") {
+    study.tool = next
+    node.tool = next
+  }
+}
+
+function saveUseField(study: Study, node: Study["graph"]["nodes"][number], field: string, value: string): ActionResult | void {
+  const threshold = { ...(node.threshold ?? study.useThreshold) }
+  if (field === "cadence") {
+    if (value !== "daily" && value !== "weekly" && value !== "monthly") return { ok: false, error: "Choose a cadence." }
+    node.cadence = value
+    return
+  }
+  if (field === "useBasis") {
+    if (value !== "seats" && value !== "work_items") return { ok: false, error: "Choose what counts as use." }
+    threshold.basis = value
+    node.threshold = threshold
+    return
+  }
+  if (field === "useReason") {
+    node.thresholdReason = value.trim() || undefined
+    const share = threshold.share
+    if (Math.abs(share - 0.5) > 0.2 && (node.thresholdReason ?? "").length < 8) {
+      threshold.confirmed = false
+      node.threshold = threshold
+      syncUseConfirmation(study)
+      return { ok: true, warnings: ["Give a one-line reason when the use bar is more than 20 points from 50%."] }
+    }
+    threshold.confirmed = true
+    node.threshold = threshold
+    syncUseConfirmation(study)
+    return
+  }
+  const sharePct = Number(value)
+  if (!Number.isFinite(sharePct) || sharePct <= 0 || sharePct > 100) {
+    return { ok: false, error: "The use bar has to be above 0% and no more than 100%." }
+  }
+  if (Math.abs(sharePct - 50) > 20 && (node.thresholdReason ?? "").length < 8) {
+    threshold.share = sharePct / 100
+    threshold.origin = "client"
+    threshold.confirmed = false
+    node.threshold = threshold
+    syncUseConfirmation(study)
+    return { ok: true, warnings: ["Give a one-line reason when the use bar is more than 20 points from 50%."] }
+  }
+  threshold.share = sharePct / 100
+  threshold.origin = sharePct === 50 ? "harrierstone_default" : "client"
+  threshold.confirmed = true
+  node.threshold = threshold
+  syncUseConfirmation(study)
+}
+
+function syncUseConfirmation(study: Study) {
+  const uses = study.graph.nodes.filter((item) => item.kind === "use")
+  study.useThreshold.confirmed = uses.length > 0 && uses.every((item) => item.threshold?.confirmed)
+}
+
+function saveOutcomeField(study: Study, node: Study["graph"]["nodes"][number], field: string, value: string): ActionResult | void {
+  const metric = study.metrics.find((item) => item.id === node.metricId)
+  if (!metric) return { ok: false, error: "That metric is not on the study." }
+  if (field === "unit") {
+    const next = value.trim()
+    if (!next) return { ok: false, error: "Name the unit." }
+    metric.unit = next
+    return
+  }
+  if (field === "direction") {
+    if (value !== "higher_better" && value !== "lower_better") return { ok: false, error: "Choose which direction is better." }
+    metric.direction = value
+    return
+  }
+  if (field === "measured") {
+    metric.description = value.trim()
+    metric.sourceHint = value.trim() || metric.sourceHint
+    return
+  }
+  if (field === "primary") {
+    if (value === "yes") {
+      if (metric.addedAfterGoLive) return { ok: false, error: "An outcome added after go-live cannot decide the verdict." }
+      study.primaryMetricId = metric.id
+      for (const item of study.graph.nodes) {
+        if (item.kind === "outcome") item.primary = item.metricId === metric.id
+      }
+    }
+  }
+}
+
+function setComparedGroup(study: Study, outcome: Study["graph"]["nodes"][number], teamId: string, on: boolean): ActionResult | void {
+  const people = study.graph.nodes.find((item) => item.kind === "people" && item.teamId === teamId)
+  if (!people) return { ok: false, error: "Unknown group." }
+  const use = study.graph.nodes.find((item) => item.kind === "use" && item.teamId === teamId)
+  const from = people.arm === "control" || !use ? people.id : use.id
+  const existing = study.graph.edges.find((edge) => edge.from === from && edge.to === outcome.id)
+  if (on && !existing) {
+    const linked = link(study.graph, from, outcome.id, { rationale: `${people.title} is compared on ${outcome.title}.` })
+    if ("error" in linked) return { ok: false, error: linked.error }
+  }
+  if (!on && existing) {
+    study.graph.edges = study.graph.edges.filter((edge) => edge.id !== existing.id)
+  }
+}
+
+export async function saveLink(studyId: string, edgeId: string, rationale: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (!study.graph) refreshGraph(study)
+    const edge = study.graph.edges.find((item) => item.id === edgeId)
+    if (!edge) return { ok: false, error: "That link is not on the chain." }
+    const next = rationale.trim()
+    if (next.length > 0 && next.length < 8) return { ok: false, error: "Write a short reason for the link, or leave it blank." }
+    edge.rationale = next || undefined
+  })
+}
+
+export async function saveStudyField(studyId: string, field: string, value: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (field === "name") {
+      const next = value.trim()
+      if (next.length < 2) return { ok: false, error: "Name the study." }
+      study.name = next
+      return
+    }
+    if (field === "population") {
+      const next = value.trim()
+      if (!next) return { ok: false, error: "Say who it covers." }
+      study.population = next
+      return
+    }
+    if (field === "functionId") {
+      if (!FUNCTIONS.includes(value as FunctionId)) return { ok: false, error: "Choose a function." }
+      if (value !== study.functionId) {
+        study.functionId = value as FunctionId
+        applyTemplateMetrics(study)
+        refreshGraph(study)
+      }
+      return
+    }
+    if (field === "question") {
+      if (!isStudyQuestion(value)) return { ok: false, error: "Choose a question." }
+      if (value !== study.question) applyStarter(study, value)
+      return
+    }
+    if (field === "privacyFloor") {
+      const floor = Number(value)
+      if (!Number.isFinite(floor) || floor < 5) return { ok: false, error: "The privacy floor cannot be lower than 5." }
+      study.privacyFloor = Math.round(floor)
+      return
+    }
+    if (field === "summary") {
+      study.summary = value.trim()
+      return
+    }
+    if (field === "weeklyLoadedCost") {
+      const weekly = Number(value)
+      if (!Number.isFinite(weekly) || weekly <= 0) return { ok: false, error: "Loaded pay per person per week has to be a positive number." }
+      study.weeklyLoadedCost = weekly
+      return
+    }
+    if (field === "otherSpend") {
+      const other = Number(value)
+      if (!Number.isFinite(other) || other < 0) return { ok: false, error: "Other spend cannot be negative." }
+      study.otherSpend = other
+      return
+    }
+    if (field === "baselineMode") {
+      if (value !== "past" && value !== "forward") return { ok: false, error: "Choose a baseline plan." }
+      study.design.baselineMode = value
+      return
+    }
+    if (field === "plannedBaselineWeeks") {
+      const weeks = Number(value)
+      if (!Number.isFinite(weeks) || weeks < 2 || weeks > 26) return { ok: false, error: "Plan on 2 to 26 baseline weeks." }
+      study.design.plannedBaselineWeeks = Math.round(weeks)
+      return
+    }
+    return { ok: false, error: "That setting cannot be saved from here." }
+  })
+}
+
+export async function setNodeNote(studyId: string, nodeId: string, note: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    const next = note.trim()
+    if (next === (node.note ?? "")) return
+    node.note = next || undefined
+    recordPostLiveChange(study, `Note on ${node.title}`)
+  })
+}
+
 export async function addCanvasNode(studyId: string, face: CanvasFace, x: number, y: number): Promise<ActionResult & { nodeId?: string }> {
   const result = await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before adding nodes." }
+    if (study.design.locked && face !== "metrics") return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
 
     if (face === "start") {
@@ -846,10 +1131,9 @@ export async function addCanvasNode(studyId: string, face: CanvasFace, x: number
     }
 
     if (face === "metrics") {
-      if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
       const metricId = `custom-${crypto.randomUUID().slice(0, 8)}`
       const name = `Custom metric ${study.metrics.length + 1}`
-      study.metrics.push({
+      const metric: Metric = {
         id: metricId,
         name,
         description: name,
@@ -860,8 +1144,10 @@ export async function addCanvasNode(studyId: string, face: CanvasFace, x: number
         perPerson: false,
         costDenominator: false,
         costUnit: name.toLowerCase(),
-      })
-      study.primaryMetricId ??= metricId
+      }
+      if (study.metricsLocked) markAddedOutcome(metric, study)
+      else study.primaryMetricId ??= metricId
+      study.metrics.push(metric)
       refreshGraph(study)
       const node = study.graph.nodes.find((item) => item.metricId === metricId)
       if (node) {
@@ -879,10 +1165,13 @@ export async function addCanvasNode(studyId: string, face: CanvasFace, x: number
 
 export async function removeCanvasNode(studyId: string, nodeId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before removing nodes." }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId)
     if (!node) return { ok: false, error: "That node is not on the canvas." }
+    if (study.design.locked) {
+      const metric = node.metricId ? study.metrics.find((item) => item.id === node.metricId) : null
+      if (!(node.kind === "outcome" && metric?.addedAfterGoLive)) return { ok: false, error: lockedDesignError() }
+    }
     if (node.kind === "investment" || node.kind === "value") {
       return { ok: false, error: "Start and Results stay on the canvas. Edit them instead of deleting." }
     }
@@ -897,7 +1186,8 @@ export async function removeCanvasNode(studyId: string, nodeId: string): Promise
       return
     }
     if (node.kind === "outcome" && node.metricId) {
-      if (study.metricsLocked) return { ok: false, error: "Metrics are locked." }
+      const metric = study.metrics.find((item) => item.id === node.metricId)
+      if (study.metricsLocked && !metric?.addedAfterGoLive) return { ok: false, error: lockedDesignError() }
       if (study.metrics.length <= 1) return { ok: false, error: "Keep at least one metric on the canvas." }
       study.metrics = study.metrics.filter((item) => item.id !== node.metricId)
       if (study.primaryMetricId === node.metricId) study.primaryMetricId = study.metrics[0]?.id ?? null
@@ -912,7 +1202,6 @@ export async function setValueConversion(_prev: ActionResult | null, formData: F
   const id = text(formData, "id")
   const kind = text(formData, "kind")
   return await edit(id, (study) => {
-    if (study.design.locked) return { ok: false, error: "The chain is locked. Amend the design before changing value." }
     if (!study.graph) refreshGraph(study)
     const metricId = text(formData, "metricId") || study.primaryMetricId
     const value =
@@ -948,6 +1237,7 @@ export async function setValueConversion(_prev: ActionResult | null, formData: F
         overrides: value.conversion?.kind === "rate" ? value.conversion.overrides : [],
       }
       value.title = `$${amount} per ${unit}`
+      recordPostLiveChange(study, rateAddedLine(date))
       return
     }
     return { ok: false, error: "Unknown value conversion." }
@@ -958,32 +1248,61 @@ export async function lockAndGoLive(studyId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
     if (!study.graph) refreshGraph(study)
     const gaps = requiredChecklistGaps(study)
-    if (gaps.length > 0) return { ok: false, error: gaps[0] }
-    if (!study.design.locked) {
-      study.design.locked = true
-      study.design.lockedAt = new Date().toISOString()
-      study.design.retrospective = weekCounts(study).post >= 2
+    if (gaps.length > 0) return { ok: false, error: gaps.join(" ") }
+    const already = study.design.locked
+    applyGoLive(study)
+    refreshGraph(study)
+    if (!already && study.design.retrospective) {
+      return { ok: true, warnings: ["Measurement data was already loaded, so this lock is retrospective. The estimate describes what is on file."] }
     }
-    if (!study.wentLiveAt) study.wentLiveAt = new Date().toISOString()
-    study.pausedAt = null
   })
 }
 
-export async function goLive(studyId: string): Promise<ActionResult> {
+export async function endStudyNow(studyId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (rolloutFinished(study)) return { ok: false, error: "This rollout has ended." }
-    if (!study.graph) refreshGraph(study)
-    const gaps = requiredChecklistGaps(study)
-    if (gaps.length > 0) return { ok: false, error: gaps[0] }
-    if (!study.wentLiveAt) study.wentLiveAt = new Date().toISOString()
-    study.pausedAt = null
+    const error = endStudyEarly(study)
+    if (error) return { ok: false, error }
   })
+}
+
+export async function startFollowUp(studyId: string): Promise<ActionResult> {
+  const source = await getStudy(studyId)
+  if (!source) return { ok: false, error: "That study is no longer here." }
+  if (source.followUpStudyId) return { ok: true, nodeId: source.followUpStudyId }
+  if (!source.design.locked && !source.wentLiveAt) {
+    return { ok: false, error: "Lock and go live before starting a follow-up." }
+  }
+  if (!rolloutFinished(source)) {
+    const error = endStudyEarly(source)
+    if (error) return { ok: false, error }
+  }
+  const next = buildFollowUp(source)
+  source.followUpStudyId = next.id
+  const workspace = await getWorkspace()
+  const streams = matchingStreamsForTeams(
+    workspace,
+    next.teams.map((team) => team.id),
+    next.primaryMetricId ? [next.primaryMetricId] : undefined,
+  )
+  const stream = streams[0]
+  if (stream && next.primaryMetricId) attachStreamBaseline(next, stream, next.primaryMetricId)
+  next.design.retrospective = false
+  next.design.locked = false
+  await saveStudy(source)
+  await saveStudy(next)
+  refresh(source.id)
+  refresh(next.id)
+  return { ok: true, nodeId: next.id }
+}
+
+export async function goLive(studyId: string): Promise<ActionResult> {
+  return lockAndGoLive(studyId)
 }
 
 export async function setBaselinePlan(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   const id = text(formData, "id")
   return await edit(id, (study) => {
-    if (study.design.locked) return { ok: false, error: "The design is locked. Amend it before changing the baseline plan." }
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     const mode = text(formData, "baselineMode")
     if (mode !== "past" && mode !== "forward") return { ok: false, error: "Say whether past weeks are on file, or capture the baseline forward." }
     const weeks = Number(text(formData, "plannedBaselineWeeks"))

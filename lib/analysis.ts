@@ -1,5 +1,6 @@
 import { defaultThreshold, useLabel } from "./chain"
 import { isPost, isPre } from "./dates"
+import { endedEarlyLine } from "./lifecycle"
 import { weekCounts, windowClosed } from "./progress"
 import { formatChange, formatDelta, formatMoney, formatNumber, formatPct, formatRange, formatValue, hiddenLine, plural } from "./format"
 import type {
@@ -115,6 +116,9 @@ export interface Report {
   suppressed: string[]
   autoMapRate: number | null
   chain: ChainReading
+  /** "Ended early on <date>." when the window was closed before the plan. */
+  endedEarly: string | null
+  postLiveChanges: { at: string; text: string }[]
 }
 
 export type ChainReason = "use_gap" | "outcome_gap" | "value_gap" | "chain_holds"
@@ -170,10 +174,13 @@ export function analyze(study: Study): Report {
   const treatment = visible.filter((team) => team.arm === "treatment")
   const control = visible.filter((team) => team.arm === "control")
   const comparison = study.design.type !== "before_after"
-  const primaryMetric = study.metrics.find((metric) => metric.id === study.primaryMetricId) ?? null
+  const primaryMetric =
+    study.metrics.find((metric) => metric.id === study.primaryMetricId && !metric.addedAfterGoLive) ?? null
 
-  const effects = study.metrics.map((metric) =>
-    effectFor(study, metric, treatment, control, comparison, primaryMetric?.id === metric.id),
+  const scoredMetrics = study.metrics.filter((metric) => !metric.addedAfterGoLive)
+  const scoredPrimary = scoredMetrics.some((metric) => metric.id === primaryMetric?.id) ? primaryMetric : null
+  const effects = scoredMetrics.map((metric) =>
+    effectFor(study, metric, treatment, control, comparison, scoredPrimary?.id === metric.id),
   )
   const primary = effects.find((effect) => effect.primary) ?? null
   const power = primaryMetric
@@ -247,6 +254,7 @@ export function analyze(study: Study): Report {
     study.design.locked &&
     primary?.did != null &&
     !windowClosed(study) &&
+    !study.endedEarlyAt &&
     !rules.includes("no_data")
   ) {
     const planned = study.design.plannedPostWeeks
@@ -363,6 +371,8 @@ export function analyze(study: Study): Report {
     suppressed,
     autoMapRate,
     chain,
+    endedEarly: endedEarlyLine(study),
+    postLiveChanges: study.postLiveChanges ?? [],
   }
 }
 

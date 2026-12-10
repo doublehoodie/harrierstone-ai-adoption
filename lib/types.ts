@@ -62,6 +62,8 @@ export interface Metric {
   costDenominator: boolean
   /** Short noun for "cost per ___". */
   costUnit: string
+  /** Added after go-live. Shown on the report and never used for the verdict. */
+  addedAfterGoLive?: boolean
 }
 
 export interface OutcomePoint {
@@ -142,6 +144,12 @@ export interface Amendment {
   what: "metrics" | "design"
 }
 
+/** A change made after go-live. The report lists each one with its date. */
+export interface PostLiveChange {
+  at: string
+  text: string
+}
+
 /** A group check-in for one week. Counts only. Never a person. */
 export interface CheckIn {
   period: string
@@ -210,6 +218,14 @@ export type ChainNodeKind =
 
 export type UseCadence = "daily" | "weekly" | "monthly"
 
+/** Where a node's numbers are read from. Live pulls stay unwired; CSV is the working path. */
+export interface NodeSource {
+  adapterId: string
+  connectionId?: string
+  field?: string
+  csv?: boolean
+}
+
 export interface ChainCost {
   seats: number
   tokens: number
@@ -235,6 +251,8 @@ export interface ChainNode {
   id: string
   kind: ChainNodeKind
   title: string
+  /** Free note. Stays editable after go-live. */
+  note?: string
   x?: number
   y?: number
   tool?: string
@@ -257,6 +275,18 @@ export interface ChainNode {
   joinsValueTotal?: boolean
   conditionId?: string
   met?: boolean | null
+  /** Condition answer date. */
+  asOf?: string
+  /** Investment vendor, when it differs from the tool name. */
+  vendor?: string
+  /** Annual contract cost in dollars. */
+  annualCost?: number
+  /** Seats on the contract. */
+  seats?: number
+  /** Planned check-in channel. */
+  channel?: "email" | "slack"
+  /** Account or file this node's numbers come from. */
+  source?: NodeSource
   expandIntoControl?: boolean
 }
 
@@ -355,6 +385,14 @@ export interface Study {
   wentLiveAt?: string | null
   /** Set while collection is paused. */
   pausedAt?: string | null
+  /** Set when the study is closed before the planned window ends. */
+  endedEarlyAt?: string | null
+  /** The study this one was copied from. */
+  priorStudyId?: string | null
+  /** The draft opened from this study. */
+  followUpStudyId?: string | null
+  /** Edits made after go-live, newest last. */
+  postLiveChanges?: PostLiveChange[]
 }
 
 export interface TemplateMetric extends Omit<Metric, "custom"> {

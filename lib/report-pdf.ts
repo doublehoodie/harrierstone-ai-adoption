@@ -29,6 +29,13 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
     report.decision !== "inconclusive" && report.primary?.detectable ? (report.primary.favorable ? UP : DOWN) : INK
   writer.heading(report.title, 22, report.rules.includes("window_open") ? INK : tone)
   writer.paragraph(report.lede)
+  if (report.endedEarly) writer.paragraph(report.endedEarly)
+  if (report.postLiveChanges.length > 0) {
+    writer.heading("Changes after go-live", 14)
+    for (const change of report.postLiveChanges) {
+      writer.bullet(change.text.startsWith("Rate added") ? change.text : `${change.at.slice(0, 10)}. ${change.text}`)
+    }
+  }
   writer.heading(modelHeading(), 14)
   const investment = study.graph?.nodes.find((node) => node.kind === "investment")
   const people = study.graph?.nodes.filter((node) => node.kind === "people" && node.arm === "treatment") ?? []

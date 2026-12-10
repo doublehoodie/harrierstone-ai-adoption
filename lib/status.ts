@@ -6,7 +6,7 @@ import type { Study } from "./types"
 export type StudyStatus = "draft" | "ready" | "live" | "ended"
 
 /** Canvas mode. Same diagram; different job. */
-export type CanvasMode = "design" | "live" | "read"
+export type CanvasMode = "build" | "run" | "report"
 
 export function studyStatus(study: Study): StudyStatus {
   if (rolloutFinished(study)) return "ended"
@@ -42,19 +42,36 @@ export function statusDetail(study: Study): string | null {
   return null
 }
 
-export function isCanvasMode(value: string | null | undefined): value is CanvasMode {
+const LEGACY_MODE = {
+  design: "build",
+  live: "run",
+  read: "report",
+} as const
+
+/** Old query values still resolve. The page redirects them to the new names. */
+export function canonicalMode(value: string | null | undefined): CanvasMode | null {
+  if (value === "build" || value === "run" || value === "report") return value
+  if (value === "design" || value === "live" || value === "read") return LEGACY_MODE[value]
+  return null
+}
+
+export function isLegacyCanvasMode(value: string | null | undefined): boolean {
   return value === "design" || value === "live" || value === "read"
+}
+
+export function isCanvasMode(value: string | null | undefined): value is CanvasMode {
+  return canonicalMode(value) != null && !isLegacyCanvasMode(value)
 }
 
 export function defaultMode(study: Study): CanvasMode {
   const status = studyStatus(study)
-  if (status === "ended") return "read"
-  if (status === "live") return "live"
-  return "design"
+  if (status === "ended") return "report"
+  if (status === "live") return "run"
+  return "build"
 }
 
 export function modeLabel(mode: CanvasMode): string {
-  if (mode === "design") return "Design"
-  if (mode === "live") return "Live"
-  return "Read"
+  if (mode === "build") return "Build"
+  if (mode === "run") return "Run"
+  return "Report"
 }

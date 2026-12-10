@@ -1,5 +1,6 @@
 import { validateChain } from "./chain"
 import { shortDate } from "./dates"
+import { nodeHasSource } from "./node-source"
 import {
   baselineGap,
   baselineReady,
@@ -19,6 +20,12 @@ export interface ChecklistItem {
   done: boolean
   /** Canvas face to open when the item is clicked. */
   face: CanvasFace
+  /** When set, clicking the item selects this node. */
+  nodeId?: string
+}
+
+function primaryName(study: Study): string | null {
+  return study.metrics.find((metric) => metric.id === study.primaryMetricId)?.name ?? null
 }
 
 export function studyChecklist(study: Study): ChecklistItem[] {
@@ -29,6 +36,9 @@ export function studyChecklist(study: Study): ChecklistItem[] {
   const conditions = study.graph?.nodes.filter((node) => node.kind === "condition") ?? []
   const conditionsSet = conditions.length > 0 && conditions.every((node) => node.met === true || node.met === false)
   const shortFlag = shortBaselineFlag(study)
+  const uses = study.graph?.nodes.filter((node) => node.kind === "use") ?? []
+  const useConfirmed = uses.length > 0 && uses.every((node) => node.threshold?.confirmed)
+  const unsourced = (study.graph?.nodes ?? []).filter((node) => (node.kind === "use" || node.kind === "outcome") && !nodeHasSource(study, node))
 
   return [
     {
@@ -60,20 +70,19 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "use",
       kind: "required",
       label: "Confirm the use bar",
-      detail: study.useThreshold.confirmed
-        ? `${Math.round(study.useThreshold.share * 100)}% confirmed`
-        : `${Math.round(study.useThreshold.share * 100)}% not confirmed yet`,
-      done: study.useThreshold.confirmed,
+      detail: useConfirmed
+        ? uses.map((node) => `${node.title} ${Math.round((node.threshold?.share ?? study.useThreshold.share) * 100)}%`).join(", ")
+        : "Not confirmed yet",
+      done: useConfirmed,
       face: "people",
+      nodeId: uses.find((node) => !node.threshold?.confirmed)?.id,
     },
     {
       id: "metrics",
       kind: "required",
-      label: "Lock the primary metric",
-      detail: study.metricsLocked
-        ? "Locked"
-        : "Not locked",
-      done: study.metricsLocked && Boolean(study.primaryMetricId),
+      label: "Choose the primary metric",
+      detail: primaryName(study) ?? "Not chosen",
+      done: Boolean(study.primaryMetricId && study.metrics.some((metric) => metric.id === study.primaryMetricId)),
       face: "metrics",
     },
     {
@@ -109,6 +118,15 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       done: missing.length === 0,
       face: "start",
     },
+    ...unsourced.map((node) => ({
+      id: `source-${node.id}`,
+      kind: "required" as const,
+      label: `Connect a source for ${node.title}`,
+      detail: "No source",
+      done: false,
+      face: (node.kind === "outcome" ? "metrics" : "people") as CanvasFace,
+      nodeId: node.id,
+    })),
     {
       id: "short_baseline",
       kind: "recommended",

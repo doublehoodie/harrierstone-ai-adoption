@@ -42,11 +42,11 @@ function ItemRow({
 
 export function ChecklistPanel({
   study,
-  onSelectFace,
+  onSelectItem,
 }: {
   study: Study
-  /** When set, clicking an item selects that canvas face instead of navigating. */
-  onSelectFace?: (face: ChecklistItem["face"]) => void
+  /** When set, clicking an item selects that node instead of navigating. */
+  onSelectItem?: (item: ChecklistItem) => void
 }) {
   const items = studyChecklist(study)
   const requiredLeft = items.filter((item) => item.kind === "required" && !item.done)
@@ -72,7 +72,7 @@ export function ChecklistPanel({
               key={item.id}
               item={item}
               href={`/studies/${study.id}/canvas?face=${item.face}`}
-              onSelect={onSelectFace ? (entry) => onSelectFace(entry.face) : undefined}
+              onSelect={onSelectItem}
             />
           ))}
       </article>
@@ -86,7 +86,7 @@ export function ChecklistPanel({
               key={item.id}
               item={item}
               href={`/studies/${study.id}/canvas?face=${item.face}`}
-              onSelect={onSelectFace ? (entry) => onSelectFace(entry.face) : undefined}
+              onSelect={onSelectItem}
             />
           ))}
       </article>

@@ -30,6 +30,7 @@ export function windowClosed(study: Study): boolean {
 }
 
 export function rolloutFinished(study: Study): boolean {
+  if (study.endedEarlyAt) return true
   return windowClosed(study) && study.metricsLocked && study.design.locked
 }
 
@@ -165,7 +166,7 @@ export function stage(study: Study): { label: string; tone: "good" | "warn" | "n
   if (rolloutFinished(study)) return { label: "Ended", tone: "good" }
   if (study.wentLiveAt || study.design.locked) return { label: "Live", tone: "warn" }
   const missing = validateChain(study.graph, study.privacyFloor, study.design.type).length
-  if (missing === 0 && baselineReady(study) && study.metricsLocked && study.useThreshold.confirmed) {
+  if (missing === 0 && baselineReady(study) && study.primaryMetricId && study.useThreshold.confirmed) {
     return { label: "Ready to lock", tone: "warn" }
   }
   return { label: "Draft", tone: "neutral" }

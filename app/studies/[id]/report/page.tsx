@@ -6,5 +6,5 @@ import { notFound } from "next/navigation"
 export default async function ReportPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   if (!(await getStudy(id))) notFound()
-  redirect(`/studies/${id}/canvas?mode=read`)
+  redirect(`/studies/${id}/canvas?mode=report`)
 }
