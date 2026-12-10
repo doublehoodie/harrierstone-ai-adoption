@@ -14,8 +14,8 @@ export function Shell({ company, sample, session }: { company: string; sample: b
   if (path === "/" || gate) return null
 
   return (
-    <header className={marketing ? "no-print market-bar" : "no-print border-b border-line"}>
-      <div className="shell flex items-center justify-between py-4">
+    <header className={marketing ? "no-print market-bar" : "no-print product-bar"}>
+      <div className={marketing ? "shell flex items-center justify-between py-4" : "product-bar-inner"}>
         <div className="row">
           <Link href="/" className="wordmark" aria-label="HarrierStone">
             <img src="/harrierstone-logo.png" alt="" className="logo" />
