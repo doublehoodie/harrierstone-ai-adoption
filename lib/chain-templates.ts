@@ -1,4 +1,4 @@
-import { refreshGraph } from "./chain"
+import { ensureDefaultGroups, refreshGraph } from "./chain"
 import { TTP_METRICS } from "./starters"
 import { getTemplate, toMetric } from "./templates"
 import type { CanvasGroup, FunctionId, InvestmentKind, Metric, Study, StudyQuestion } from "./types"
@@ -307,6 +307,7 @@ export function applySavedTemplate(study: Study, saved: SavedTemplate, options?:
       .filter(Boolean),
   }))
   study.graph.groups = groups.filter((group) => group.childIds.length > 0)
+  ensureDefaultGroups(study.graph)
 }
 
 function nodeSlot(kind: string, teamKey: string | undefined, metricId: string | undefined, title: string): string {

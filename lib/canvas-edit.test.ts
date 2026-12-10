@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { addGroup, mergePeople, splitPeople } from "./canvas-edit"
-import { refreshGraph } from "./chain"
+import { addGroup, mergePeople, splitGroup, splitPeople } from "./canvas-edit"
+import { groupEdges, linkEnds, refreshGraph } from "./chain"
 import { applyChainTemplate, chainTemplate } from "./chain-templates"
 import { blankStudy } from "./study"
 
@@ -18,6 +18,125 @@ function pilot() {
 }
 
 describe("canvas groups", () => {
+  it("refuses a group made of different kinds", () => {
+    const study = pilot()
+    study.teams = [{ id: "t1", name: "Platform", roleId: "r1", headcount: 12, arm: "treatment" }]
+    study.roles = [
+      {
+        id: "r1",
+        title: "Software Developer",
+        headcount: 12,
+        onetCode: null,
+        onetTitle: null,
+        confidence: 0,
+        tasks: [],
+        reviewed: false,
+        autoMapped: false,
+        overridden: false,
+        mapSource: null,
+      },
+    ]
+    refreshGraph(study)
+    const people = study.graph.nodes.find((node) => node.kind === "people")
+    assert.ok(people)
+    const grouped = addGroup(study.graph.groups, study.graph.nodes, ["investment", people.id], "Mixed")
+    assert.deepEqual(grouped, { error: "Groups hold one kind of block." })
+  })
+
+  it("opens with collapsed default groups and one line between them", () => {
+    const study = pilot()
+    study.teams = [
+      { id: "t1", name: "Platform", roleId: "r1", headcount: 20, arm: "treatment" },
+      { id: "t2", name: "Mobile", roleId: "r1", headcount: 12, arm: "control" },
+    ]
+    study.roles = [
+      {
+        id: "r1",
+        title: "Software Developer",
+        headcount: 32,
+        onetCode: null,
+        onetTitle: null,
+        confidence: 0,
+        tasks: [],
+        reviewed: false,
+        autoMapped: false,
+        overridden: false,
+        mapSource: null,
+      },
+    ]
+    refreshGraph(study)
+    const first = study.graph.groups?.find((group) => group.id === "group-gets-it-first")
+    const use = study.graph.groups?.find((group) => group.id === "group-use")
+    assert.equal(first?.collapsed, true)
+    assert.equal(first?.childIds.length, 1)
+    assert.equal(use?.collapsed, true)
+    const shown = groupEdges(study.graph)
+    assert.equal(shown.filter((edge) => edge.from === "group-gets-it-first" && edge.to === "group-use").length, 1)
+    const memberLinks = study.graph.edges.filter((edge) => edge.from === "people-t1" && edge.to === "use-people-t1")
+    assert.equal(memberLinks.length, 1)
+  })
+
+  it("writes one use link per team when the groups are linked", () => {
+    const study = pilot()
+    study.teams = [
+      { id: "t1", name: "Platform", roleId: "r1", headcount: 20, arm: "treatment" },
+      { id: "t2", name: "Product", roleId: "r1", headcount: 16, arm: "treatment" },
+    ]
+    study.roles = [
+      {
+        id: "r1",
+        title: "Software Developer",
+        headcount: 36,
+        onetCode: null,
+        onetTitle: null,
+        confidence: 0,
+        tasks: [],
+        reviewed: false,
+        autoMapped: false,
+        overridden: false,
+        mapSource: null,
+      },
+    ]
+    refreshGraph(study)
+    study.graph.edges = study.graph.edges.filter((edge) => !(edge.from.startsWith("people-") && edge.to.startsWith("use-")))
+    const linked = linkEnds(study.graph, "group-gets-it-first", "group-use")
+    assert.deepEqual(linked, { ok: true })
+    const pairs = study.graph.edges.filter((edge) => edge.from.startsWith("people-") && edge.to.startsWith("use-")).map((edge) => `${edge.from}->${edge.to}`)
+    assert.deepEqual(pairs.sort(), ["people-t1->use-people-t1", "people-t2->use-people-t2"])
+  })
+
+  it("splits a group into two", () => {
+    const study = pilot()
+    study.teams = [
+      { id: "t1", name: "Platform", roleId: "r1", headcount: 20, arm: "treatment" },
+      { id: "t2", name: "Product", roleId: "r1", headcount: 16, arm: "treatment" },
+    ]
+    study.roles = [
+      {
+        id: "r1",
+        title: "Software Developer",
+        headcount: 36,
+        onetCode: null,
+        onetTitle: null,
+        confidence: 0,
+        tasks: [],
+        reviewed: false,
+        autoMapped: false,
+        overridden: false,
+        mapSource: null,
+      },
+    ]
+    refreshGraph(study)
+    const next = splitGroup(study.graph.groups, "group-gets-it-first")
+    assert.ok(!("error" in next))
+    if ("error" in next) return
+    const wave1 = next.find((group) => group.title === "Wave 1")
+    const wave2 = next.find((group) => group.title === "Wave 2")
+    assert.equal(wave1?.childIds.length, 1)
+    assert.equal(wave2?.childIds.length, 1)
+    assert.equal(wave2?.builtin, false)
+  })
+
   it("groups nodes without changing links", () => {
     const study = pilot()
     study.teams = [
@@ -46,7 +165,9 @@ describe("canvas groups", () => {
     assert.ok(!("error" in grouped))
     if ("error" in grouped) return
     study.graph.groups = grouped
-    assert.equal(study.graph.groups[0].childIds.length, 2)
+    const roster = study.graph.groups.find((group) => group.title === "Roster")
+    assert.equal(roster?.childIds.length, 2)
+    assert.equal(roster?.kind, "people")
     assert.deepEqual(
       study.graph.edges.map((edge) => `${edge.from}->${edge.to}`),
       before,

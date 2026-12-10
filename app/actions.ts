@@ -5,14 +5,14 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
-import { CONDITION_ITEMS, applyConditionMark, canvasEdges, connectFaces, link, refreshGraph, type CanvasFace, type ConditionId } from "@/lib/chain"
+import { CONDITION_ITEMS, applyConditionMark, canvasEdges, groupEdges, link, linkEnds, refreshGraph, type CanvasFace, type ConditionId } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
 import { installOrg, roleFromTitle } from "@/lib/org"
 import { requiredChecklistGaps } from "@/lib/checklist"
 import { applyGoLive, buildFollowUp, endStudyEarly, lockedDesignError, markAddedOutcome, rateAddedLine, recordPostLiveChange } from "@/lib/lifecycle"
 import { rolloutFinished } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
-import { alignNodes, addGroup, duplicateSelection, groupBounds, mergePeople, removeGroup, splitPeople, type CanvasSnapshot } from "@/lib/canvas-edit"
+import { alignNodes, addGroup, duplicateSelection, groupBounds, mergePeople, openGroup, placeInGroup, removeGroup, splitGroup, splitPeople, type CanvasSnapshot } from "@/lib/canvas-edit"
 import { applyChainTemplate, applySavedTemplate, chainTemplate, serializeTemplate } from "@/lib/chain-templates"
 import { applyStarter, isStudyQuestion } from "@/lib/starters"
 import { studyStatus } from "@/lib/status"
@@ -810,11 +810,8 @@ export async function connectChain(studyId: string, fromId: string, toId: string
   return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
-    const connected = connectFaces(study.graph, fromId, toId)
-    if ("error" in connected) {
-      const fallback = link(study.graph, fromId, toId)
-      if ("error" in fallback) return { ok: false, error: fallback.error }
-    }
+    const connected = linkEnds(study.graph, fromId, toId)
+    if ("error" in connected) return { ok: false, error: connected.error }
   })
 }
 
@@ -822,7 +819,7 @@ export async function disconnectChain(studyId: string, edgeId: string): Promise<
   return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
-    const face = canvasEdges(study.graph).find((edge) => edge.id === edgeId)
+    const face = groupEdges(study.graph).find((edge) => edge.id === edgeId) ?? canvasEdges(study.graph).find((edge) => edge.id === edgeId)
     const remove = new Set(face?.underlying ?? [edgeId])
     study.graph.edges = study.graph.edges.filter((item) => !remove.has(item.id))
   })
@@ -1355,7 +1352,9 @@ export async function ungroupCanvas(studyId: string, groupId: string): Promise<A
   return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) return
-    study.graph.groups = removeGroup(study.graph.groups, groupId)
+    const next = removeGroup(study.graph.groups, groupId)
+    if ("error" in next) return { ok: false, error: next.error }
+    study.graph.groups = next
   })
 }
 
@@ -1372,8 +1371,27 @@ export async function renameCanvasGroup(studyId: string, groupId: string, title:
 
 export async function toggleCanvasGroup(studyId: string, groupId: string, collapsed: boolean): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    const group = study.graph?.groups?.find((item) => item.id === groupId)
-    if (group) group.collapsed = collapsed
+    if (!study.graph) return
+    openGroup(study.graph, groupId, collapsed)
+  })
+}
+
+export async function splitCanvasGroup(studyId: string, groupId: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (!study.graph) return
+    const next = splitGroup(study.graph.groups, groupId)
+    if ("error" in next) return { ok: false, error: next.error }
+    study.graph.groups = next
+  })
+}
+
+export async function placeCanvasNode(studyId: string, nodeId: string, x: number, y: number, groupId: string | null): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (!study.graph) refreshGraph(study)
+    const placed = placeInGroup(study, nodeId, x, y, groupId)
+    if ("error" in placed) return { ok: false, error: placed.error }
   })
 }
 

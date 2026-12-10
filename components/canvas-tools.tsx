@@ -1,11 +1,15 @@
 "use client"
 
+import { Handle, Position } from "@xyflow/react"
 import { useState } from "react"
+import { saveInspector } from "@/app/actions"
+import { sourceChoices, sourceValue } from "@/lib/node-source"
 import { teamSlots } from "@/lib/org"
-import type { ChainNode, Study } from "@/lib/types"
+import type { CanvasGroup, ChainNode, Study } from "@/lib/types"
 
 export function CanvasToolbar({
   onGroup,
+  groupDisabled,
   onDuplicate,
   onDelete,
   onAlign,
@@ -13,6 +17,7 @@ export function CanvasToolbar({
   showMerge,
 }: {
   onGroup: () => void
+  groupDisabled: boolean
   onDuplicate: () => void
   onDelete: () => void
   onAlign: (mode: "left" | "top" | "distribute") => void
@@ -21,13 +26,153 @@ export function CanvasToolbar({
 }) {
   return (
     <div className="canvas-toolbar" role="toolbar" aria-label="Selection">
-      <button type="button" onClick={onGroup}>Group</button>
+      <button type="button" aria-disabled={groupDisabled} className={groupDisabled ? "is-disabled" : undefined} onClick={onGroup}>
+        Group
+      </button>
       <button type="button" onClick={onDuplicate}>Duplicate</button>
       <button type="button" onClick={onDelete}>Delete</button>
       <button type="button" onClick={() => onAlign("left")}>Align left</button>
       <button type="button" onClick={() => onAlign("top")}>Align top</button>
       <button type="button" onClick={() => onAlign("distribute")}>Distribute</button>
       {showMerge && <button type="button" onClick={onMerge}>Merge</button>}
+    </div>
+  )
+}
+
+export function GroupInspector({
+  study,
+  group,
+  pending,
+  onSplit,
+}: {
+  study: Study
+  group: CanvasGroup
+  pending: boolean
+  onSplit: () => void
+}) {
+  const [note, setNote] = useState<string | null>(null)
+  const members = group.childIds.flatMap((id) => {
+    const node = study.graph.nodes.find((item) => item.id === id)
+    return node ? [node] : []
+  })
+  const locked = study.design.locked
+
+  async function save(nodeId: string, field: string, value: string) {
+    const result = await saveInspector(study.id, nodeId, field, value)
+    setNote(result.ok ? null : result.error)
+  }
+
+  return (
+    <div className="inspector stack">
+      <header className="stack" style={{ gap: "0.2rem" }}>
+        <p className="font-semibold">{group.title}</p>
+        <p className="text-sm text-muted">{members.length === 1 ? "1 block" : `${members.length} blocks`}</p>
+      </header>
+      {members.length >= 2 && !locked && (
+        <button type="button" className="btn btn-ghost" disabled={pending} onClick={onSplit}>
+          Split
+        </button>
+      )}
+      {members.length === 0 && <p className="text-sm text-muted">Nothing in this group yet.</p>}
+      {members.length > 0 && group.kind === "people" && (
+        <table className="group-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>People</th>
+              <th>Rollout</th>
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((node) => (
+              <tr key={node.id}>
+                <td>
+                  <input className="input" defaultValue={node.title} disabled={pending} onBlur={(event) => void save(node.id, "title", event.target.value)} />
+                </td>
+                <td>
+                  <input className="input" type="number" defaultValue={node.headcount ?? 0} disabled={pending || locked || node.worker === "agent"} onBlur={(event) => void save(node.id, "headcount", event.target.value)} />
+                </td>
+                <td>
+                  <select className="input" defaultValue={node.arm === "control" ? "control" : "treatment"} disabled={pending || locked || node.worker === "agent"} onChange={(event) => void save(node.id, "arm", event.target.value)}>
+                    <option value="treatment">Gets it first</option>
+                    <option value="control">Waits</option>
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {members.length > 0 && group.kind === "use" && (
+        <table className="group-table">
+          <thead>
+            <tr>
+              <th>Team</th>
+              <th>Target</th>
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((node) => (
+              <tr key={node.id}>
+                <td>{node.title}</td>
+                <td>
+                  <input
+                    className="input"
+                    type="number"
+                    defaultValue={Math.round((node.threshold?.share ?? study.useThreshold.share) * 100)}
+                    disabled={pending || locked}
+                    onBlur={(event) => void save(node.id, "useShare", event.target.value)}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {members.length > 0 && group.kind === "outcome" && (
+        <table className="group-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Main</th>
+              <th>Source</th>
+            </tr>
+          </thead>
+          <tbody>
+            {members.map((node) => (
+              <tr key={node.id}>
+                <td>
+                  <input className="input" defaultValue={node.title} disabled={pending} onBlur={(event) => void save(node.id, "title", event.target.value)} />
+                </td>
+                <td>
+                  <select className="input" defaultValue={node.metricId === study.primaryMetricId ? "yes" : "no"} disabled={pending || locked} onChange={(event) => void save(node.id, "primary", event.target.value)}>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </td>
+                <td>
+                  <select className="input" defaultValue={sourceValue(node.source)} disabled={pending} onChange={(event) => void save(node.id, "source", event.target.value)}>
+                    <option value="">None</option>
+                    {sourceChoices("outcome").map((choice) => (
+                      <option key={choice.id} value={choice.id}>
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {members.length > 0 && group.kind !== "people" && group.kind !== "use" && group.kind !== "outcome" && (
+        <ul className="stack">
+          {members.map((node) => (
+            <li key={node.id}>{node.title}</li>
+          ))}
+        </ul>
+      )}
+      {note && <p className="text-sm">{note}</p>}
     </div>
   )
 }
@@ -45,35 +190,86 @@ export function GroupFrame({
 }: {
   data: {
     title: string
-    count: number
+    summary: string
     collapsed: boolean
+    builtin: boolean
+    addTeams: boolean
+    pending: boolean
     onRename: (title: string) => void
     onToggle: () => void
     onUngroup: () => void
+    onSample: () => void
+    onFile: (csv: string) => void
   }
 }) {
   const [title, setTitle] = useState(data.title)
+  const [menu, setMenu] = useState(false)
   return (
     <div className="canvas-frame">
-      <input
-        className="canvas-frame-name"
-        aria-label="Group name"
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        onBlur={() => {
-          if (title.trim() && title.trim() !== data.title) data.onRename(title)
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") (event.target as HTMLInputElement).blur()
-        }}
-        onPointerDown={(event) => event.stopPropagation()}
-      />
-      <button type="button" onClick={data.onToggle}>
-        {data.collapsed ? `${data.count} nodes` : "Collapse"}
-      </button>
-      <button type="button" onClick={data.onUngroup}>
-        Ungroup
-      </button>
+      <Handle type="target" position={Position.Left} className="studio-handle" />
+      <div className="canvas-frame-head">
+        <input
+          className="canvas-frame-name"
+          aria-label="Group name"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          onBlur={() => {
+            if (title.trim() && title.trim() !== data.title) data.onRename(title)
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") (event.target as HTMLInputElement).blur()
+          }}
+          onPointerDown={(event) => event.stopPropagation()}
+        />
+        <button type="button" aria-label={data.collapsed ? "Expand" : "Collapse"} onClick={data.onToggle}>
+          {data.collapsed ? "Expand" : "Collapse"}
+        </button>
+        {!data.builtin && (
+          <button type="button" onClick={data.onUngroup}>
+            Ungroup
+          </button>
+        )}
+      </div>
+      <p className="canvas-frame-summary">{data.summary}</p>
+      {data.addTeams && (
+        <div className="canvas-add">
+          <button type="button" onClick={() => setMenu((open) => !open)}>
+            Add teams
+          </button>
+          {menu && (
+            <div className="canvas-add-menu" role="menu">
+              <label>
+                From a file
+                <input
+                  type="file"
+                  accept=".csv,text/csv,text/plain"
+                  disabled={data.pending}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ""
+                    if (!file) return
+                    void file.text().then((csv) => {
+                      setMenu(false)
+                      data.onFile(csv)
+                    })
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={data.pending}
+                onClick={() => {
+                  setMenu(false)
+                  data.onSample()
+                }}
+              >
+                Sample teams
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <Handle type="source" position={Position.Right} className="studio-handle" />
     </div>
   )
 }

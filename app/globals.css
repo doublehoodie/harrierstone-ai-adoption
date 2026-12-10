@@ -2415,24 +2415,50 @@ fieldset.stack {
 }
 
 .studio-palette {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  z-index: 5;
   display: flex;
-  gap: 0.45rem;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 0.3rem;
 }
 
 .studio-palette-item {
-  border: 1px solid var(--studio-line);
-  border-radius: 10px;
-  padding: 0.4rem 0.7rem;
-  font-size: 0.82rem;
+  position: relative;
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid #e2e2e2;
+  border-radius: 8px;
+  background: #fff;
   cursor: grab;
   user-select: none;
-  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.studio-palette-item span {
+  display: none;
+  position: absolute;
+  left: 2.3rem;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 0.2rem 0.45rem;
+  background: #fff;
+  border: 1px solid #e2e2e2;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  color: #1a1a1a;
+}
+
+.studio-palette-item:hover span,
+.studio-palette-item:focus-visible span {
+  display: block;
 }
 
 .studio-palette-item:active {
   cursor: grabbing;
-  transform: scale(0.98);
 }
 
 .canvas-toolbar {
@@ -2463,12 +2489,63 @@ fieldset.stack {
   background: #f3f3f3;
 }
 
+.canvas-toolbar button.is-disabled {
+  color: #9a9a9a;
+}
+
 .canvas-frame {
   display: flex;
-  gap: 0.4rem;
-  align-items: center;
-  padding: 0.4rem 0.6rem;
+  flex-direction: column;
+  gap: 0.15rem;
+  height: 100%;
+  padding: 0.45rem 0.65rem 0.45rem 0.85rem;
   pointer-events: none;
+}
+
+.canvas-frame-head {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.canvas-frame-summary {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #6a6a6a;
+}
+
+.canvas-add,
+.canvas-add * {
+  pointer-events: auto;
+}
+
+.canvas-add {
+  position: relative;
+  margin-top: 0.2rem;
+}
+
+.canvas-add-menu {
+  position: absolute;
+  top: 1.45rem;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 8.5rem;
+  padding: 0.25rem;
+  background: #fff;
+  border: 1px solid #e2e2e2;
+  border-radius: 8px;
+}
+
+.canvas-add-menu label,
+.canvas-add-menu button {
+  text-align: left;
+  font-size: 0.82rem;
+}
+
+.canvas-add-menu input {
+  display: none;
 }
 
 .canvas-frame button,
@@ -2564,10 +2641,31 @@ fieldset.stack {
   min-height: 100%;
 }
 
+.studio-node-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.studio-node-icon {
+  display: inline-flex;
+}
+
+.source-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid #6d6d6d;
+  background: transparent;
+}
+
+.source-dot.on {
+  background: #1a1a1a;
+  border-color: #1a1a1a;
+}
+
 .studio-node-kicker {
   font-size: 0.72rem;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
   color: var(--studio-muted);
 }
 
@@ -2590,9 +2688,50 @@ fieldset.stack {
 
 .studio-node-source {
   font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--studio-muted);
+}
+
+.group-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.group-table th,
+.group-table td {
+  padding: 0.25rem;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.group-table .input {
+  min-width: 0;
+  width: 100%;
+}
+
+.link-note {
+  position: absolute;
+  z-index: 6;
+  max-width: 16rem;
+  margin: 0;
+  padding: 0.35rem 0.55rem;
+  background: #fff;
+  border: 1px solid #d7d7d7;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  box-shadow: 0 8px 20px rgba(28, 25, 22, 0.08);
+  pointer-events: none;
+  animation: link-note-fade 4.4s linear forwards;
+}
+
+@keyframes link-note-fade {
+  0%,
+  91% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .inspector-name {
@@ -2684,10 +2823,22 @@ fieldset.stack {
   fill: #fcfbf9;
 }
 
+.studio-flow .react-flow__controls {
+  left: 12px;
+  bottom: 12px;
+  margin: 0;
+}
+
+.studio-flow .react-flow__minimap {
+  right: 12px;
+  bottom: 12px;
+  margin: 0;
+}
+
 .studio-outline {
   position: absolute;
-  left: 1rem;
-  bottom: 1rem;
+  left: 3.4rem;
+  bottom: 4.75rem;
   width: min(280px, calc(100% - 2rem));
   max-height: 40%;
   overflow: auto;

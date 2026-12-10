@@ -347,7 +347,7 @@ export interface ChainAmendment {
   note: string
 }
 
-/** A visual container. It does not change what the chain means. */
+/** A visual container. Analysis still reads the links between the blocks inside it. */
 export interface CanvasGroup {
   id: string
   title: string
@@ -357,6 +357,10 @@ export interface CanvasGroup {
   width: number
   height: number
   childIds: string[]
+  /** Every block in the group is this kind. */
+  kind?: ChainNode["kind"]
+  /** Opened with the study. Ungroup is only for groups the user made. */
+  builtin?: boolean
 }
 
 /** The study graph. Pages read this. */

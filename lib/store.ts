@@ -6,7 +6,7 @@ import { unstable_noStore as noStore } from "next/cache"
 import { buildDemoWorkspace } from "./always-on-demo"
 import { loadGuest, resetGuest, saveGuest } from "./guest-store"
 import { currentSession } from "./session"
-import { defaultThreshold, refreshGraph } from "./chain"
+import { defaultThreshold, ensureDefaultGroups, isBuiltinGroup, refreshGraph } from "./chain"
 import { ensureTeamRoles } from "./org"
 import { buildAppDemos } from "./synthetic"
 import type { Study } from "./types"
@@ -107,6 +107,10 @@ function normalizeStudy(study: Study, company: string): Study {
   }
   if (study.question === undefined) study.question = null
   if (!study.graph?.nodes) refreshGraph(study)
+  else {
+    const builtins = (study.graph.groups ?? []).some((group) => isBuiltinGroup(group))
+    ensureDefaultGroups(study.graph, builtins ? new Set(study.graph.nodes.map((node) => node.id)) : undefined)
+  }
   for (const team of study.teams) ensureTeamRoles(team)
   for (const node of study.graph.nodes) {
     if (node.kind === "use" && node.title.startsWith(LEGACY_USE_PREFIX)) node.title = node.title.slice(LEGACY_USE_PREFIX.length)

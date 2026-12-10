@@ -40,25 +40,100 @@ export function groupBounds(nodes: ChainNode[], ids: string[]): { x: number; y: 
   return { x: minX, y: minY, width: Math.max(220, maxX - minX), height: Math.max(120, maxY - minY) }
 }
 
-/** Wrap nodes in a visual container. Edges are left alone. */
+/** Wrap nodes of one kind in a visual container. Edges are left alone. */
 export function addGroup(groups: CanvasGroup[] | undefined, nodes: ChainNode[], ids: string[], title: string): CanvasGroup[] | { error: string } {
-  const childIds = nodes.filter((node) => ids.includes(node.id)).map((node) => node.id)
-  if (childIds.length < 2) return { error: "Select at least two nodes to group." }
+  const picked = nodes.filter((node) => ids.includes(node.id))
+  if (picked.length < 2) return { error: "Select at least two nodes to group." }
+  const kind = picked[0].kind
+  if (picked.some((node) => node.kind !== kind)) return { error: "Groups hold one kind of block." }
+  const childIds = picked.map((node) => node.id)
   const bounds = groupBounds(nodes, childIds)
   if (!bounds) return { error: "Select at least two nodes to group." }
-  const next = (groups ?? []).map((group) => ({ ...group, childIds: group.childIds.filter((id) => !childIds.includes(id)) })).filter((group) => group.childIds.length > 0)
+  const next = (groups ?? []).map((group) => ({ ...group, childIds: group.childIds.filter((id) => !childIds.includes(id)) })).filter((group) => group.builtin || group.childIds.length > 0)
   next.push({
     id: `group-${crypto.randomUUID().slice(0, 8)}`,
     title: title.trim() || "Group",
-    collapsed: false,
+    collapsed: true,
     ...bounds,
     childIds,
+    kind,
+    builtin: false,
   })
   return next
 }
 
-export function removeGroup(groups: CanvasGroup[] | undefined, groupId: string): CanvasGroup[] {
-  return (groups ?? []).filter((group) => group.id !== groupId)
+export function removeGroup(groups: CanvasGroup[] | undefined, groupId: string): CanvasGroup[] | { error: string } {
+  const group = (groups ?? []).find((item) => item.id === groupId)
+  if (!group) return groups ?? []
+  if (group.builtin) return { error: "Ungroup is for groups you made." }
+  return (groups ?? []).filter((item) => item.id !== groupId)
+}
+
+/** Move the second half of a group into a new group. */
+export function splitGroup(groups: CanvasGroup[] | undefined, groupId: string): CanvasGroup[] | { error: string } {
+  const next = (groups ?? []).map((group) => ({ ...group, childIds: [...group.childIds] }))
+  const group = next.find((item) => item.id === groupId)
+  if (!group) return { error: "Select a group to split." }
+  if (group.childIds.length < 2) return { error: "A group needs at least two blocks to split." }
+  const mid = Math.ceil(group.childIds.length / 2)
+  const moved = group.childIds.slice(mid)
+  group.childIds = group.childIds.slice(0, mid)
+  if (group.kind === "people") group.title = "Wave 1"
+  next.push({
+    id: `group-${crypto.randomUUID().slice(0, 8)}`,
+    title: group.kind === "people" ? "Wave 2" : `${group.title} 2`,
+    collapsed: true,
+    x: group.x + 28,
+    y: group.y + 120,
+    width: 240,
+    height: 88,
+    childIds: moved,
+    kind: group.kind,
+    builtin: false,
+  })
+  return next
+}
+
+export function placeInGroup(study: Study, nodeId: string, x: number, y: number, groupId: string | null): { ok: true } | { error: string } {
+  if (!study.graph) return { error: "That node is not on the canvas." }
+  const node = study.graph.nodes.find((item) => item.id === nodeId)
+  if (!node) return { error: "That node is not on the canvas." }
+  const groups = study.graph.groups ?? []
+  if (groupId) {
+    const group = groups.find((item) => item.id === groupId)
+    if (!group) return { error: "That group is gone." }
+    if (group.kind && group.kind !== node.kind) return { error: "Groups hold one kind of block." }
+  }
+  node.x = x
+  node.y = y
+  for (const group of groups) group.childIds = group.childIds.filter((id) => id !== nodeId)
+  if (groupId) {
+    const group = groups.find((item) => item.id === groupId)
+    if (group) {
+      group.kind = node.kind
+      group.childIds.push(nodeId)
+    }
+  }
+  study.graph.groups = groups.filter((group) => group.builtin || group.childIds.length > 0)
+  return { ok: true }
+}
+
+/** Stack members inside the group when it opens, so the collapsed card expands in place. */
+export function openGroup(graph: Study["graph"], groupId: string, collapsed: boolean): void {
+  const group = graph.groups?.find((item) => item.id === groupId)
+  if (!group) return
+  group.collapsed = collapsed
+  if (collapsed) return
+  const members = group.childIds.flatMap((id) => {
+    const node = graph.nodes.find((item) => item.id === id)
+    return node ? [node] : []
+  })
+  members.forEach((node, index) => {
+    node.x = group.x + 20
+    node.y = group.y + 56 + index * 108
+  })
+  group.width = 308
+  group.height = Math.max(120, 56 + members.length * 108 + 16)
 }
 
 export function alignNodes(nodes: ChainNode[], ids: string[], mode: "left" | "top" | "distribute"): ChainNode[] {

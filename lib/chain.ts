@@ -439,9 +439,8 @@ export function refreshGraph(study: Study): void {
     })
   }
   const live = new Set(next.nodes.map((item) => item.id))
-  next.groups = (previous?.groups ?? [])
-    .map((group) => ({ ...group, childIds: group.childIds.filter((id) => live.has(id)) }))
-    .filter((group) => group.childIds.length > 0)
+  next.groups = (previous?.groups ?? []).map((group) => ({ ...group, childIds: group.childIds.filter((id) => live.has(id)) }))
+  ensureDefaultGroups(next, previous ? new Set(previous.nodes.map((item) => item.id)) : undefined)
   study.graph = next
 }
 
@@ -521,6 +520,208 @@ export function validateChain(
 
   void anyConfirmed
   return missing
+}
+
+const DEFAULT_GROUPS: { id: string; title: string; kind: ChainNode["kind"]; x: number; y: number }[] = [
+  { id: "group-gets-it-first", title: "Gets it first", kind: "people", x: LAYER_X.people, y: LANE.treatmentTop },
+  { id: "group-waits", title: "Waits", kind: "people", x: LAYER_X.people, y: LANE.controlTop },
+  { id: "group-use", title: "Use", kind: "use", x: LAYER_X.use, y: LANE.treatmentTop },
+  { id: "group-outcomes", title: "Outcomes", kind: "outcome", x: LAYER_X.outcome, y: LANE.treatmentTop },
+  { id: "group-value", title: "Value", kind: "value", x: LAYER_X.value, y: LANE.treatmentTop },
+  { id: "group-conditions", title: "Conditions", kind: "condition", x: LAYER_X.condition, y: LANE.secondaryTop },
+]
+
+const DEFAULT_IDS = new Set(DEFAULT_GROUPS.map((group) => group.id))
+
+export function isBuiltinGroup(group: { id: string; builtin?: boolean }): boolean {
+  return Boolean(group.builtin) || DEFAULT_IDS.has(group.id)
+}
+
+function slotFor(node: ChainNode): string | null {
+  if (node.kind === "people" && node.arm === "control" && node.worker !== "agent") return "group-waits"
+  if (node.kind === "people") return "group-gets-it-first"
+  if (node.kind === "use") return "group-use"
+  if (node.kind === "outcome") return "group-outcomes"
+  if (node.kind === "value") return "group-value"
+  if (node.kind === "condition") return "group-conditions"
+  return null
+}
+
+/**
+ * Every study opens with the same collapsed groups.
+ * knownIds are blocks that already existed: a block the user dragged out of a group stays out.
+ * A new block, or one that was already in a default group, is placed in its group.
+ */
+export function ensureDefaultGroups(graph: StudyGraph, knownIds?: Set<string>): void {
+  const live = new Set(graph.nodes.map((node) => node.id))
+  const groups = [...(graph.groups ?? [])]
+  const previouslyBuiltin = new Set(groups.filter((group) => isBuiltinGroup(group)).flatMap((group) => group.childIds))
+  for (const spec of DEFAULT_GROUPS) {
+    if (groups.some((group) => group.id === spec.id)) continue
+    groups.push({
+      id: spec.id,
+      title: spec.title,
+      collapsed: true,
+      x: spec.x,
+      y: spec.y,
+      width: 240,
+      height: 88,
+      childIds: [],
+      kind: spec.kind,
+      builtin: true,
+    })
+  }
+  const claimed = new Set<string>()
+  for (const group of groups) {
+    if (isBuiltinGroup(group)) continue
+    group.childIds = group.childIds.filter((id) => live.has(id))
+    if (!group.kind) {
+      const child = graph.nodes.find((node) => node.id === group.childIds[0])
+      if (child) group.kind = child.kind
+    }
+    for (const id of group.childIds) claimed.add(id)
+  }
+  for (const spec of DEFAULT_GROUPS) {
+    const group = groups.find((item) => item.id === spec.id)
+    if (!group) continue
+    group.builtin = true
+    group.kind = spec.kind
+    const kept = group.childIds.filter((id) => {
+      if (!live.has(id) || claimed.has(id)) return false
+      const node = graph.nodes.find((item) => item.id === id)
+      return node ? slotFor(node) === spec.id : false
+    })
+    const extras: string[] = []
+    for (const node of graph.nodes) {
+      if (slotFor(node) !== spec.id || claimed.has(node.id) || kept.includes(node.id)) continue
+      const known = knownIds?.has(node.id) ?? false
+      if (known && !previouslyBuiltin.has(node.id)) continue
+      extras.push(node.id)
+      claimed.add(node.id)
+    }
+    group.childIds = [...kept, ...extras]
+  }
+  graph.groups = groups.filter((group) => isBuiltinGroup(group) || group.childIds.length > 0)
+}
+
+export function groupSummary(study: Study, group: { kind?: ChainNode["kind"]; childIds: string[] }): string {
+  const nodes = group.childIds.flatMap((id) => {
+    const node = study.graph.nodes.find((item) => item.id === id)
+    return node ? [node] : []
+  })
+  const count = nodes.length
+  if (group.kind === "people") {
+    const people = nodes.filter((node) => node.worker !== "agent")
+    if (people.length === 0) return "No teams yet"
+    const head = people.reduce((sum, node) => sum + (node.headcount ?? 0), 0)
+    return `${people.length} ${people.length === 1 ? "team" : "teams"}, ${head} people`
+  }
+  if (group.kind === "outcome") {
+    if (count === 0) return "No outcomes yet"
+    const main = nodes.filter((node) => node.primary || node.metricId === study.primaryMetricId).length
+    return `${count} ${count === 1 ? "outcome" : "outcomes"}, ${main} main`
+  }
+  if (group.kind === "use") {
+    if (count === 0) return "No teams yet"
+    return `${count} ${count === 1 ? "team" : "teams"}`
+  }
+  if (group.kind === "value") {
+    if (count === 0) return "No values yet"
+    return `${count} ${count === 1 ? "value" : "values"}`
+  }
+  if (group.kind === "condition") {
+    if (count === 0) return "No checks yet"
+    return `${count} ${count === 1 ? "check" : "checks"}`
+  }
+  if (count === 0) return "Empty"
+  return `${count} ${count === 1 ? "block" : "blocks"}`
+}
+
+function pairRule(from: ChainNode, to: ChainNode): boolean {
+  if (from.kind === "people" && to.kind === "use") return Boolean(from.teamId && from.teamId === to.teamId)
+  if (from.kind === "outcome" && to.kind === "value") return Boolean(from.metricId && from.metricId === to.metricId)
+  if (from.kind === "people" && to.kind === "outcome") return from.arm === "control" && from.worker !== "agent"
+  if (from.kind === "investment" && to.kind === "people") return to.arm === "treatment" || to.worker === "agent"
+  if (from.kind === "use" && to.kind === "outcome") return true
+  if (from.kind === "condition" && to.kind === "use") return true
+  if (from.kind === "value" && to.kind === "verdict") return true
+  if (from.kind === "experience" && to.kind === "people") return to.worker !== "agent"
+  return false
+}
+
+function endsOf(graph: StudyGraph, id: string): ChainNode[] {
+  const group = graph.groups?.find((item) => item.id === id)
+  if (!group) {
+    const node = graph.nodes.find((item) => item.id === id)
+    return node ? [node] : []
+  }
+  return group.childIds.flatMap((childId) => {
+    const node = graph.nodes.find((item) => item.id === childId)
+    return node ? [node] : []
+  })
+}
+
+/** Link two blocks, or two groups. A group link writes the per-member links the analysis already uses. */
+export function linkEnds(graph: StudyGraph, fromId: string, toId: string): { ok: true } | { error: string } {
+  const fromNodes = endsOf(graph, fromId)
+  const toNodes = endsOf(graph, toId)
+  if (fromNodes.length === 0 || toNodes.length === 0) return { error: "That link is missing one of its ends." }
+  const special: [ChainNode, ChainNode][] = []
+  for (const from of fromNodes) {
+    for (const to of toNodes) {
+      if (pairRule(from, to)) special.push([from, to])
+    }
+  }
+  const pairs = special.length > 0 ? special : fromNodes.flatMap((from) => toNodes.map((to) => [from, to] as [ChainNode, ChainNode]))
+  let made = 0
+  let already = 0
+  let lastError = "Those blocks do not connect."
+  for (const [from, to] of pairs) {
+    const result = link(graph, from.id, to.id)
+    if ("error" in result) {
+      if (result.error.includes("already on the chain")) already += 1
+      else lastError = result.error
+    } else made += 1
+  }
+  if (made > 0) return { ok: true }
+  if (already > 0 && lastError === "Those blocks do not connect.") return { error: "That link is already on the chain." }
+  return { error: lastError }
+}
+
+/** One line between two collapsed groups. Expanding a group shows the member links. */
+export function groupEdges(graph: StudyGraph): { id: string; from: string; to: string; evidence?: ChainEdge["evidence"]; rationale?: string; underlying: string[] }[] {
+  const owner = new Map<string, string>()
+  for (const group of graph.groups ?? []) {
+    if (!group.collapsed) continue
+    for (const id of group.childIds) owner.set(id, group.id)
+  }
+  const loose: { id: string; from: string; to: string; evidence?: ChainEdge["evidence"]; rationale?: string; underlying: string[] }[] = []
+  const bundled = new Map<string, { id: string; from: string; to: string; evidence?: ChainEdge["evidence"]; rationale?: string; underlying: string[] }>()
+  for (const edge of canvasEdges(graph)) {
+    const fromGroup = owner.get(edge.from)
+    const toGroup = owner.get(edge.to)
+    if (!fromGroup && !toGroup) {
+      loose.push(edge)
+      continue
+    }
+    const source = fromGroup ?? edge.from
+    const target = toGroup ?? edge.to
+    const key = `${source}->${target}`
+    const existing = bundled.get(key)
+    if (existing) {
+      existing.underlying.push(...edge.underlying)
+      continue
+    }
+    bundled.set(key, {
+      id: `bundle-${source}-${target}`,
+      from: source,
+      to: target,
+      evidence: edge.evidence,
+      rationale: edge.rationale,
+      underlying: [...edge.underlying],
+    })
+  }
+  return [...loose, ...bundled.values()]
 }
 
 /** Nodes shown on the canvas (everything except deprecated comparison). */
