@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { useEffect, useRef, useState } from "react"
 import { signOut } from "@/app/access/actions"
 import { Icon } from "@/components/icon"
 import type { Session } from "@/lib/access-token"
@@ -38,24 +39,77 @@ export function Shell({ company, sample, session }: { company: string; sample: b
             <Link href="/studies/new" className="text-muted hover:text-ink">
               New study
             </Link>
-            <Link href="/settings" className="nav-icon-link" aria-label="Settings">
-              <Icon name="settings" size={18} />
-            </Link>
-            {session?.role === "founder" && (
-              <Link href="/access/invites" className="text-muted hover:text-ink">
-                Invites
-              </Link>
-            )}
-            {session && (
-              <form action={signOut}>
-                <button type="submit" className="text-sm text-muted hover:text-ink">
-                  Sign out
-                </button>
-              </form>
-            )}
+            <AccountMenu session={session} />
           </nav>
         )}
       </div>
     </header>
+  )
+}
+
+function AccountMenu({ session }: { session: Session | null }) {
+  const path = usePathname()
+  const root = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const signedIn = session != null
+
+  useEffect(() => {
+    setOpen(false)
+  }, [path])
+
+  useEffect(() => {
+    if (!open) return
+    function onPointer(event: MouseEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false)
+    }
+    document.addEventListener("mousedown", onPointer)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onPointer)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [open])
+
+  if (!signedIn) {
+    return (
+      <Link href="/settings" className="nav-icon-link" aria-label="Settings">
+        <Icon name="settings" size={18} />
+      </Link>
+    )
+  }
+
+  return (
+    <div className="account-menu" ref={root}>
+      <button
+        type="button"
+        className="nav-icon-link"
+        aria-label="Settings"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Icon name="settings" size={18} />
+      </button>
+      {open && (
+        <div className="account-menu-panel" role="menu">
+          <Link href="/settings" role="menuitem" onClick={() => setOpen(false)}>
+            Settings
+          </Link>
+          {session.role === "founder" && (
+            <Link href="/access/invites" role="menuitem" onClick={() => setOpen(false)}>
+              Invites
+            </Link>
+          )}
+          <form action={signOut}>
+            <button type="submit" role="menuitem">
+              Sign out
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
   )
 }

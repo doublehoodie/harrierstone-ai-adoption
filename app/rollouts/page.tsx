@@ -47,8 +47,8 @@ export default async function PortfolioPage({
   const today = todayISO()
 
   return (
-    <div className="study-frame">
-      <div className="shell study-frame-inner">
+    <div className="portfolio-page">
+      <div className="shell portfolio-page-inner">
         <div className="workspace-top justify-between">
           <div className="min-w-0">
             <h1 className="screen-title">Portfolio</h1>

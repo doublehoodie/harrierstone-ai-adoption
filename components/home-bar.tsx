@@ -18,11 +18,9 @@ export function HomeBar() {
 
   return (
     <header className={`no-print home-logo${tone === "dark" ? " on-dark" : ""}`}>
-      <div className="shell flex items-center py-4">
-        <Link href="/" className="wordmark" aria-label="HarrierStone">
-          <img src="/harrierstone-logo.png" alt="" className="logo" />
-        </Link>
-      </div>
+      <Link href="/" className="wordmark" aria-label="HarrierStone">
+        <img src="/harrierstone-logo.png" alt="" className="logo" />
+      </Link>
     </header>
   )
 }
