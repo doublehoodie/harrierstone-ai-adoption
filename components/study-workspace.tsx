@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
 import { lockAndGoLive } from "@/app/actions"
 import { ChecklistPanel } from "@/components/checklist-panel"
+import { Icon } from "@/components/icon"
 import { Status, useRunner } from "@/components/use-runner"
 import { requiredChecklistGaps } from "@/lib/checklist"
 import type { Report } from "@/lib/analysis"
@@ -190,8 +191,8 @@ function WorkspaceInner({
           <aside className="studio-drawer no-print" aria-label="Study panel">
             <div className="studio-drawer-head">
               <strong>{panel === "checklist" ? "Checklist" : "Details"}</strong>
-              <button type="button" className="btn btn-ghost" onClick={() => choosePanel(null)}>
-                Close
+              <button type="button" className="icon-btn" aria-label="Close" onClick={() => choosePanel(null)}>
+                <Icon name="close" size={16} />
               </button>
             </div>
             <div className="studio-drawer-body">

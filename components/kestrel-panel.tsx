@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation"
 import { askKestrelAction, confirmKestrel } from "@/app/actions"
 import { gameplanReady, type Gameplan } from "@/lib/kestrel-plan"
 import { FUNCTION_LABEL } from "@/lib/templates"
+import { Icon } from "@/components/icon"
 import { Status, useRunner } from "./use-runner"
 
 export function KestrelDock({
@@ -96,8 +97,8 @@ export function KestrelDock({
             <h2 id={titleId} className="font-semibold">
               Kestrel
             </h2>
-            <button type="button" className="kestrel-close" onClick={() => setOpen(false)}>
-              Close
+            <button type="button" className="icon-btn" aria-label="Close" onClick={() => setOpen(false)}>
+              <Icon name="close" size={16} />
             </button>
           </div>
           <p className="text-sm text-muted">

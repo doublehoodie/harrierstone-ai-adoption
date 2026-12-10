@@ -40,12 +40,14 @@ import {
   RolesPanel,
   SetupForm,
 } from "@/components/client"
+import { Icon } from "@/components/icon"
 import { InfoButton } from "@/components/info-button"
 import { StudioRead } from "@/components/studio-read"
 import { StudyWorkspace } from "@/components/study-workspace"
 import { Status, useRunner } from "@/components/use-runner"
 import {
   CANVAS_PALETTE,
+  KIND_TONE,
   canvasEdges,
   canvasNodes,
   faceOf,
@@ -69,6 +71,7 @@ type LayerNodeData = {
   secondary: boolean
   lane?: string
   status?: string | null
+  mark: string
 }
 
 function liveStatusFor(node: ChainNode, study: Study, report: Report): string | null {
@@ -92,10 +95,8 @@ function liveStatusFor(node: ChainNode, study: Study, report: Report): string | 
   return null
 }
 
-function kindColor(kind: ChainNode["kind"], arm?: ChainNode["arm"]): string {
-  if (kind === "people" && arm === "control") return "#f4f4f4"
-  if (kind === "condition" || kind === "experience") return "#fafafa"
-  return "#ffffff"
+function kindTone(kind: ChainNode["kind"]) {
+  return KIND_TONE[kind]
 }
 
 function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study: Study, report: Report): Node<LayerNodeData> {
@@ -114,13 +115,14 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
       secondary,
       lane,
       status: mode === "live" ? liveStatusFor(node, study, report) : null,
+      mark: kindTone(node.kind).mark,
     },
     draggable: true,
     connectable: true,
     style: {
       border: selected ? "2px solid #0a0a0a" : secondary ? "1px dashed #c9c9c9" : "1px solid #c9c9c9",
       borderRadius: 14,
-      background: kindColor(node.kind, node.arm),
+      background: kindTone(node.kind).fill,
       width: secondary ? 188 : 268,
       minHeight: secondary ? 72 : 92,
       opacity: secondary ? 0.9 : 1,
@@ -135,7 +137,7 @@ function LayerNode({ data }: { data: LayerNodeData }) {
   return (
     <div className="studio-node-body">
       <Handle type="target" position={Position.Left} className="studio-handle" />
-      <span className="studio-node-kicker">{data.label}</span>
+      <span className="studio-node-kicker" style={{ color: data.mark }}>{data.label}</span>
       {data.lane && <span className="studio-node-lane">{data.lane}</span>}
       <strong className="studio-node-title">{data.subtitle}</strong>
       {data.meta && <span className="studio-node-meta">{data.meta}</span>}
@@ -577,7 +579,7 @@ function CanvasBoard({
               className="studio-palette-item"
               draggable={!locked}
               onDragStart={(event) => onDragStart(event, item.kind)}
-              style={{ background: kindColor(item.kind) }}
+              style={{ background: KIND_TONE[item.kind].fill, color: KIND_TONE[item.kind].mark, boxShadow: `inset 3px 0 0 ${KIND_TONE[item.kind].mark}` }}
               title={item.hint}
             >
               <strong>{item.label}</strong>
@@ -585,22 +587,24 @@ function CanvasBoard({
           ))}
         </div>
         <div className="row">
-          <button type="button" className="btn btn-ghost" onClick={() => fitView({ padding: 0.22, maxZoom: 0.9, duration: 200 })}>
-            Fit to screen
+          <button type="button" className="icon-btn" aria-label="Fit to screen" title="Fit to screen" onClick={() => fitView({ padding: 0.22, maxZoom: 0.9, duration: 200 })}>
+            <Icon name="fit" size={16} />
           </button>
-          <button type="button" className="btn btn-ghost" disabled={pending || locked} onClick={tidy}>
-            Tidy up
+          <button type="button" className="icon-btn" aria-label="Tidy up" title="Tidy up" disabled={pending || locked} onClick={tidy}>
+            <Icon name="tidy" size={16} />
           </button>
-          <button type="button" className={outline ? "btn" : "btn btn-ghost"} onClick={() => setOutline((value) => !value)}>
-            Outline
+          <button type="button" className={outline ? "icon-btn on" : "icon-btn"} aria-label="Outline" title="Outline" aria-pressed={outline} onClick={() => setOutline((value) => !value)}>
+            <Icon name="outline" size={16} />
           </button>
           <button
             type="button"
-            className="btn btn-ghost"
+            className="icon-btn"
+            aria-label="Remove"
+            title="Remove"
             disabled={pending || locked || !selected || selected.kind === "investment" || selected.kind === "verdict"}
             onClick={removeSelected}
           >
-            Remove
+            <Icon name="remove" size={16} />
           </button>
         </div>
       </div>
