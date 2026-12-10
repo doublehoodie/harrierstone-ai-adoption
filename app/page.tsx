@@ -132,14 +132,10 @@ function Actions({ explore = false }: { explore?: boolean }) {
       <Link href="/contact" className="market-link">
         Book a demo
       </Link>
-      {explore ? (
+      {explore && (
         <a href="#platform" className="market-link">
           Explore our platform
         </a>
-      ) : (
-        <Link href="/contact" className="market-link">
-          Talk with us
-        </Link>
       )}
     </div>
   )
