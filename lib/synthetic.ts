@@ -1,7 +1,7 @@
 import { addDays, daysBetween, mondayOf, todayISO, weeksFrom } from "./dates"
 import { gaussian, hashSeed, mulberry32 } from "./rng"
 import { refreshGraph } from "./chain"
-import { addExtraRole, installOrg } from "./org"
+import { installOrg } from "./org"
 import { getTemplate } from "./templates"
 import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type Origin, type SegmentId, type Study, type TemplateMetric } from "./types"
 import { blankStudy } from "./study"
@@ -15,42 +15,78 @@ export interface RosterRow {
 
 export const ROSTERS: Record<FunctionId, RosterRow[]> = {
   engineering: [
-    { title: "Software Engineer", team: "Platform", headcount: 36 },
-    { title: "Software Engineer", team: "Product", headcount: 28 },
-    { title: "Data Engineer", team: "Data", headcount: 16 },
-    { title: "Mobile Engineer", team: "Mobile", headcount: 18 },
-    { title: "Security Engineer", team: "Security", headcount: 12 },
-    { title: "Site Reliability Engineer", team: "Reliability", headcount: 14 },
+    { title: "Software Engineer", team: "Platform", headcount: 28 },
+    { title: "Engineering Manager", team: "Platform", headcount: 4 },
+    { title: "QA Engineer", team: "Platform", headcount: 3 },
+    { title: "Developer Advocate", team: "Platform", headcount: 1 },
+    { title: "Software Engineer", team: "Product", headcount: 22 },
+    { title: "Engineering Manager", team: "Product", headcount: 3 },
+    { title: "QA Engineer", team: "Product", headcount: 2 },
+    { title: "Developer Advocate", team: "Product", headcount: 1 },
+    { title: "Data Engineer", team: "Data", headcount: 12 },
+    { title: "Engineering Manager", team: "Data", headcount: 1 },
+    { title: "QA Engineer", team: "Data", headcount: 2 },
+    { title: "Developer Advocate", team: "Data", headcount: 1 },
+    { title: "Mobile Engineer", team: "Mobile", headcount: 15 },
+    { title: "Engineering Manager", team: "Mobile", headcount: 2 },
+    { title: "QA Engineer", team: "Mobile", headcount: 1 },
+    { title: "Security Engineer", team: "Security", headcount: 10 },
+    { title: "Engineering Manager", team: "Security", headcount: 1 },
+    { title: "QA Engineer", team: "Security", headcount: 1 },
+    { title: "Site Reliability Engineer", team: "Reliability", headcount: 11 },
+    { title: "Engineering Manager", team: "Reliability", headcount: 1 },
+    { title: "QA Engineer", team: "Reliability", headcount: 1 },
+    { title: "Developer Advocate", team: "Reliability", headcount: 1 },
   ],
   support: [
-    { title: "Customer Support Specialist", team: "Billing", headcount: 24 },
-    { title: "Customer Support Specialist", team: "Orders", headcount: 20 },
-    { title: "Customer Support Specialist", team: "Trust", headcount: 16 },
-    { title: "Customer Support Specialist", team: "Logistics", headcount: 18 },
+    { title: "Customer Support Specialist", team: "Billing", headcount: 20 },
+    { title: "Support Lead", team: "Billing", headcount: 4 },
+    { title: "Customer Support Specialist", team: "Orders", headcount: 16 },
+    { title: "Support Lead", team: "Orders", headcount: 4 },
+    { title: "Customer Support Specialist", team: "Trust", headcount: 12 },
+    { title: "Support Lead", team: "Trust", headcount: 4 },
+    { title: "Customer Support Specialist", team: "Logistics", headcount: 14 },
+    { title: "Support Lead", team: "Logistics", headcount: 4 },
   ],
   hr: [
-    { title: "Recruiter", team: "Recruiting", headcount: 9 },
-    { title: "Compensation Specialist", team: "Total rewards", headcount: 8 },
-    { title: "People Operations", team: "People ops", headcount: 7 },
-    { title: "Training Specialist", team: "Learning", headcount: 6 },
+    { title: "Recruiter", team: "Recruiting", headcount: 7 },
+    { title: "HR Manager", team: "Recruiting", headcount: 2 },
+    { title: "Compensation Specialist", team: "Total rewards", headcount: 6 },
+    { title: "HR Manager", team: "Total rewards", headcount: 2 },
+    { title: "People Operations", team: "People ops", headcount: 5 },
+    { title: "HR Manager", team: "People ops", headcount: 2 },
+    { title: "Training Specialist", team: "Learning", headcount: 4 },
+    { title: "HR Manager", team: "Learning", headcount: 2 },
   ],
   sales: [
-    { title: "Account Executive", team: "East", headcount: 28 },
-    { title: "Account Executive", team: "West", headcount: 26 },
-    { title: "Account Executive", team: "Central", headcount: 24 },
-    { title: "Account Executive", team: "Public sector", headcount: 22 },
+    { title: "Account Executive", team: "East", headcount: 24 },
+    { title: "Sales Manager", team: "East", headcount: 4 },
+    { title: "Account Executive", team: "West", headcount: 22 },
+    { title: "Sales Manager", team: "West", headcount: 4 },
+    { title: "Account Executive", team: "Central", headcount: 20 },
+    { title: "Sales Manager", team: "Central", headcount: 4 },
+    { title: "Account Executive", team: "Public sector", headcount: 18 },
+    { title: "Sales Manager", team: "Public sector", headcount: 4 },
   ],
   finance: [
-    { title: "Accountant", team: "Close", headcount: 14 },
-    { title: "Financial Analyst", team: "FP&A", headcount: 11 },
-    { title: "Bookkeeper", team: "Payables", headcount: 16 },
-    { title: "Accountant", team: "Revenue", headcount: 12 },
+    { title: "Accountant", team: "Close", headcount: 10 },
+    { title: "Bookkeeper", team: "Close", headcount: 4 },
+    { title: "Financial Analyst", team: "FP&A", headcount: 8 },
+    { title: "Accountant", team: "FP&A", headcount: 3 },
+    { title: "Bookkeeper", team: "Payables", headcount: 12 },
+    { title: "Accountant", team: "Payables", headcount: 4 },
+    { title: "Accountant", team: "Revenue", headcount: 8 },
+    { title: "Financial Analyst", team: "Revenue", headcount: 4 },
   ],
   marketing: [
-    { title: "Product Marketing", team: "Product marketing", headcount: 12 },
-    { title: "Demand Gen", team: "Demand", headcount: 15 },
-    { title: "Content Marketing", team: "Content", headcount: 10 },
-    { title: "Marketing Manager", team: "Brand", headcount: 8 },
+    { title: "Product Marketing", team: "Product marketing", headcount: 9 },
+    { title: "Marketing Manager", team: "Product marketing", headcount: 3 },
+    { title: "Demand Gen", team: "Demand", headcount: 12 },
+    { title: "Marketing Manager", team: "Demand", headcount: 3 },
+    { title: "Content Marketing", team: "Content", headcount: 7 },
+    { title: "Marketing Manager", team: "Content", headcount: 3 },
+    { title: "Marketing Manager", team: "Brand", headcount: 5 },
+    { title: "Content Marketing", team: "Brand", headcount: 3 },
   ],
 }
 
@@ -65,11 +101,6 @@ const ARM_PLAN: Record<FunctionId, Record<string, Arm>> = {
 
 export function loadSampleOrg(study: Study): void {
   installOrg(study, ROSTERS[study.functionId], "synthetic")
-  if (study.functionId === "engineering") {
-    addExtraRole(study, "Engineering Manager", 12)
-    addExtraRole(study, "QA Engineer", 10)
-    addExtraRole(study, "Developer Advocate", 4)
-  }
   refreshGraph(study)
 }
 
@@ -528,7 +559,6 @@ function buildDemo(input: DemoInput): Study {
     ROSTERS[input.functionId].map((row) => ({ ...row, headcount: row.headcount })),
     "synthetic",
   )
-  for (const extra of input.extraRoles ?? []) addExtraRole(study, extra.title, extra.headcount)
   const arms = ARM_PLAN[input.functionId]
   for (const team of study.teams) team.arm = arms[team.name] ?? "unassigned"
   for (const role of study.roles) role.reviewed = true
@@ -602,11 +632,6 @@ export function buildDemos(): Study[] {
       owner: "VP Engineering",
       rolloutDate: addDays(liveMonday, -4 * 7),
       expandIntoControl: true,
-      extraRoles: [
-        { title: "Engineering Manager", headcount: 12 },
-        { title: "QA Engineer", headcount: 10 },
-        { title: "Developer Advocate", headcount: 4 },
-      ],
       responseRate: 0.62,
       postWeeks: 4,
     }),
@@ -622,11 +647,6 @@ export function buildDemos(): Study[] {
       owner: "VP Engineering",
       rolloutDate: "2026-08-17",
       expandIntoControl: true,
-      extraRoles: [
-        { title: "Engineering Manager", headcount: 12 },
-        { title: "QA Engineer", headcount: 10 },
-        { title: "Developer Advocate", headcount: 4 },
-      ],
       responseRate: 0.64,
     }),
     buildDemo({

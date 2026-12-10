@@ -22,8 +22,11 @@ function teamName(study: Study, teamId: string): string {
 function rolesCsv(study: Study): string {
   const lines = ["title,team,headcount"]
   for (const team of study.teams) {
-    const role = study.roles.find((item) => item.id === team.roleId)
-    lines.push(csvRow([role?.title ?? "", team.name, String(team.headcount)]))
+    const slots = team.roles?.length ? team.roles : [{ roleId: team.roleId, headcount: team.headcount }]
+    for (const slot of slots) {
+      const role = study.roles.find((item) => item.id === slot.roleId)
+      lines.push(csvRow([role?.title ?? "", team.name, String(slot.headcount)]))
+    }
   }
   return lines.join("\n")
 }

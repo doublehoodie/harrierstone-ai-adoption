@@ -5,14 +5,17 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
-import { CONDITION_ITEMS, canvasEdges, connectFaces, link, refreshGraph, type CanvasFace, type ConditionId } from "@/lib/chain"
+import { CONDITION_ITEMS, applyConditionMark, canvasEdges, connectFaces, link, refreshGraph, type CanvasFace, type ConditionId } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
 import { installOrg, roleFromTitle } from "@/lib/org"
 import { requiredChecklistGaps } from "@/lib/checklist"
 import { applyGoLive, buildFollowUp, endStudyEarly, lockedDesignError, markAddedOutcome, rateAddedLine, recordPostLiveChange } from "@/lib/lifecycle"
 import { rolloutFinished } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
+import { alignNodes, addGroup, duplicateSelection, groupBounds, mergePeople, removeGroup, splitPeople, type CanvasSnapshot } from "@/lib/canvas-edit"
+import { applyChainTemplate, applySavedTemplate, chainTemplate, serializeTemplate } from "@/lib/chain-templates"
 import { applyStarter, isStudyQuestion } from "@/lib/starters"
+import { studyStatus } from "@/lib/status"
 import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
 import { fileNextDay, fillBaseline, fillMeasurement, loadSampleOrg, writePulse } from "@/lib/synthetic"
 import { askKestrel, GUEST_KESTREL_CAP, kestrelTokenCap, type KestrelMessage } from "@/lib/kestrel"
@@ -21,7 +24,7 @@ import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@
 import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
 import { getStudy, getWorkspace, removeStudy, resetDemos, saveStudy, saveWorkspace } from "@/lib/store"
 import { connectableSources } from "@/lib/connectors"
-import { sourceFromChoice, sourceOptionLabel } from "@/lib/node-source"
+import { connectSpec, sourceFromChoice, sourceOptionLabel } from "@/lib/node-source"
 import { investmentTeamIds, normalizeWorkspace } from "@/lib/workspace"
 import { templateMetric, toMetric } from "@/lib/templates"
 import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type Metric, type SectionId, type Study, type StudyDesign } from "@/lib/types"
@@ -52,6 +55,12 @@ async function refuseGuest(): Promise<ActionResult | null> {
   const session = await currentSession()
   if (session?.role !== "guest") return null
   return { ok: false, error: "A guest visit cannot upload a file or connect a source." }
+}
+
+function dropUnusedRoles(study: Study, team: Study["teams"][number]): void {
+  const removed = new Set((team.roles ?? [{ roleId: team.roleId }]).map((slot) => slot.roleId))
+  const still = new Set(study.teams.flatMap((item) => (item.roles ?? [{ roleId: item.roleId }]).map((slot) => slot.roleId)))
+  study.roles = study.roles.filter((role) => !removed.has(role.id) || still.has(role.id))
 }
 
 function text(formData: FormData, key: string): string {
@@ -125,6 +134,7 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
           id: team.id,
           name: team.name,
           roleId,
+          roles: [{ roleId, headcount: team.headcount }],
           headcount: team.headcount,
           arm: investment.rolloutTeamIds.includes(team.id) ? ("treatment" as const) : ("control" as const),
         }
@@ -133,7 +143,16 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
     }
   }
 
-  applyStarter(study, questionRaw)
+  const templateId = text(formData, "templateId")
+  const builtin = chainTemplate(templateId)
+  const savedTemplate = workspace.templates.find((item) => item.id === templateId)
+  if (builtin && builtin.id !== "blank") {
+    applyChainTemplate(study, builtin, { keepTeams: study.teams.length > 0 })
+  } else if (savedTemplate) {
+    applySavedTemplate(study, savedTemplate, { keepTeams: study.teams.length > 0 })
+  } else {
+    applyStarter(study, questionRaw)
+  }
 
   if (investment) {
     const streams = matchingStreamsForTeams(
@@ -379,6 +398,33 @@ export async function skipPulse(studyId: string): Promise<ActionResult> {
 export async function markNotice(studyId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
     study.noticePlanned = true
+    if (!study.graph) refreshGraph(study)
+    const experience = study.graph.nodes.find((node) => node.kind === "experience")
+    if (experience) experience.noticeSentAt = todayISO()
+    recordPostLiveChange(study, "Employee notice marked sent")
+  })
+}
+
+export async function setCustomRole(studyId: string, roleId: string, name: string, tasks: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    const role = study.roles.find((item) => item.id === roleId)
+    if (!role) return { ok: false, error: "That role is not in this study." }
+    const title = name.trim()
+    if (title.length < 2) return { ok: false, error: "Name the role." }
+    const lines = tasks.split("\n").map((line) => line.trim()).filter(Boolean)
+    if (lines.length === 0) return { ok: false, error: "List the tasks for this role." }
+    role.title = title
+    role.custom = true
+    role.onetCode = null
+    role.onetTitle = null
+    role.mapSource = null
+    role.confidence = 0
+    role.autoMapped = false
+    role.overridden = true
+    role.reviewed = true
+    role.tasks = lines.map((line) => ({ name: line, exposure: "low" as const }))
+    refreshGraph(study)
   })
 }
 
@@ -630,6 +676,33 @@ export async function updateWorkspace(_prev: ActionResult | null, formData: Form
   return { ok: true }
 }
 
+export async function connectNodeSource(studyId: string, nodeId: string, adapterId: string, account: string, credential: string, target: string): Promise<ActionResult> {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
+  const known = connectableSources().some((source) => source.id === adapterId)
+  if (!known) return { ok: false, error: "That source is not available." }
+  const spec = connectSpec(adapterId)
+  if (!account.trim()) return { ok: false, error: `Enter the ${spec.accountLabel.toLowerCase()}.` }
+  if (credential.trim().length < 8) return { ok: false, error: "Enter the key or sign-in for this account." }
+  if (spec.targetLabel && !target.trim()) return { ok: false, error: `Enter the ${spec.targetLabel.toLowerCase()}.` }
+  const workspace = await getWorkspace()
+  const previous = workspace.connections[adapterId]
+  workspace.connections[adapterId] = {
+    connected: true,
+    connectedAt: previous?.connectedAt ?? new Date().toISOString(),
+    address: account.trim(),
+  }
+  await saveWorkspace(workspace)
+  refreshSettings()
+  return await edit(studyId, (study) => {
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    node.source = sourceFromChoice(adapterId, target) ?? undefined
+    recordPostLiveChange(study, `Source on ${node.title} set to ${sourceOptionLabel(adapterId)}`)
+  })
+}
+
 export async function setConnection(sourceId: string, connected: boolean, address?: string): Promise<ActionResult> {
   const blocked = await refuseGuest()
   if (blocked) return blocked
@@ -721,7 +794,13 @@ export async function setCondition(studyId: string, conditionId: string, met: "y
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.kind === "condition" && item.conditionId === conditionId)
     if (!node) return { ok: false, error: "That condition is not on the chain." }
-    node.met = met === "yes" ? true : met === "no" ? false : null
+    const answer = met === "yes" ? true : met === "no" ? false : null
+    const groups = study.teams.filter((team) => team.arm === "treatment")
+    if (groups.length === 0) node.met = answer
+    for (const team of groups) {
+      const existing = node.marks?.find((mark) => mark.teamId === team.id)
+      applyConditionMark(node, team.id, answer, existing?.asOf, existing?.note)
+    }
     const label = met === "yes" ? "in place" : met === "no" ? "missing" : "not set"
     recordPostLiveChange(study, `${node.title} marked ${label}`)
   })
@@ -783,16 +862,35 @@ export async function saveInspector(studyId: string, nodeId: string, field: stri
       recordPostLiveChange(study, next ? `Source on ${node.title} set to ${sourceOptionLabel(next.adapterId)}` : `Source cleared on ${node.title}`)
       return
     }
-    if (field === "met" && node.kind === "condition") {
-      if (value !== "yes" && value !== "no" && value !== "unset") return { ok: false, error: "Choose yes, no, or not checked yet." }
-      node.met = value === "yes" ? true : value === "no" ? false : null
-      recordPostLiveChange(study, `${node.title} marked ${value === "yes" ? "yes" : value === "no" ? "no" : "not checked yet"}`)
+    if (field === "mark" && node.kind === "condition") {
+      const [teamId, answer] = value.split("|")
+      if (!teamId || (answer !== "yes" && answer !== "no" && answer !== "unset")) return { ok: false, error: "Choose yes, no, or not checked yet." }
+      const item = CONDITION_ITEMS.find((entry) => entry.id === node.conditionId)
+      if (item?.kind !== "fact") return { ok: false, error: "That condition is asked in the check-in." }
+      const existing = node.marks?.find((mark) => mark.teamId === teamId)
+      applyConditionMark(node, teamId, answer === "yes" ? true : answer === "no" ? false : null, existing?.asOf, existing?.note)
+      recordPostLiveChange(study, `${node.title} for ${teamId} marked ${answer === "unset" ? "not checked yet" : answer}`)
       return
     }
-    if (field === "asOf" && node.kind === "condition") {
-      if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return { ok: false, error: "Choose a date." }
-      node.asOf = value || undefined
+    if (field === "markAsOf" && node.kind === "condition") {
+      const split = value.indexOf("|")
+      const teamId = split >= 0 ? value.slice(0, split) : ""
+      const date = split >= 0 ? value.slice(split + 1) : ""
+      if (!teamId) return { ok: false, error: "Choose a group." }
+      if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "Choose a date." }
+      const existing = node.marks?.find((mark) => mark.teamId === teamId)
+      applyConditionMark(node, teamId, existing?.met ?? null, date, existing?.note)
       recordPostLiveChange(study, `As-of date on ${node.title}`)
+      return
+    }
+    if (field === "markNote" && node.kind === "condition") {
+      const split = value.indexOf("|")
+      const teamId = split >= 0 ? value.slice(0, split) : ""
+      const note = split >= 0 ? value.slice(split + 1) : ""
+      if (!teamId) return { ok: false, error: "Choose a group." }
+      const existing = node.marks?.find((mark) => mark.teamId === teamId)
+      applyConditionMark(node, teamId, existing?.met ?? null, existing?.asOf, note)
+      recordPostLiveChange(study, `Note on ${node.title}`)
       return
     }
     if (field === "channel" && node.kind === "experience") {
@@ -801,8 +899,43 @@ export async function saveInspector(studyId: string, nodeId: string, field: stri
       recordPostLiveChange(study, `Check-in channel set to ${value}`)
       return
     }
+    if (field === "sender" && node.kind === "experience") {
+      node.senderName = value.trim() || undefined
+      recordPostLiveChange(study, `Check-in sender on ${node.title}`)
+      return
+    }
 
     if (locked) return deny()
+
+    if (field === "audience" && node.kind === "experience") {
+      const split = value.indexOf("|")
+      const teamId = split >= 0 ? value.slice(0, split) : ""
+      const flag = split >= 0 ? value.slice(split + 1) : ""
+      if (!teamId || (flag !== "on" && flag !== "off")) return { ok: false, error: "Choose a group." }
+      const people = study.teams.filter((team) => team.headcount >= study.privacyFloor)
+      const current = new Set(node.audienceTeamIds ?? people.map((team) => team.id))
+      if (flag === "on") current.add(teamId)
+      else current.delete(teamId)
+      const allOn = people.every((team) => current.has(team.id))
+      node.audienceTeamIds = allOn ? undefined : [...current]
+      return
+    }
+    if (field === "baselineSendOn" && node.kind === "experience") {
+      if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return { ok: false, error: "Choose a date." }
+      node.baselineSendOn = value || undefined
+      return
+    }
+    if (field === "followUpWeek" && node.kind === "experience") {
+      if (value !== "last" && value !== "mid") return { ok: false, error: "Choose the follow-up week." }
+      node.followUpWeek = value
+      return
+    }
+    if (field === "reminderDays" && node.kind === "experience") {
+      const days = Number(value)
+      if (!Number.isFinite(days) || days < 1 || days > 30) return { ok: false, error: "Reminder has to be between 1 and 30 days." }
+      node.reminderDays = Math.round(days)
+      return
+    }
 
     if (field === "tool" && node.kind === "investment") {
       const next = value.trim()
@@ -1119,7 +1252,7 @@ export async function addCanvasNode(studyId: string, face: CanvasFace, x: number
       role.headcount = study.privacyFloor
       role.title = title
       study.roles.push(role)
-      study.teams.push({ id: teamId, name: title, roleId, headcount: study.privacyFloor, arm: "unassigned" })
+      study.teams.push({ id: teamId, name: title, roleId, roles: [{ roleId, headcount: study.privacyFloor }], headcount: study.privacyFloor, arm: "unassigned" })
       refreshGraph(study)
       const node = study.graph.nodes.find((item) => item.teamId === teamId)
       if (node) {
@@ -1178,10 +1311,7 @@ export async function removeCanvasNode(studyId: string, nodeId: string): Promise
     if (node.kind === "people" && node.teamId) {
       const team = study.teams.find((item) => item.id === node.teamId)
       study.teams = study.teams.filter((item) => item.id !== node.teamId)
-      if (team) {
-        const roleStillUsed = study.teams.some((item) => item.roleId === team.roleId)
-        if (!roleStillUsed) study.roles = study.roles.filter((item) => item.id !== team.roleId)
-      }
+      if (team) dropUnusedRoles(study, team)
       refreshGraph(study)
       return
     }
@@ -1196,6 +1326,179 @@ export async function removeCanvasNode(studyId: string, nodeId: string): Promise
     }
     return { ok: false, error: "That node cannot be removed from the canvas." }
   })
+}
+
+export async function restoreCanvas(studyId: string, snapshot: CanvasSnapshot): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    study.teams = snapshot.teams
+    study.roles = snapshot.roles
+    study.metrics = snapshot.metrics
+    study.primaryMetricId = snapshot.primaryMetricId
+    study.investmentKind = snapshot.investmentKind
+    study.useThreshold = snapshot.useThreshold
+    study.graph = snapshot.graph
+  })
+}
+
+export async function groupCanvasNodes(studyId: string, ids: string[], title = "Group"): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (!study.graph) refreshGraph(study)
+    const next = addGroup(study.graph.groups, study.graph.nodes, ids, title)
+    if ("error" in next) return { ok: false, error: next.error }
+    study.graph.groups = next
+  })
+}
+
+export async function ungroupCanvas(studyId: string, groupId: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (!study.graph) return
+    study.graph.groups = removeGroup(study.graph.groups, groupId)
+  })
+}
+
+export async function renameCanvasGroup(studyId: string, groupId: string, title: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (!study.graph?.groups) return
+    const group = study.graph.groups.find((item) => item.id === groupId)
+    if (!group) return { ok: false, error: "That group is gone." }
+    const name = title.trim()
+    if (name.length < 1) return { ok: false, error: "Name the group." }
+    group.title = name
+  })
+}
+
+export async function toggleCanvasGroup(studyId: string, groupId: string, collapsed: boolean): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    const group = study.graph?.groups?.find((item) => item.id === groupId)
+    if (group) group.collapsed = collapsed
+  })
+}
+
+export async function moveCanvasNodes(
+  studyId: string,
+  positions: { id: string; x: number; y: number }[],
+  groups: { id: string; x: number; y: number }[] = [],
+): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (!study.graph) refreshGraph(study)
+    for (const position of positions) {
+      const node = study.graph.nodes.find((item) => item.id === position.id)
+      if (node) {
+        node.x = position.x
+        node.y = position.y
+      }
+    }
+    for (const position of groups) {
+      const group = study.graph.groups?.find((item) => item.id === position.id)
+      if (group) {
+        group.x = position.x
+        group.y = position.y
+      }
+    }
+  })
+}
+
+export async function alignCanvas(studyId: string, ids: string[], mode: "left" | "top" | "distribute"): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (!study.graph) refreshGraph(study)
+    study.graph.nodes = alignNodes(study.graph.nodes, ids, mode)
+    for (const group of study.graph.groups ?? []) {
+      if (!group.childIds.some((id) => ids.includes(id))) continue
+      const bounds = groupBounds(study.graph.nodes, group.childIds)
+      if (bounds) Object.assign(group, bounds)
+    }
+  })
+}
+
+export async function duplicateCanvasNodes(studyId: string, ids: string[]): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    return duplicateSelection(study, ids)
+  })
+}
+
+export async function splitCanvasPeople(studyId: string, nodeId: string, parts: { name: string; headcount: number }[]): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    const result = splitPeople(study, nodeId, parts)
+    if ("error" in result) return { ok: false, error: result.error }
+  })
+}
+
+export async function mergeCanvasPeople(studyId: string, ids: string[]): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    const result = mergePeople(study, ids)
+    if ("error" in result) return { ok: false, error: result.error }
+  })
+}
+
+export async function deleteCanvasNodes(studyId: string, ids: string[]): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (!study.graph) refreshGraph(study)
+    let removed = 0
+    let reason = "That node cannot be removed from the canvas."
+    for (const nodeId of ids) {
+      const node = study.graph.nodes.find((item) => item.id === nodeId)
+      if (!node) continue
+      if (study.design.locked) {
+        const metric = node.metricId ? study.metrics.find((item) => item.id === node.metricId) : null
+        if (!(node.kind === "outcome" && metric?.addedAfterGoLive)) {
+          reason = lockedDesignError()
+          continue
+        }
+      }
+      if (node.kind === "investment" || node.kind === "verdict" || node.kind === "value") {
+        reason = "Investment and Verdict stay on the canvas."
+        continue
+      }
+      if (node.kind === "people" && node.teamId) {
+        const team = study.teams.find((item) => item.id === node.teamId)
+        study.teams = study.teams.filter((item) => item.id !== node.teamId)
+        if (team) dropUnusedRoles(study, team)
+        removed += 1
+        continue
+      }
+      if (node.kind === "outcome" && node.metricId) {
+        const metric = study.metrics.find((item) => item.id === node.metricId)
+        if (study.metricsLocked && !metric?.addedAfterGoLive) {
+          reason = lockedDesignError()
+          continue
+        }
+        if (study.metrics.length - removed <= 1) {
+          reason = "Keep at least one metric on the canvas."
+          continue
+        }
+        study.metrics = study.metrics.filter((item) => item.id !== node.metricId)
+        if (study.primaryMetricId === node.metricId) study.primaryMetricId = study.metrics[0]?.id ?? null
+        removed += 1
+      }
+    }
+    if (removed === 0) return { ok: false, error: reason }
+    refreshGraph(study)
+  })
+}
+
+export async function saveChainTemplate(studyId: string, name: string): Promise<ActionResult> {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
+  const study = await getStudy(studyId)
+  if (!study) return { ok: false, error: "That study is no longer here." }
+  const status = studyStatus(study)
+  if (status === "live") return { ok: false, error: "Save a template from a draft or an ended study." }
+  const label = name.trim()
+  if (label.length < 2) return { ok: false, error: "Name the template." }
+  if (!study.graph) refreshGraph(study)
+  const workspace = await getWorkspace()
+  workspace.templates = [serializeTemplate(study, label), ...workspace.templates].slice(0, 24)
+  await saveWorkspace(workspace)
+  revalidatePath("/studies/new")
+  return { ok: true }
 }
 
 export async function setValueConversion(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {

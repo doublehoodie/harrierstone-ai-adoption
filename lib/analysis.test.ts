@@ -222,7 +222,8 @@ describe("demo studies", () => {
     assert.ok(post.length >= study.design.plannedPostWeeks)
     assert.ok(post.every((row) => row.outcome !== "—" && row.seats !== "—" && row.checkIn !== "—"))
     const hidden = report.suppressed.join(" ")
-    assert.match(hidden, /Developer Advocate is hidden/)
+    assert.ok(study.teams.some((team) => (team.roles ?? []).some((slot) => study.roles.find((role) => role.id === slot.roleId)?.title === "Developer Advocate")))
+    assert.doesNotMatch(hidden, /Developer Advocate is hidden/)
     assert.doesNotMatch(hidden, /\b4 people\b/)
   })
 

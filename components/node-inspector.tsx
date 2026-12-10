@@ -4,12 +4,13 @@ import Link from "next/link"
 import { useEffect, useState, useActionState } from "react"
 import {
   acceptRole,
+  connectNodeSource,
   launchPulse,
   markNotice,
   saveInspector,
   saveLink,
+  setCustomRole,
   setJoinsValueTotal,
-  setRoleMapping,
   setValueConversion,
   uploadAgents,
   uploadOrg,
@@ -18,17 +19,20 @@ import {
   uploadUsage,
 } from "@/app/actions"
 import { InfoButton } from "@/components/info-button"
+import { NoticeBody } from "@/components/notice"
+import { OntologyFullView, RoleMatchView } from "@/components/role-match"
 import { Status, UploadButton, useRunner } from "@/components/use-runner"
-import { CONDITION_ITEMS, layerLabel } from "@/lib/chain"
-import { isPre, shortDate } from "@/lib/dates"
-import { formatMoney, formatPct, formatValue } from "@/lib/format"
-import { selectableSources, sourceChoices, sourceFaceLabel, sourceValue } from "@/lib/node-source"
+import { CONDITION_ITEMS, conditionQuestion, layerLabel } from "@/lib/chain"
+import { addDays, isPre, shortDate } from "@/lib/dates"
+import { formatMoney, formatValue } from "@/lib/format"
+import { connectSpec, sourceChoices, sourceFaceLabel, sourceOptionLabel, sourceValue } from "@/lib/node-source"
+import { roleBalance, teamSlots } from "@/lib/org"
 import type { Occupation } from "@/lib/ontology"
 import { weekCounts } from "@/lib/progress"
 import { getTemplate } from "@/lib/templates"
 import type { Report } from "@/lib/analysis"
 import type { CanvasMode } from "@/lib/status"
-import type { ChainNode, Study } from "@/lib/types"
+import type { ChainNode, Study, Team } from "@/lib/types"
 import type { Connection } from "@/lib/workspace"
 
 export function NodeInspector({
@@ -63,16 +67,18 @@ export function NodeInspector({
       <header className="stack" style={{ gap: "0.2rem" }}>
         <p className="kicker">{layerLabel(node.kind)}</p>
         <InlineName title={node.title} pending={pending} onSave={(value) => save("title", value)} />
-        <p className="text-sm text-muted">{headerStatus(study, node, report)}</p>
+        {sourceFaceLabel(study, node) === "No source yet" && <p className="text-sm text-muted">No source yet</p>}
       </header>
 
-      {!runMode && <Setup study={study} node={node} report={report} occupations={occupations} pending={pending} saved={saved} save={save} />}
+      {!runMode && <Setup study={study} node={node} report={report} occupations={occupations} pending={pending} saved={saved} save={save} run={run} />}
 
       {!runMode && node.kind !== "value" && (
         <SourceBlock study={study} node={node} connections={connections} pending={pending} saved={saved === "source"} save={save} run={run} />
       )}
 
-      {runMode && <RunStatus study={study} node={node} report={report} />}
+      {runMode && node.kind === "use" && <GroupConditions study={study} teamId={node.teamId ?? ""} pending={pending} run={run} />}
+      {runMode && node.kind === "experience" && <ExperienceRun study={study} node={node} pending={pending} run={run} />}
+      {runMode && node.kind !== "experience" && <RunStatus study={study} node={node} report={report} />}
 
       <Status error={error} warnings={warnings} />
     </div>
@@ -133,6 +139,7 @@ function Setup({
   pending,
   saved,
   save,
+  run,
 }: {
   study: Study
   node: ChainNode
@@ -141,17 +148,23 @@ function Setup({
   pending: boolean
   saved: string | null
   save: (field: string, value: string) => void
+  run: (work: () => Promise<{ ok: true; warnings?: string[] } | { ok: false; error: string } | void>) => void
 }) {
   return (
     <section className="stack">
       <p className="kicker">Setup</p>
       {node.kind === "investment" && <InvestmentSetup study={study} node={node} pending={pending} saved={saved} save={save} />}
-      {node.kind === "people" && <PeopleSetup study={study} node={node} occupations={occupations} pending={pending} saved={saved} save={save} />}
-      {node.kind === "use" && <UseSetup study={study} node={node} pending={pending} saved={saved} save={save} />}
+      {node.kind === "people" && <PeopleSetup study={study} node={node} occupations={occupations} pending={pending} saved={saved} save={save} run={run} />}
+      {node.kind === "use" && (
+        <>
+          <UseSetup study={study} node={node} pending={pending} saved={saved} save={save} />
+          <GroupConditions study={study} teamId={node.teamId ?? ""} pending={pending} run={run} />
+        </>
+      )}
       {node.kind === "outcome" && <OutcomeSetup study={study} node={node} pending={pending} saved={saved} save={save} />}
       {node.kind === "value" && <ValueSetup study={study} node={node} />}
       {node.kind === "condition" && <ConditionSetup study={study} node={node} pending={pending} saved={saved} save={save} />}
-      {node.kind === "experience" && <ExperienceSetup study={study} node={node} pending={pending} saved={saved} save={save} />}
+      {node.kind === "experience" && <ExperienceSetup study={study} node={node} pending={pending} saved={saved} save={save} run={run} />}
       {node.kind === "verdict" && <VerdictReading study={study} report={report} />}
     </section>
   )
@@ -173,17 +186,20 @@ function InvestmentSetup({
   const locked = study.design.locked
   if (locked) {
     return (
-      <Facts
-        rows={[
-          ["Tool", node.tool || study.tool],
-          ["Vendor", node.vendor || "Not set"],
-          ["Investment type", study.investmentKind],
-          ["Annual cost", node.annualCost != null ? formatMoney(node.annualCost) : "Not set"],
-          ["Seats", node.seats != null ? String(node.seats) : "Not set"],
-          ["Owner", study.owner],
-          ["Go-live date", shortDate(study.design.rolloutDate)],
-        ]}
-      />
+      <>
+        <Facts
+          rows={[
+            ["Tool", node.tool || study.tool],
+            ["Vendor", node.vendor || "Not set"],
+            ["Investment type", study.investmentKind],
+            ["Annual cost", node.annualCost != null ? formatMoney(node.annualCost) : "Not set"],
+            ["Seats", node.seats != null ? String(node.seats) : "Not set"],
+            ["Owner", study.owner],
+            ["Go-live date", shortDate(study.design.rolloutDate)],
+          ]}
+        />
+        <RoleBalance study={study} />
+      </>
     )
   }
   return (
@@ -210,17 +226,29 @@ function InvestmentSetup({
         }} />
         {saved === "rolloutDate" && <Saved />}
       </label>
+      <RoleBalance study={study} />
     </>
+  )
+}
+
+function RoleBalance({ study }: { study: Study }) {
+  const balance = roleBalance(study)
+  if (!balance) return null
+  return (
+    <div className="stack" style={{ gap: "0.25rem" }}>
+      <p className="font-semibold">{balance.similar ? "Similar roles on both sides" : "Roles differ between the groups"}</p>
+      {!balance.similar && <p className="text-sm">{balance.occupations.join(", ")}</p>}
+    </div>
   )
 }
 
 function PeopleSetup({
   study,
   node,
-  occupations,
   pending,
   saved,
   save,
+  run,
 }: {
   study: Study
   node: ChainNode
@@ -228,12 +256,16 @@ function PeopleSetup({
   pending: boolean
   saved: string | null
   save: (field: string, value: string) => void
+  run: (work: () => Promise<{ ok: true; warnings?: string[] } | { ok: false; error: string } | void>) => void
 }) {
-  const { run } = useRunner()
   const team = study.teams.find((item) => item.id === node.teamId)
-  const role = study.roles.find((item) => item.id === team?.roleId)
+  const slots = team ? teamSlots(team) : []
   const locked = study.design.locked
   const arm = node.arm === "control" ? "control" : "treatment"
+  const [full, setFull] = useState(false)
+  const [customId, setCustomId] = useState<string | null>(null)
+  const [roleName, setRoleName] = useState("")
+  const [roleTasks, setRoleTasks] = useState("")
   return (
     <>
       {locked ? (
@@ -260,46 +292,75 @@ function PeopleSetup({
           </div>
         </>
       )}
+      <RoleBalance study={study} />
       <div className="stack">
         <p className="kicker">Titles</p>
-        {!role && <p className="text-sm text-muted">No titles on this group.</p>}
-        {role && (
-          <article className="stack">
-            <p className="font-semibold">{role.title}</p>
-            <p className="text-sm">
-              {role.onetTitle ?? "No match yet"}
-              {role.confidence > 0 ? ` · ${formatPct(role.confidence)} match` : ""}
-            </p>
-            {!locked && (
-              <div className="row">
-                <label className="field" style={{ flex: 1 }}>
-                  <span className="sr-only">Change occupation</span>
-                  <select
-                    className="input"
-                    value={role.onetCode ?? ""}
-                    onChange={(event) => {
-                      const code = event.target.value
-                      if (code) run(() => setRoleMapping(study.id, role.id, code))
-                    }}
+        {slots.length === 0 && <p className="text-sm text-muted">No titles on this group.</p>}
+        {slots.map((slot) => {
+          const role = study.roles.find((item) => item.id === slot.roleId)
+          if (!role) return null
+          return (
+            <article key={slot.roleId} className="stack">
+              <p className="font-semibold">
+                {role.title} <span className="text-sm text-muted">{slot.headcount} people</span>
+              </p>
+              <p className="kicker">How it matched</p>
+              <RoleMatchView role={role} />
+              {!locked && !role.reviewed && !role.custom && (
+                <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => acceptRole(study.id, role.id))}>
+                  Accept
+                </button>
+              )}
+              {!locked && customId !== role.id && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    setCustomId(role.id)
+                    setRoleName(role.title)
+                    setRoleTasks("")
+                  }}
+                >
+                  Use my own definition
+                </button>
+              )}
+              {!locked && customId === role.id && (
+                <div className="stack">
+                  <p className="font-semibold">Your own role</p>
+                  <label className="field">
+                    <span>Role name</span>
+                    <input className="input" value={roleName} disabled={pending} onChange={(event) => setRoleName(event.target.value)} />
+                  </label>
+                  <label className="field">
+                    <span>Tasks</span>
+                    <textarea className="input" value={roleTasks} disabled={pending} placeholder="One task on each line" onChange={(event) => setRoleTasks(event.target.value)} />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={pending}
+                    onClick={() =>
+                      run(async () => {
+                        const result = await setCustomRole(study.id, role.id, roleName, roleTasks)
+                        if (result.ok) setCustomId(null)
+                        return result
+                      })
+                    }
                   >
-                    <option value="">Change…</option>
-                    {occupations.map((occupation) => (
-                      <option key={occupation.code} value={occupation.code}>
-                        {occupation.title}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {!role.reviewed && (
-                  <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => acceptRole(study.id, role.id))}>
-                    Accept
+                    Save
                   </button>
-                )}
-              </div>
-            )}
-          </article>
+                </div>
+              )}
+            </article>
+          )
+        })}
+        {slots.length > 0 && (
+          <button type="button" className="btn btn-ghost" onClick={() => setFull(true)}>
+            Open full view
+          </button>
         )}
       </div>
+      {full && <OntologyFullView study={study} onClose={() => setFull(false)} />}
     </>
   )
 }
@@ -462,55 +523,6 @@ function OutcomeSetup({
 }
 
 function ConditionSetup({
-  node,
-  pending,
-  saved,
-  save,
-}: {
-  study: Study
-  node: ChainNode
-  pending: boolean
-  saved: string | null
-  save: (field: string, value: string) => void
-}) {
-  const item = CONDITION_ITEMS.find((entry) => entry.id === node.conditionId)
-  const answer = node.met === true ? "yes" : node.met === false ? "no" : "unset"
-  return (
-    <>
-      <p className="font-semibold">{item?.question ?? node.title}</p>
-      <div className="row">
-        {(
-          [
-            ["yes", "Yes"],
-            ["no", "No"],
-            ["unset", "Not checked yet"],
-          ] as const
-        ).map(([value, label]) => (
-          <button key={value} type="button" className={answer === value ? "btn" : "btn btn-ghost"} disabled={pending} onClick={() => save("met", value)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {saved === "met" && <Saved />}
-      <label className="field">
-        <span>As of</span>
-        <input className="input" type="date" defaultValue={node.asOf ?? ""} disabled={pending} onBlur={(event) => {
-          if (event.target.value !== (node.asOf ?? "")) save("asOf", event.target.value)
-        }} />
-        {saved === "asOf" && <Saved />}
-      </label>
-      <label className="field">
-        <span>Note</span>
-        <textarea className="input" defaultValue={node.note ?? ""} disabled={pending} onBlur={(event) => {
-          if (event.target.value.trim() !== (node.note ?? "")) save("note", event.target.value)
-        }} />
-        {saved === "note" && <Saved />}
-      </label>
-    </>
-  )
-}
-
-function ExperienceSetup({
   study,
   node,
   pending,
@@ -523,18 +535,147 @@ function ExperienceSetup({
   saved: string | null
   save: (field: string, value: string) => void
 }) {
-  const { run } = useRunner()
-  const items = getTemplate(study.functionId).pulse
-  const channel = node.channel ?? study.pulses[0]?.channel ?? "email"
+  const item = CONDITION_ITEMS.find((entry) => entry.id === node.conditionId)
+  const question = conditionQuestion(node.conditionId ?? "", study.tool)
+  const groups = rolloutGroups(study)
+  if (item?.kind === "rated") {
+    return (
+      <>
+        <p className="font-semibold">{question}</p>
+        <p className="text-sm text-muted">Asked in the check-in, from 1 to 5.</p>
+        {groups.map((group) => (
+          <p key={group.id} className="text-sm">
+            <strong>{group.name}.</strong> {ratingLine(study, node, group.id)}
+          </p>
+        ))}
+      </>
+    )
+  }
   return (
     <>
-      <ul className="stack" style={{ gap: "0.35rem" }}>
-        {items.map((item) => (
-          <li key={item.id} className="text-sm">
-            {item.text.replace("[tool]", study.tool || "the tool")}
-          </li>
-        ))}
-      </ul>
+      <p className="font-semibold">{question}</p>
+      {groups.map((group) => {
+        const mark = node.marks?.find((entry) => entry.teamId === group.id)
+        const answer = mark?.met === true ? "yes" : mark?.met === false ? "no" : "unset"
+        return (
+          <div key={group.id} className="stack">
+            <p className="font-semibold">{group.name}</p>
+            <div className="row">
+              {(
+                [
+                  ["yes", "Yes"],
+                  ["no", "No"],
+                  ["unset", "Not checked yet"],
+                ] as const
+              ).map(([value, label]) => (
+                <button key={value} type="button" className={answer === value ? "btn" : "btn btn-ghost"} disabled={pending} onClick={() => save("mark", `${group.id}|${value}`)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className="field">
+              <span>As of</span>
+              <input
+                className="input"
+                type="date"
+                defaultValue={mark?.asOf ?? ""}
+                disabled={pending}
+                onBlur={(event) => {
+                  if (event.target.value !== (mark?.asOf ?? "")) save("markAsOf", `${group.id}|${event.target.value}`)
+                }}
+              />
+            </label>
+            <label className="field">
+              <span>Note</span>
+              <textarea
+                className="input"
+                defaultValue={mark?.note ?? ""}
+                disabled={pending}
+                onBlur={(event) => {
+                  if (event.target.value.trim() !== (mark?.note ?? "")) save("markNote", `${group.id}|${event.target.value}`)
+                }}
+              />
+            </label>
+            {saved === "mark" && <Saved />}
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+function ExperienceSetup({
+  study,
+  node,
+  pending,
+  saved,
+  save,
+  run,
+}: {
+  study: Study
+  node: ChainNode
+  pending: boolean
+  saved: string | null
+  save: (field: string, value: string) => void
+  run: (work: () => Promise<{ ok: true; warnings?: string[] } | { ok: false; error: string } | void>) => void
+}) {
+  const locked = study.design.locked
+  const channel = node.channel ?? study.pulses[0]?.channel ?? "email"
+  const sender = node.senderName || study.owner
+  const groups = checkInGroups(study)
+  const audience = new Set(node.audienceTeamIds ?? groups.map((group) => group.id))
+  const baseline = node.baselineSendOn || addDays(study.design.rolloutDate, -7)
+  const follow = node.followUpWeek === "mid" ? "Last measurement week, plus a mid-point" : "Last measurement week"
+  const reminder = node.reminderDays ?? 3
+  const [preview, setPreview] = useState(false)
+  const [notice, setNotice] = useState(false)
+  const questions = checkInQuestions(study)
+  return (
+    <>
+      <div className="stack">
+        <p className="kicker">Who receives it</p>
+        {locked ? (
+          <p className="text-sm">{groups.filter((group) => audience.has(group.id)).map((group) => group.name).join(", ") || "No groups"}</p>
+        ) : (
+          groups.map((group) => (
+            <label key={group.id} className="row text-sm">
+              <input type="checkbox" checked={audience.has(group.id)} disabled={pending} onChange={(event) => save("audience", `${group.id}|${event.target.checked ? "on" : "off"}`)} />
+              {group.name}
+              {group.arm === "control" ? " (waits)" : group.arm === "treatment" ? " (gets it first)" : ""}
+            </label>
+          ))
+        )}
+      </div>
+      <div className="stack">
+        <p className="kicker">Schedule</p>
+        {locked ? (
+          <Facts
+            rows={[
+              ["Baseline send", shortDate(baseline)],
+              ["Follow-up", follow],
+              ["Reminder", `After ${reminder} days`],
+            ]}
+          />
+        ) : (
+          <>
+            <label className="field">
+              <span>Baseline send date</span>
+              <input className="input" type="date" defaultValue={baseline} disabled={pending} onBlur={(event) => {
+                if (event.target.value !== (node.baselineSendOn ?? "")) save("baselineSendOn", event.target.value)
+              }} />
+            </label>
+            <p className="text-sm">Before go-live.</p>
+            <label className="field">
+              <span>Follow-up</span>
+              <select className="input" value={node.followUpWeek ?? "last"} disabled={pending} onChange={(event) => save("followUpWeek", event.target.value)}>
+                <option value="last">Last measurement week</option>
+                <option value="mid">Last measurement week, plus a mid-point</option>
+              </select>
+            </label>
+            <BlurField label="Reminder after days" value={String(reminder)} type="number" saved={saved === "reminderDays"} disabled={pending} onSave={(value) => save("reminderDays", value)} />
+          </>
+        )}
+      </div>
       <div className="stack" style={{ gap: "0.35rem" }}>
         <span className="kicker">Channel</span>
         <div className="row">
@@ -545,23 +686,38 @@ function ExperienceSetup({
             Slack
           </button>
         </div>
+        <BlurField label="Sender name" value={sender} saved={saved === "sender"} disabled={pending} onSave={(value) => save("sender", value)} />
         {saved === "channel" && <Saved />}
       </div>
       <div className="stack">
-        <p className="kicker">Schedule</p>
-        <p className="text-sm">Baseline before go-live</p>
-        <p className="text-sm">Follow-up at the end</p>
-      </div>
-      <div className="row">
-        <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => launchPulse(study.id, channel))}>
-          Record a check-in
+        <p className="kicker">Questions</p>
+        <ol className="stack" style={{ gap: "0.35rem" }}>
+          {questions.map((question) => (
+            <li key={question} className="text-sm">
+              {question}
+            </li>
+          ))}
+        </ol>
+        <button type="button" className="btn btn-ghost" onClick={() => setPreview((open) => !open)}>
+          Preview
         </button>
-        <Link className="text-link" href={`/notice/${study.id}`}>
-          Employee notice
-        </Link>
-        {!study.noticePlanned && (
+        {preview && <CheckInPreview study={study} node={node} questions={questions} />}
+      </div>
+      <div className="stack">
+        <p className="kicker">Employee notice</p>
+        <button type="button" className="btn btn-ghost" onClick={() => setNotice((open) => !open)}>
+          Preview
+        </button>
+        {notice && (
+          <div className="card">
+            <NoticeBody company={study.company} study={study} />
+          </div>
+        )}
+        {study.noticePlanned ? (
+          <p className="text-sm">Sent {node.noticeSentAt ? shortDate(node.noticeSentAt) : ""}</p>
+        ) : (
           <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => markNotice(study.id))}>
-            Notice is planned
+            Mark as sent
           </button>
         )}
       </div>
@@ -688,17 +844,33 @@ function SourceBlock({
       </section>
     )
   }
-  const choices = selectableSources(node.kind, connections)
-  const known = sourceChoices(node.kind)
-  const current = node.source?.adapterId
-  const options = current && !choices.some((choice) => choice.id === current) ? [...choices, ...known.filter((choice) => choice.id === current)] : choices
-  const anyAccount = known.some((choice) => !choice.csv && connections[choice.id]?.connected)
+  const options = sourceChoices(node.kind)
+  const [pendingId, setPendingId] = useState<string | null>(null)
+  function choose(id: string) {
+    if (!id) {
+      save("source", "")
+      return
+    }
+    const choice = options.find((item) => item.id === id)
+    if (!choice || choice.csv) {
+      save("source", id)
+      return
+    }
+    const spec = connectSpec(id)
+    const connected = connections[id]?.connected
+    const same = node.source?.adapterId === id
+    if (connected && (!spec.targetLabel || (same && node.source?.target))) {
+      if (!same) save("source", id)
+      return
+    }
+    setPendingId(id)
+  }
   return (
     <section className="stack">
       <p className="kicker">Source</p>
       <label className="field">
         <span className="sr-only">Source</span>
-        <select className="input" value={sourceValue(node.source)} disabled={pending} onChange={(event) => save("source", event.target.value)}>
+        <select className="input" value={sourceValue(node.source)} disabled={pending} onChange={(event) => choose(event.target.value)}>
           <option value="">No source</option>
           {options.map((choice) => (
             <option key={choice.id} value={choice.id}>
@@ -708,12 +880,20 @@ function SourceBlock({
         </select>
         {saved && <Saved />}
       </label>
-      {!anyAccount && (
-        <Link className="text-link" href="/settings?section=connectors">
-          Connect in Settings
-        </Link>
-      )}
       <SourceUpload study={study} node={node} pending={pending} run={run} />
+      {pendingId && (
+        <ConnectDialog
+          studyId={study.id}
+          nodeId={node.id}
+          adapterId={pendingId}
+          account={connections[pendingId]?.address ?? ""}
+          connected={connections[pendingId]?.connected === true}
+          target={node.source?.adapterId === pendingId ? (node.source.target ?? "") : ""}
+          pending={pending}
+          onClose={() => setPendingId(null)}
+          run={run}
+        />
+      )}
     </section>
   )
 }
@@ -814,9 +994,11 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
     }
   }
   if (node.kind === "condition") {
+    const item = CONDITION_ITEMS.find((entry) => entry.id === node.conditionId)
+    const latest = item?.kind === "rated" ? ratingSummary(study, node) : factSummary(node)
     return {
       weeks: "Not a weekly series",
-      latest: node.met === true ? "Yes" : node.met === false ? "No" : "Not checked yet",
+      latest,
       bar: "No bar",
     }
   }
@@ -834,23 +1016,6 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
     latest: report.chain.reason ? report.chain.label : report.title,
     bar: "No bar",
   }
-}
-
-function headerStatus(study: Study, node: ChainNode, report: Report): string {
-  if (node.kind === "people") {
-    const arm = node.arm === "control" ? "Waits" : "Gets it first"
-    return `${arm} · ${sourceFaceLabel(study, node)}`
-  }
-  if (node.kind === "use") return `Bar ${Math.round((node.threshold?.share ?? study.useThreshold.share) * 100)}% · ${sourceFaceLabel(study, node)}`
-  if (node.kind === "outcome") {
-    const primary = node.primary || node.metricId === study.primaryMetricId
-    return `${primary ? "Primary" : "Not primary"} · ${sourceFaceLabel(study, node)}`
-  }
-  if (node.kind === "investment") return sourceFaceLabel(study, node)
-  if (node.kind === "condition") return node.met === true ? "Yes" : node.met === false ? "No" : "Not checked yet"
-  if (node.kind === "experience") return node.channel === "slack" ? "Slack" : "Email"
-  if (node.kind === "value") return node.conversion?.kind === "rate" ? "Rate" : node.conversion?.kind === "dollars" ? "Already in dollars" : "Not converted to money"
-  return report.chain.reason ? report.chain.label : "No verdict yet"
 }
 
 function groupIsCompared(study: Study, outcome: ChainNode, group: ChainNode): boolean {
@@ -919,6 +1084,251 @@ function InlineName({ title, pending, onSave }: { title: string; pending: boolea
       }}
     />
   )
+}
+
+function ConnectDialog({
+  studyId,
+  nodeId,
+  adapterId,
+  account: initialAccount,
+  connected,
+  target: initialTarget,
+  pending,
+  onClose,
+  run,
+}: {
+  studyId: string
+  nodeId: string
+  adapterId: string
+  account: string
+  connected: boolean
+  target: string
+  pending: boolean
+  onClose: () => void
+  run: (work: () => Promise<{ ok: true; warnings?: string[] } | { ok: false; error: string } | void>) => void
+}) {
+  const spec = connectSpec(adapterId)
+  const [account, setAccount] = useState(initialAccount)
+  const [credential, setCredential] = useState("")
+  const [target, setTarget] = useState(initialTarget)
+  return (
+    <div className="confirm-backdrop" role="presentation">
+      <form
+        className="confirm-dialog stack"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="connect-title"
+        onSubmit={(event) => {
+          event.preventDefault()
+          run(async () => {
+            const result = await connectNodeSource(studyId, nodeId, adapterId, account, credential, target)
+            if (result.ok) onClose()
+            return result
+          })
+        }}
+      >
+        <h2 id="connect-title" className="font-semibold">
+          Connect {sourceOptionLabel(adapterId)}
+        </h2>
+        <p className="text-sm text-muted">Weeks arrive by CSV until this source pulls automatically.</p>
+        <label className="field">
+          <span>{spec.accountLabel}</span>
+          <input className="input" value={account} disabled={pending || connected} onChange={(event) => setAccount(event.target.value)} />
+        </label>
+        <label className="field">
+          <span>{spec.credentialLabel}</span>
+          <input className="input" type="password" value={credential} disabled={pending} autoComplete="off" onChange={(event) => setCredential(event.target.value)} />
+        </label>
+        {spec.targetLabel && (
+          <label className="field">
+            <span>{spec.targetLabel}</span>
+            <input className="input" value={target} placeholder={spec.targetPlaceholder} disabled={pending} onChange={(event) => setTarget(event.target.value)} />
+          </label>
+        )}
+        <div className="row">
+          <button className="btn" type="submit" disabled={pending}>
+            Connect
+          </button>
+          <button className="btn btn-ghost" type="button" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+function GroupConditions({
+  study,
+  teamId,
+  pending,
+  run,
+}: {
+  study: Study
+  teamId: string
+  pending: boolean
+  run: (work: () => Promise<{ ok: true; warnings?: string[] } | { ok: false; error: string } | void>) => void
+}) {
+  const group = study.teams.find((item) => item.id === teamId)
+  return (
+    <section className="stack">
+      <p className="kicker">Conditions</p>
+      <p className="text-sm">{group?.name ?? "This group"}</p>
+      {CONDITION_ITEMS.map((item) => {
+        const node = study.graph.nodes.find((entry) => entry.kind === "condition" && entry.conditionId === item.id)
+        if (!node) return null
+        if (item.kind === "rated") {
+          return (
+            <p key={item.id} className="text-sm">
+              <strong>{item.title}.</strong> {ratingLine(study, node, teamId)}
+            </p>
+          )
+        }
+        const mark = node.marks?.find((entry) => entry.teamId === teamId)
+        const answer = mark?.met === true ? "yes" : mark?.met === false ? "no" : "unset"
+        return (
+          <div key={item.id} className="stack">
+            <p className="text-sm">{conditionQuestion(item.id, study.tool)}</p>
+            <div className="row">
+              {(
+                [
+                  ["yes", "Yes"],
+                  ["no", "No"],
+                  ["unset", "Not checked yet"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={answer === value ? "btn" : "btn btn-ghost"}
+                  disabled={pending}
+                  onClick={() => run(() => saveInspector(study.id, node.id, "mark", `${teamId}|${value}`))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+function ExperienceRun({
+  study,
+  node,
+  pending,
+  run,
+}: {
+  study: Study
+  node: ChainNode
+  pending: boolean
+  run: (work: () => Promise<{ ok: true; warnings?: string[] } | { ok: false; error: string } | void>) => void
+}) {
+  const wave = study.pulses[study.pulses.length - 1]
+  const groups = checkInGroups(study).filter((group) => !node.audienceTeamIds || node.audienceTeamIds.includes(group.id))
+  const invited = wave?.invited || groups.reduce((sum, group) => sum + group.headcount, 0)
+  const rate = wave && wave.invited > 0 ? Math.round((wave.responses / wave.invited) * 100) : null
+  const channel = node.channel ?? wave?.channel ?? "email"
+  return (
+    <section className="stack">
+      <p className="kicker">Status</p>
+      {groups.map((group) => {
+        if (group.headcount < study.privacyFloor) {
+          return (
+            <p key={group.id} className="text-sm">
+              <strong>{group.name}.</strong> Hidden
+            </p>
+          )
+        }
+        const replies = wave ? Math.round(wave.responses * (group.headcount / Math.max(1, invited))) : 0
+        return (
+          <p key={group.id} className="text-sm">
+            <strong>{group.name}.</strong> {wave ? `${replies} of ${group.headcount} replies` : "No replies yet"}
+          </p>
+        )
+      })}
+      <p className="text-sm">
+        <span className="kicker">Response rate</span>
+        <br />
+        {rate == null ? "No replies yet" : `${rate}%`}
+      </p>
+      <p className="text-sm">
+        <span className="kicker">Next send</span>
+        <br />
+        {nextSend(study, node)}
+      </p>
+      <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => launchPulse(study.id, channel))}>
+        Record a check-in
+      </button>
+    </section>
+  )
+}
+
+function CheckInPreview({ study, node, questions }: { study: Study; node: ChainNode; questions: string[] }) {
+  const channel = node.channel ?? "email"
+  const sender = node.senderName || study.owner
+  return (
+    <article className="card stack text-sm">
+      <p>From {sender}</p>
+      <p>{channel === "slack" ? "Slack message" : "Email"}</p>
+      {questions.map((question, index) => (
+        <p key={question}>
+          {index + 1}. {question}
+        </p>
+      ))}
+      <p>Reply from 1, strongly disagree, to 5, strongly agree.</p>
+    </article>
+  )
+}
+
+function checkInQuestions(study: Study): string[] {
+  const tool = study.tool || "the tool"
+  const pulse = getTemplate(study.functionId).pulse.map((item) => item.text.replaceAll("[tool]", tool))
+  const rated = CONDITION_ITEMS.filter((item) => item.kind === "rated").map((item) => conditionQuestion(item.id, tool))
+  return [...pulse, ...rated]
+}
+
+function checkInGroups(study: Study): Team[] {
+  const eligible = study.teams.filter((team) => team.headcount >= study.privacyFloor)
+  const assigned = eligible.filter((team) => team.arm === "treatment" || team.arm === "control")
+  return assigned.length > 0 ? assigned : eligible
+}
+
+function rolloutGroups(study: Study): Team[] {
+  return study.teams.filter((team) => team.arm === "treatment" && team.headcount >= study.privacyFloor)
+}
+
+function ratingLine(study: Study, node: ChainNode, teamId?: string): string {
+  const rating = node.ratings?.find((item) => !teamId || item.teamId === teamId)
+  if (!rating) return "No replies yet"
+  if (rating.n < study.privacyFloor) return "Hidden"
+  return `${rating.mean.toFixed(1)} from ${rating.n} replies`
+}
+
+function ratingSummary(study: Study, node: ChainNode): string {
+  const groups = rolloutGroups(study)
+  if (!node.ratings?.length) return "No replies yet"
+  return groups.map((group) => `${group.name}: ${ratingLine(study, node, group.id)}`).join(", ")
+}
+
+function factSummary(node: ChainNode): string {
+  const marks = node.marks ?? []
+  if (marks.length === 0 || marks.every((mark) => mark.met == null)) return "Not checked yet"
+  if (marks.every((mark) => mark.met === true)) return "Yes"
+  if (marks.every((mark) => mark.met === false)) return "No"
+  return "Answers differ"
+}
+
+function nextSend(study: Study, node: ChainNode): string {
+  const rollout = study.design.rolloutDate
+  const baseline = node.baselineSendOn || addDays(rollout, -7)
+  if (!study.pulses.some((wave) => wave.kind === "baseline")) return shortDate(baseline)
+  if (study.pulses.some((wave) => wave.kind === "followup")) return "No send scheduled"
+  const posts = Math.max(1, study.design.plannedPostWeeks)
+  const week = node.followUpWeek === "mid" ? Math.max(1, Math.round((posts - 1) / 2)) : posts - 1
+  return shortDate(addDays(rollout, week * 7))
 }
 
 function BlurField({

@@ -33,8 +33,17 @@ export function studyChecklist(study: Study): ChecklistItem[] {
   const weeks = weekCounts(study)
   const treatment = study.teams.filter((team) => team.arm === "treatment").reduce((sum, team) => sum + team.headcount, 0)
   const control = study.teams.filter((team) => team.arm === "control").reduce((sum, team) => sum + team.headcount, 0)
-  const conditions = study.graph?.nodes.filter((node) => node.kind === "condition") ?? []
-  const conditionsSet = conditions.length > 0 && conditions.every((node) => node.met === true || node.met === false)
+  const factIds = ["access", "training", "policy"]
+  const rolloutTeams = study.teams.filter((team) => team.arm === "treatment" && team.headcount >= study.privacyFloor)
+  const conditionsSet =
+    rolloutTeams.length > 0 &&
+    factIds.every((id) => {
+      const node = study.graph?.nodes.find((item) => item.kind === "condition" && item.conditionId === id)
+      return rolloutTeams.every((team) => {
+        const mark = node?.marks?.find((item) => item.teamId === team.id)
+        return mark?.met === true || mark?.met === false
+      })
+    })
   const shortFlag = shortBaselineFlag(study)
   const uses = study.graph?.nodes.filter((node) => node.kind === "use") ?? []
   const useConfirmed = uses.length > 0 && uses.every((node) => node.threshold?.confirmed)

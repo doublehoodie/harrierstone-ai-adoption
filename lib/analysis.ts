@@ -167,7 +167,7 @@ export function analyze(study: Study): Report {
   })
   for (const role of study.roles) {
     if (role.headcount <= 0 || role.headcount >= floor) continue
-    if (study.teams.some((team) => team.roleId === role.id)) continue
+    if (study.teams.some((team) => (team.roles ?? [{ roleId: team.roleId, headcount: team.headcount }]).some((slot) => slot.roleId === role.id))) continue
     suppressed.push(hiddenLine(role.title, floor))
   }
 

@@ -1,5 +1,6 @@
 import { NewStudyForm } from "@/components/client"
 import { matchingStreamsForTeams } from "@/lib/always-on"
+import { templateForInvestment } from "@/lib/chain-templates"
 import { todayISO } from "@/lib/dates"
 import { formatMoney } from "@/lib/format"
 import { getWorkspace } from "@/lib/store"
@@ -76,6 +77,16 @@ export default async function NewStudyPage({ searchParams }: { searchParams: Pro
                 }
               : null
           }
+          presetId={investment ? templateForInvestment(investment.functionId, investment.kind) : null}
+          savedTemplates={workspace.templates.map((item) => ({
+            id: item.id,
+            name: item.name,
+            blurb: `${item.teams.length} groups, ${item.metrics.length} outcomes`,
+            kinds: item.nodes.map((node) => node.kind).filter((kind, index, list) => list.indexOf(kind) === index),
+            functionId: item.functionId,
+            investmentKind: item.investmentKind,
+            question: item.question,
+          }))}
         />
       </div>
     </div>

@@ -1,4 +1,4 @@
-import type { Direction, FunctionId, InvestmentKind } from "./types"
+import type { ChainNodeKind, Direction, FunctionId, InvestmentKind, Metric, StudyQuestion, UseThreshold } from "./types"
 
 export const DEFAULT_COMPANY = "My company"
 export const DEFAULT_RENEWAL_LEAD_DAYS = 90
@@ -121,6 +121,25 @@ export interface Workspace {
   investments: PortfolioInvestment[]
   benchmarkPeers: BenchmarkPeer[]
   contributeBenchmarks: boolean
+  /** Chains saved from a draft or an ended study. No measurement rows and no people names. */
+  templates: SavedTemplate[]
+}
+
+/** A chain the workspace can start again. People are renamed Team A, Team B, and so on. */
+export interface SavedTemplate {
+  id: string
+  name: string
+  functionId: FunctionId
+  investmentKind: InvestmentKind
+  agentOnTeams?: boolean
+  question: StudyQuestion | null
+  metrics: Metric[]
+  primaryMetricId: string | null
+  useThreshold: UseThreshold
+  teams: { key: string; name: string; arm: "treatment" | "control" | "unassigned"; headcount: number }[]
+  nodes: { key: string; kind: ChainNodeKind; title: string; x: number; y: number; teamKey?: string; metricId?: string }[]
+  edges: { from: string; to: string; rationale?: string }[]
+  groups: { title: string; childKeys: string[]; collapsed: boolean; x: number; y: number; width: number; height: number }[]
 }
 
 export function defaultWorkspace(): Workspace {
@@ -137,6 +156,7 @@ export function defaultWorkspace(): Workspace {
     investments: [],
     benchmarkPeers: [],
     contributeBenchmarks: true,
+    templates: [],
   }
 }
 
@@ -173,6 +193,7 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
     investments: Array.isArray(value?.investments) ? value.investments : base.investments,
     benchmarkPeers: Array.isArray(value?.benchmarkPeers) ? value.benchmarkPeers : base.benchmarkPeers,
     contributeBenchmarks: value?.contributeBenchmarks !== false,
+    templates: Array.isArray(value?.templates) ? value.templates.filter((item) => item && typeof item.id === "string" && typeof item.name === "string") : [],
   }
 }
 

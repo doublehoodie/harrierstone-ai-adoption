@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
-import { endStudyNow, lockAndGoLive, startFollowUp } from "@/app/actions"
+import { endStudyNow, lockAndGoLive, saveChainTemplate, startFollowUp } from "@/app/actions"
 import { ChecklistPanel } from "@/components/checklist-panel"
 import { StudySettings } from "@/components/study-settings"
 import { Icon } from "@/components/icon"
@@ -83,6 +83,9 @@ function WorkspaceInner({
     return null
   })
   const [lockDialog, setLockDialog] = useState<"confirm" | "gaps" | null>(null)
+  const [templateOpen, setTemplateOpen] = useState(false)
+  const [templateName, setTemplateName] = useState("")
+  const canSaveTemplate = status === "draft" || status === "ready" || status === "ended"
 
   useEffect(() => {
     const next = canonicalMode(modeParam)
@@ -163,6 +166,11 @@ function WorkspaceInner({
           <button type="button" className={panel === "checklist" ? "btn" : "btn btn-ghost"} onClick={() => choosePanel("checklist")}>
             Checklist
           </button>
+          {canSaveTemplate && (
+            <button type="button" className="btn btn-ghost" onClick={() => setTemplateOpen(true)}>
+              Save as template
+            </button>
+          )}
           {mode === "build" && !locked && (
             <button type="button" className="btn" disabled={pending} onClick={() => setLockDialog(requiredGaps.length > 0 ? "gaps" : "confirm")}>
               Lock and go live
@@ -184,6 +192,36 @@ function WorkspaceInner({
           )}
         </div>
       </header>
+
+      {templateOpen && (
+        <div className="confirm-backdrop" role="presentation" onClick={() => setTemplateOpen(false)}>
+          <form
+            className="confirm-dialog stack"
+            role="dialog"
+            aria-labelledby="template-save-title"
+            onClick={(event) => event.stopPropagation()}
+            onSubmit={(event) => {
+              event.preventDefault()
+              run(async () => {
+                const result = await saveChainTemplate(study.id, templateName)
+                if (result.ok) setTemplateOpen(false)
+                return result
+              })
+            }}
+          >
+            <h2 id="template-save-title" className="font-semibold">Save as template</h2>
+            <p className="text-sm">The chain is saved for this workspace. Measurement rows and people names stay on the study.</p>
+            <label className="field">
+              <span>Template name</span>
+              <input className="input" value={templateName} onChange={(event) => setTemplateName(event.target.value)} required />
+            </label>
+            <div className="row">
+              <button type="submit" className="btn" disabled={pending}>Save</button>
+              <button type="button" className="btn btn-ghost" onClick={() => setTemplateOpen(false)}>Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {readOnlyDesign && (
         <div className="studio-banner no-print">

@@ -14,14 +14,32 @@ export function useLabel(node: Pick<ChainNode, "title" | "teamId">): string {
 }
 
 export const CONDITION_ITEMS = [
-  { id: "manager", title: "Manager support", question: "Do managers actively support using it?" },
-  { id: "time", title: "Time to learn", question: "Do people have time to learn it?" },
-  { id: "policy", title: "Clear AI policy", question: "Is there a clear policy for using it?" },
-  { id: "training", title: "Training offered", question: "Is training offered?" },
-  { id: "access", title: "Access", question: "Can people get access?" },
+  { id: "access", title: "Access", kind: "fact", question: "Can people get access?" },
+  { id: "training", title: "Training offered", kind: "fact", question: "Is training offered?" },
+  { id: "policy", title: "Clear AI policy", kind: "fact", question: "Is there a clear policy for using it?" },
+  { id: "manager", title: "Manager support", kind: "rated", question: "My manager supports me using [tool]." },
+  { id: "time", title: "Time to learn", kind: "rated", question: "I have time at work to learn [tool]." },
 ] as const
 
 export type ConditionId = (typeof CONDITION_ITEMS)[number]["id"]
+
+export function conditionQuestion(id: string, tool: string): string {
+  const item = CONDITION_ITEMS.find((entry) => entry.id === id)
+  return (item?.question ?? "").replaceAll("[tool]", tool.trim() || "the tool")
+}
+
+/** Write one group's fact answer without touching the other groups. */
+export function applyConditionMark(node: ChainNode, teamId: string, met: boolean | null, asOf?: string, note?: string): void {
+  const marks = [...(node.marks ?? [])]
+  const next = { teamId, met, asOf: asOf || undefined, note: note?.trim() || undefined }
+  const index = marks.findIndex((mark) => mark.teamId === teamId)
+  if (index >= 0) marks[index] = { ...marks[index], ...next }
+  else marks.push(next)
+  node.marks = marks
+  const rollout = marks.filter((mark) => mark.met === true || mark.met === false)
+  if (rollout.length > 0 && rollout.every((mark) => mark.met === rollout[0].met)) node.met = rollout[0].met
+  else node.met = null
+}
 
 const ALLOWED: Record<ChainNode["kind"], ChainNode["kind"][]> = {
   investment: ["people"],
@@ -259,7 +277,7 @@ export function graphForStudy(study: Study): StudyGraph {
     people.push(group)
     nodes.push(group)
   }
-  if (study.investmentKind === "agent") {
+  if (study.investmentKind === "agent" && !study.agentOnTeams) {
     const agent = node({
       id: "people-agent",
       kind: "people",
@@ -349,9 +367,9 @@ export function graphForStudy(study: Study): StudyGraph {
     if (group.worker === "person") link(graph, "experience", group.id)
   }
 
+  const rolloutUses = graph.nodes.filter((item) => item.kind === "use")
   for (const item of CONDITION_ITEMS) {
-    const firstUse = graph.nodes.find((n) => n.kind === "use")
-    if (firstUse) link(graph, `condition-${item.id}`, firstUse.id)
+    for (const use of rolloutUses) link(graph, `condition-${item.id}`, use.id)
   }
 
   for (const metric of study.metrics) {
@@ -390,9 +408,17 @@ export function refreshGraph(study: Study): void {
         x: was.x ?? item.x,
         y: was.y ?? item.y,
         met: item.kind === "condition" ? (was.met ?? item.met) : item.met,
+        marks: item.kind === "condition" ? (was.marks ?? item.marks) : item.marks,
+        ratings: item.kind === "condition" ? (was.ratings ?? item.ratings) : item.ratings,
         asOf: item.kind === "condition" ? (was.asOf ?? item.asOf) : item.asOf,
         note: was.note ?? item.note,
         source: was.source ?? item.source,
+        senderName: item.kind === "experience" ? (was.senderName ?? item.senderName) : item.senderName,
+        audienceTeamIds: item.kind === "experience" ? (was.audienceTeamIds ?? item.audienceTeamIds) : item.audienceTeamIds,
+        baselineSendOn: item.kind === "experience" ? (was.baselineSendOn ?? item.baselineSendOn) : item.baselineSendOn,
+        followUpWeek: item.kind === "experience" ? (was.followUpWeek ?? item.followUpWeek) : item.followUpWeek,
+        reminderDays: item.kind === "experience" ? (was.reminderDays ?? item.reminderDays) : item.reminderDays,
+        noticeSentAt: item.kind === "experience" ? (was.noticeSentAt ?? item.noticeSentAt) : item.noticeSentAt,
         vendor: was.vendor ?? item.vendor,
         annualCost: was.annualCost ?? item.annualCost,
         seats: was.seats ?? item.seats,
@@ -412,6 +438,10 @@ export function refreshGraph(study: Study): void {
       }
     })
   }
+  const live = new Set(next.nodes.map((item) => item.id))
+  next.groups = (previous?.groups ?? [])
+    .map((group) => ({ ...group, childIds: group.childIds.filter((id) => live.has(id)) }))
+    .filter((group) => group.childIds.length > 0)
   study.graph = next
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { canvasEdges, connectFaces, link, linkStaggeredJoin, refreshGraph, tidyLayout, validateChain } from "./chain"
+import { CONDITION_ITEMS, applyConditionMark, canvasEdges, connectFaces, link, linkStaggeredJoin, refreshGraph, tidyLayout, validateChain } from "./chain"
 import { blankStudy } from "./study"
 import { buildDemos } from "./synthetic"
 import type { ChainNode, StudyGraph } from "./types"
@@ -164,6 +164,61 @@ describe("editing rules", () => {
     for (const use of study.graph.nodes.filter((node) => node.kind === "use")) use.thresholdReason = undefined
     const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
     assert.ok(missing.some((item) => item.toLowerCase().includes("one-line reason")))
+  })
+})
+
+describe("conditions", () => {
+  it("links every condition to every rollout use node", () => {
+    const study = blankStudy({
+      company: "Acme",
+      name: "Pilot",
+      functionId: "engineering",
+      investmentKind: "seats",
+      tool: "Cursor",
+      population: "Engineering",
+      owner: "VP Engineering",
+    })
+    study.teams = [
+      { id: "t1", name: "Platform", roleId: "r1", headcount: 12, arm: "treatment" },
+      { id: "t2", name: "Product", roleId: "r1", headcount: 10, arm: "treatment" },
+      { id: "t3", name: "Mobile", roleId: "r1", headcount: 8, arm: "control" },
+    ]
+    refreshGraph(study)
+    const uses = study.graph.nodes.filter((node) => node.kind === "use").map((node) => node.id).sort()
+    assert.equal(uses.length, 2)
+    for (const item of CONDITION_ITEMS) {
+      const targets = study.graph.edges.filter((edge) => edge.from === `condition-${item.id}`).map((edge) => edge.to).sort()
+      assert.deepEqual(targets, uses, item.id)
+    }
+    assert.equal(
+      study.graph.edges.some((edge) => edge.to === "use-people-t3"),
+      false,
+    )
+  })
+
+  it("keeps fact answers on the group that was marked", () => {
+    const study = blankStudy({
+      company: "Acme",
+      name: "Pilot",
+      functionId: "engineering",
+      investmentKind: "seats",
+      tool: "Cursor",
+      population: "Engineering",
+      owner: "VP Engineering",
+    })
+    study.teams = [
+      { id: "t1", name: "Platform", roleId: "r1", headcount: 12, arm: "treatment" },
+      { id: "t2", name: "Product", roleId: "r1", headcount: 10, arm: "treatment" },
+    ]
+    refreshGraph(study)
+    const access = study.graph.nodes.find((node) => node.conditionId === "access")
+    assert.ok(access)
+    applyConditionMark(access, "t1", true, "2026-12-01", "Seats are on")
+    applyConditionMark(access, "t2", false)
+    assert.equal(access.marks?.find((mark) => mark.teamId === "t1")?.met, true)
+    assert.equal(access.marks?.find((mark) => mark.teamId === "t2")?.met, false)
+    assert.equal(access.marks?.find((mark) => mark.teamId === "t1")?.note, "Seats are on")
+    assert.equal(access.met, null)
   })
 })
 

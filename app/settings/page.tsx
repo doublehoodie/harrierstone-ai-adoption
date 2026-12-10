@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { ConnectorList } from "@/components/connector-list"
+import { ConnectedAccounts } from "@/components/connector-list"
 import { Icon, type IconName } from "@/components/icon"
 import { SettingsForm } from "@/components/settings-form"
 import { connectableSources } from "@/lib/connectors"
@@ -51,8 +51,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           )}
           {current === "connectors" && (
             <div className="stack">
-              <p className="text-sm text-muted">Live pulls are not wired yet. A connection records the account. Numbers still arrive by CSV.</p>
-              <ConnectorList sources={sources} connections={workspace.connections} bulk />
+              <ConnectedAccounts sources={sources} connections={workspace.connections} />
             </div>
           )}
         </div>

@@ -28,16 +28,26 @@ function teamId(name: string): string {
 }
 
 function teams(): WorkspaceTeam[] {
-  return FUNCTIONS.flatMap((functionId) =>
-    ROSTERS[functionId].map((row) => ({
-      id: teamId(row.team),
-      name: row.team,
-      headcount: row.headcount,
-      functionId,
-      roleTitle: row.title,
-      onetCode: mapTitle(row.title)?.code ?? null,
-    })),
-  )
+  const byId = new Map<string, WorkspaceTeam>()
+  for (const functionId of FUNCTIONS) {
+    for (const row of ROSTERS[functionId]) {
+      const id = teamId(row.team)
+      const existing = byId.get(id)
+      if (existing) {
+        existing.headcount += row.headcount
+        continue
+      }
+      byId.set(id, {
+        id,
+        name: row.team,
+        headcount: row.headcount,
+        functionId,
+        roleTitle: row.title,
+        onetCode: mapTitle(row.title)?.code ?? null,
+      })
+    }
+  }
+  return [...byId.values()]
 }
 
 function samplePeers(): BenchmarkPeer[] {

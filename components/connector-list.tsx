@@ -7,6 +7,49 @@ import { InfoButton } from "@/components/info-button"
 import { SOURCE_GROUPS, uploadAnchor, type SourceAdapter } from "@/lib/connectors"
 import type { Connection } from "@/lib/workspace"
 
+export function ConnectedAccounts({
+  sources,
+  connections,
+}: {
+  sources: SourceAdapter[]
+  connections: Record<string, Connection>
+}) {
+  const [pending, start] = useTransition()
+  const [error, setError] = useState<string | null>(null)
+  const live = sources.filter((source) => connections[source.id]?.connected)
+  return (
+    <div className="stack">
+      {error && <p className="form-error">{error}</p>}
+      {live.length === 0 && <p className="text-sm text-muted">No accounts connected.</p>}
+      <ul className="connector-list">
+        {live.map((source) => (
+          <li key={source.id} className="connector-row">
+            <div className="connector-main">
+              <span className="connector-name">{source.name}</span>
+              {connections[source.id]?.address && <span className="connector-note">{connections[source.id]?.address}</span>}
+            </div>
+            <div className="connector-actions">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={pending}
+                onClick={() =>
+                  start(async () => {
+                    const result = await setConnection(source.id, false)
+                    if (!result.ok) setError(result.error ?? "That did not save.")
+                  })
+                }
+              >
+                Disconnect
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function ConnectorList({
   sources,
   connections,

@@ -39,12 +39,22 @@ export interface Role {
   overridden: boolean
   /** "ontology" when the thesis catalog matched this title. "onet" for the built-in list. */
   mapSource: "ontology" | "onet" | null
+  /** The client wrote the role name and tasks. No occupation match. */
+  custom?: boolean
+}
+
+/** One title inside a people group, with its own headcount. */
+export interface TeamRoleShare {
+  roleId: string
+  headcount: number
 }
 
 export interface Team {
   id: string
   name: string
+  /** Largest title. Older files have only this; `roles` is the full list. */
   roleId: string
+  roles?: TeamRoleShare[]
   headcount: number
   arm: Arm | "unassigned"
 }
@@ -218,12 +228,29 @@ export type ChainNodeKind =
 
 export type UseCadence = "daily" | "weekly" | "monthly"
 
-/** Where a node's numbers are read from. Live pulls stay unwired; CSV is the working path. */
+/** Where a node's numbers are read from. The account lives on the workspace. The binding lives here. */
 export interface NodeSource {
   adapterId: string
   connectionId?: string
+  /** Org, repos, project, queue, pipeline, requisition type, or workspace. */
+  target?: string
   field?: string
   csv?: boolean
+}
+
+/** A fact the owner marks for one group. */
+export interface ConditionMark {
+  teamId: string
+  met: boolean | null
+  asOf?: string
+  note?: string
+}
+
+/** Check-in average for one group. Hidden when n is under the privacy floor. */
+export interface ConditionRating {
+  teamId: string
+  mean: number
+  n: number
 }
 
 export interface ChainCost {
@@ -275,7 +302,11 @@ export interface ChainNode {
   joinsValueTotal?: boolean
   conditionId?: string
   met?: boolean | null
-  /** Condition answer date. */
+  /** Fact answers, one per group that gets the tool first. */
+  marks?: ConditionMark[]
+  /** Employee-rated averages from the check-in, one per group. */
+  ratings?: ConditionRating[]
+  /** Condition answer date. Kept for older graphs. */
   asOf?: string
   /** Investment vendor, when it differs from the tool name. */
   vendor?: string
@@ -285,6 +316,18 @@ export interface ChainNode {
   seats?: number
   /** Planned check-in channel. */
   channel?: "email" | "slack"
+  /** Name employees see as the sender. */
+  senderName?: string
+  /** Groups that receive the check-in. Absent means every group. */
+  audienceTeamIds?: string[]
+  /** Baseline send date, before go-live. */
+  baselineSendOn?: string
+  /** Last measurement week, or last week plus a mid-point. */
+  followUpWeek?: "last" | "mid"
+  /** Days after a send before a reminder. */
+  reminderDays?: number
+  /** Date the employee notice was marked sent. */
+  noticeSentAt?: string
   /** Account or file this node's numbers come from. */
   source?: NodeSource
   expandIntoControl?: boolean
@@ -304,6 +347,18 @@ export interface ChainAmendment {
   note: string
 }
 
+/** A visual container. It does not change what the chain means. */
+export interface CanvasGroup {
+  id: string
+  title: string
+  collapsed: boolean
+  x: number
+  y: number
+  width: number
+  height: number
+  childIds: string[]
+}
+
 /** The study graph. Pages read this. */
 export interface StudyGraph {
   version: 1
@@ -311,6 +366,7 @@ export interface StudyGraph {
   amendments: ChainAmendment[]
   nodes: ChainNode[]
   edges: ChainEdge[]
+  groups?: CanvasGroup[]
 }
 
 export type StudyQuestion = "financial_return" | "time_to_productivity" | "cost_per_outcome" | "work_metric"
@@ -322,6 +378,8 @@ export interface Study {
   name: string
   functionId: FunctionId
   investmentKind: InvestmentKind
+  /** Agent use is measured on the rollout groups, so the canvas does not add a separate agent node. */
+  agentOnTeams?: boolean
   tool: string
   summary: string
   population: string

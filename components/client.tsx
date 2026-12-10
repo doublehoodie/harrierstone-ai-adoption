@@ -1,6 +1,8 @@
 "use client"
 
 import { useActionState, useState } from "react"
+import { chainTemplate } from "@/lib/chain-templates"
+import { TemplatePicker } from "@/components/template-picker"
 import {
   acceptHighConfidence,
   acceptRole,
@@ -85,8 +87,12 @@ export function ResetDemos() {
 export function NewStudyForm({
   defaultDate,
   investment = null,
+  savedTemplates = [],
+  presetId = null,
 }: {
   defaultDate: string
+  savedTemplates?: { id: string; name: string; blurb: string; kinds: import("@/lib/types").ChainNodeKind[]; functionId?: string; investmentKind?: string; question?: string | null }[]
+  presetId?: string | null
   investment?: {
     id: string
     tool: string
@@ -105,9 +111,19 @@ export function NewStudyForm({
 }) {
   const [state, action, pending] = useActionState(createStudy, empty)
   const [question, setQuestion] = useState("")
-  const hint = STUDY_QUESTIONS.find((item) => item.id === question)?.hint
+  const [templateId, setTemplateId] = useState(presetId ?? "")
+  const builtin = chainTemplate(templateId)
+  const saved = savedTemplates.find((item) => item.id === templateId)
+  const chosen = Boolean(templateId)
+  const blank = templateId === "blank"
+  const kind = builtin?.investmentKind ?? saved?.investmentKind ?? investment?.kind ?? "seats"
+  const functionFromTemplate = builtin && !blank ? builtin.functionId : saved?.functionId
+  const questionFromTemplate = builtin && !blank ? builtin.question : saved?.question
+  const hint = STUDY_QUESTIONS.find((item) => item.id === (questionFromTemplate || question))?.hint
   return (
     <form action={action} className="stack">
+      <TemplatePicker saved={savedTemplates} selectedId={templateId} onSelect={setTemplateId} />
+      {chosen && <input type="hidden" name="templateId" value={templateId} />}
       <input type="hidden" name="rolloutDate" value={defaultDate} />
       <input type="hidden" name="owner" value={investment?.owner || "Study owner"} />
       <input
@@ -115,13 +131,15 @@ export function NewStudyForm({
         name="population"
         value={investment?.teamNames.length ? investment.teamNames.join(", ") : "The people in this rollout"}
       />
-      <input type="hidden" name="investmentKind" value={investment?.kind || "seats"} />
-      {investment && <input type="hidden" name="functionId" value={investment.functionId} />}
+      <input type="hidden" name="investmentKind" value={kind} />
+      {(functionFromTemplate || investment) && <input type="hidden" name="functionId" value={functionFromTemplate || investment?.functionId} />}
+      {questionFromTemplate && <input type="hidden" name="question" value={questionFromTemplate} />}
       {investment && <input type="hidden" name="portfolioInvestmentId" value={investment.id} />}
       {investment && <input type="hidden" name="vendor" value={investment.vendor} />}
       {investment && <input type="hidden" name="seats" value={String(investment.seats)} />}
       {investment && <input type="hidden" name="costAnnual" value={String(investment.costAnnual)} />}
       {investment && <input type="hidden" name="teamIds" value={investment.teamIds.join(",")} />}
+      {chosen && !questionFromTemplate && (
       <label className="field">
         <span>What this rollout is trying to learn</span>
         <select
@@ -141,7 +159,9 @@ export function NewStudyForm({
           ))}
         </select>
       </label>
-      {hint && <p className="form-note">{hint}</p>}
+      )}
+      {chosen && hint && <p className="form-note">{hint}</p>}
+      {chosen && (
       <label className="field">
         <span>Describe the rollout in one sentence</span>
         <textarea
@@ -152,6 +172,8 @@ export function NewStudyForm({
           defaultValue={investment ? `${investment.tool} for ${investment.teamNames.join(", ") || "the listed teams"}.` : undefined}
         />
       </label>
+      )}
+      {chosen && (
       <div className="grid-2">
         <label className="field">
           <span>Study name</span>
@@ -161,7 +183,7 @@ export function NewStudyForm({
           <span>Tool or agent</span>
           <input className="input" name="tool" required placeholder="Cursor" defaultValue={investment?.tool ?? ""} readOnly={Boolean(investment)} />
         </label>
-        {!investment && (
+        {!investment && !functionFromTemplate && (
           <label className="field">
             <span>Function</span>
             <select className="input" name="functionId" defaultValue="engineering">
@@ -175,10 +197,13 @@ export function NewStudyForm({
           </label>
         )}
       </div>
-      {state && !state.ok && <p className="form-error">{state.error}</p>}
+      )}
+      {chosen && state && !state.ok && <p className="form-error">{state.error}</p>}
+      {chosen && (
       <button className="btn" disabled={pending} type="submit">
         {pending ? "Opening…" : "Open starter on the canvas"}
       </button>
+      )}
     </form>
   )
 }

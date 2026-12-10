@@ -1,7 +1,5 @@
 import { SOURCES } from "./connectors"
 import type { ChainNode, NodeSource, Study } from "./types"
-import type { Connection } from "./workspace"
-
 /** Short label drawn on the node face. */
 const FACE: Record<string, string> = {
   "csv-org": "CSV",
@@ -59,14 +57,14 @@ export function sourceOptionLabel(adapterId: string): string {
 
 export function sourceFaceLabel(study: Study, node: ChainNode): string {
   if (node.source?.adapterId) {
-    if (node.source.csv) return "CSV"
+    if (node.source.csv || node.source.adapterId.startsWith("csv-")) return "CSV"
     return FACE[node.source.adapterId] ?? sourceOptionLabel(node.source.adapterId)
   }
   const origin =
     node.kind === "people" ? study.origin.org : node.kind === "use" || node.kind === "investment" ? study.origin.usage : node.kind === "outcome" ? study.origin.outcomes : "none"
   if (origin === "upload") return "CSV"
-  if (origin === "synthetic") return "Sample data"
-  return "No source"
+  if (nodeNeedsSource(node) && !nodeHasSource(study, node)) return "No source yet"
+  return ""
 }
 
 export function nodeNeedsSource(node: ChainNode): boolean {
@@ -90,21 +88,43 @@ export function sourceChoices(kind: ChainNode["kind"]): { id: string; label: str
   }))
 }
 
-/** Connected accounts of this kind, plus the CSV choice. Unconnected accounts stay in Settings. */
-export function selectableSources(
-  kind: ChainNode["kind"],
-  connections: Record<string, Connection>,
-): { id: string; label: string; csv: boolean }[] {
-  return sourceChoices(kind).filter((choice) => choice.csv || connections[choice.id]?.connected)
-}
-
 export function sourceValue(source: NodeSource | undefined): string {
   if (!source?.adapterId) return ""
   return source.adapterId
 }
 
-export function sourceFromChoice(adapterId: string): NodeSource | null {
+export function sourceFromChoice(adapterId: string, target?: string): NodeSource | null {
   if (!adapterId) return null
   const csv = adapterId.startsWith("csv-")
-  return csv ? { adapterId, csv: true } : { adapterId, connectionId: adapterId }
+  if (csv) return { adapterId, csv: true }
+  const trimmed = target?.trim()
+  return { adapterId, connectionId: adapterId, target: trimmed || undefined }
+}
+
+export interface ConnectSpec {
+  accountLabel: string
+  credentialLabel: string
+  targetLabel?: string
+  targetPlaceholder?: string
+}
+
+const CONNECT: Record<string, ConnectSpec> = {
+  github: { accountLabel: "Account name", credentialLabel: "Read-only token", targetLabel: "Org and repos", targetPlaceholder: "acme/platform, acme/app" },
+  jira: { accountLabel: "Site address", credentialLabel: "API token", targetLabel: "Org and project", targetPlaceholder: "acme / Platform" },
+  tickets: { accountLabel: "Account name", credentialLabel: "API key", targetLabel: "Queue", targetPlaceholder: "Tier 1" },
+  ats: { accountLabel: "Account name", credentialLabel: "API key", targetLabel: "Requisition type", targetPlaceholder: "Engineering" },
+  crm: { accountLabel: "Account name", credentialLabel: "API key", targetLabel: "Pipeline", targetPlaceholder: "New business" },
+  hris: { accountLabel: "Account name", credentialLabel: "API key" },
+  billing: { accountLabel: "Account name", credentialLabel: "API key" },
+  chatgpt: { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
+  claude: { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
+  "copilot-m365": { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
+  gemini: { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
+  "github-copilot": { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
+  cursor: { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
+  "claude-code": { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
+}
+
+export function connectSpec(adapterId: string): ConnectSpec {
+  return CONNECT[adapterId] ?? { accountLabel: "Account name", credentialLabel: "Admin key" }
 }

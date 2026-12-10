@@ -371,6 +371,7 @@ const RULES: { re: RegExp; code: string; confidence: number }[] = [
 interface CatalogTask {
   id: string
   text: string
+  type?: string
   activities: { id: string; name: string }[]
   skills: { id: string; name: string }[]
   esco: { id: string; label: string; uri: string }[]
@@ -461,6 +462,118 @@ export function mapTitle(title: string): Mapping | null {
     }
   }
   return null
+}
+
+export interface MatchTask {
+  id: string
+  text: string
+  kind: "core" | "supplemental"
+  exposure: Exposure | null
+  activities: { id: string; name: string }[]
+  skills: { id: string; name: string }[]
+}
+
+/** How a client title landed on an occupation. Null when nothing matched. */
+export type MatchHow = "exact" | "alternate" | "rule"
+
+export interface RoleMatch {
+  clientTitle: string
+  matchedTitle: string
+  exact: boolean
+  /** Exact title, an alternate title from the catalog, or a keyword rule. */
+  how: MatchHow
+  code: string
+  occupationTitle: string
+  confidence: number
+  source: MapSource
+  tasks: MatchTask[]
+}
+
+const CATALOG_BY_CODE = new Map(CATALOG.occupations.map((entry) => [entry.code, entry]))
+
+interface TitleHit {
+  code: string
+  matchedTitle: string
+  exact: boolean
+}
+
+const TITLE_HITS = new Map<string, TitleHit>()
+
+for (const entry of CATALOG.occupations) {
+  TITLE_HITS.set(entry.title.toLowerCase(), { code: entry.code, matchedTitle: entry.title, exact: true })
+  for (const alt of entry.titles) {
+    for (const alias of aliases(alt.title)) {
+      if (!TITLE_HITS.has(alias)) TITLE_HITS.set(alias, { code: entry.code, matchedTitle: alt.title, exact: false })
+    }
+  }
+}
+
+function tasksFor(code: string, source: MapSource): MatchTask[] {
+  const catalog = CATALOG_BY_CODE.get(code)
+  if (catalog && source === "ontology") {
+    return catalog.tasks
+      .map((task) => ({
+        id: task.id,
+        text: task.text,
+        kind: task.type === "Supplemental" ? ("supplemental" as const) : ("core" as const),
+        exposure: null,
+        activities: task.activities.map((activity) => ({ id: activity.id, name: activity.name })),
+        skills: (task.skills ?? []).map((skill) => ({ id: skill.id, name: skill.name })),
+      }))
+      .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "core" ? -1 : 1))
+  }
+  const occ = BY_CODE.get(code)
+  return (occ?.tasks ?? []).map((task, index) => ({
+    id: `${code}-${index}`,
+    text: task.name,
+    kind: "core" as const,
+    exposure: task.exposure,
+    activities: [],
+    skills: [],
+  }))
+}
+
+function pack(clientTitle: string, code: string, matchedTitle: string, how: MatchHow, confidence: number, source: MapSource): RoleMatch | null {
+  const occ = BY_CODE.get(code)
+  if (!occ) return null
+  return {
+    clientTitle,
+    matchedTitle,
+    exact: how === "exact",
+    how,
+    code,
+    occupationTitle: occ.title,
+    confidence,
+    source,
+    tasks: tasksFor(code, source),
+  }
+}
+
+/** Left-to-right match: client title, the title it hit, the occupation, its tasks. */
+export function matchDetail(title: string): RoleMatch | null {
+  const trimmed = title.trim()
+  if (!trimmed) return null
+  const hit = TITLE_HITS.get(trimmed.toLowerCase())
+  if (hit) {
+    const occ = BY_CODE.get(hit.code)
+    const exact = (hit.exact || occ?.title.toLowerCase() === trimmed.toLowerCase()) && hit.matchedTitle.toLowerCase() === trimmed.toLowerCase()
+    const how: MatchHow = exact ? "exact" : "alternate"
+    return pack(trimmed, hit.code, hit.matchedTitle, how, exact ? 0.97 : 0.92, "ontology")
+  }
+  const mapped = mapTitle(trimmed)
+  if (!mapped) return null
+  const exact = mapped.title.toLowerCase() === trimmed.toLowerCase()
+  return pack(trimmed, mapped.code, mapped.title, exact ? "exact" : "rule", mapped.confidence, mapped.source)
+}
+
+/** A role already saved on the study, including a hand-chosen occupation. */
+export function matchForRole(role: { title: string; custom?: boolean; onetCode: string | null; confidence: number; mapSource: "ontology" | "onet" | null; overridden: boolean }): RoleMatch | null {
+  if (role.custom) return null
+  const auto = matchDetail(role.title)
+  if (!role.onetCode) return auto
+  if (auto && auto.code === role.onetCode) return auto
+  const how: MatchHow = auto?.how === "rule" ? "rule" : "exact"
+  return pack(role.title, role.onetCode, auto?.occupationTitle ?? role.title, how, role.confidence || 1, role.mapSource ?? "onet")
 }
 
 export const AUTO_MAP_THRESHOLD = 0.75

@@ -17,7 +17,7 @@ describe("node source", () => {
     })
     const outcome = study.graph.nodes.find((node) => node.kind === "outcome")
     assert.ok(outcome)
-    assert.equal(sourceFaceLabel(study, outcome), "No source")
+    assert.equal(sourceFaceLabel(study, outcome), "No source yet")
     outcome.source = sourceFromChoice("github") ?? undefined
     assert.equal(sourceFaceLabel(study, outcome), "GitHub")
     outcome.source = sourceFromChoice("csv-outcomes") ?? undefined

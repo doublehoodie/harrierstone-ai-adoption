@@ -8,6 +8,7 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useEdgesState,
   useNodesState,
   useReactFlow,
@@ -18,17 +19,30 @@ import {
   type OnNodeDrag,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import {
   addCanvasNode,
+  alignCanvas,
   connectChain,
+  deleteCanvasNodes,
   disconnectChain,
+  duplicateCanvasNodes,
+  groupCanvasNodes,
+  mergeCanvasPeople,
+  moveCanvasNodes,
   moveChainNode,
   removeCanvasNode,
+  renameCanvasGroup,
+  restoreCanvas,
+  splitCanvasPeople,
+  toggleCanvasGroup,
+  ungroupCanvas,
   uploadOrg,
   useSampleOrg,
 } from "@/app/actions"
+import { CanvasToolbar, GroupFrame, SplitBar, SplitDialog, sameArmAndRole } from "@/components/canvas-tools"
+import { takeSnapshot, type CanvasSnapshot } from "@/lib/canvas-edit"
 import { LinkInspector, NodeInspector } from "@/components/node-inspector"
 import { Icon } from "@/components/icon"
 import { StudioRead } from "@/components/studio-read"
@@ -37,6 +51,7 @@ import { Status, UploadButton, useRunner } from "@/components/use-runner"
 import { sourceFaceLabel } from "@/lib/node-source"
 import {
   CANVAS_PALETTE,
+  CONDITION_ITEMS,
   KIND_TONE,
   canvasEdges,
   canvasNodes,
@@ -63,6 +78,8 @@ type LayerNodeData = {
   lane?: string
   status?: string | null
   mark: string
+  expander?: boolean
+  expanded?: boolean
 }
 
 function liveStatusFor(node: ChainNode, study: Study, report: Report): string | null {
@@ -104,17 +121,13 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
       subtitle: node.title,
       meta:
         node.kind === "condition"
-          ? node.met === true
-            ? "Yes"
-            : node.met === false
-              ? "No"
-              : "?"
+          ? conditionFace(node, study)
           : node.kind === "outcome" && study.metrics.find((metric) => metric.id === node.metricId)?.addedAfterGoLive
             ? "Added after go-live"
             : node.kind === "people" && node.headcount
               ? `${node.headcount} people`
               : undefined,
-      source: node.kind === "investment" || node.kind === "people" || node.kind === "use" || node.kind === "outcome" ? sourceFaceLabel(study, node) : undefined,
+      source: sourceFaceLabel(study, node) || undefined,
       secondary,
       lane,
       status: mode === "run" ? liveStatusFor(node, study, report) : null,
@@ -138,11 +151,27 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
   }
 }
 
+function conditionFace(node: ChainNode, study: Study): string {
+  const item = CONDITION_ITEMS.find((entry) => entry.id === node.conditionId)
+  if (item?.kind === "rated") {
+    const visible = (node.ratings ?? []).filter((rating) => rating.n >= study.privacyFloor)
+    if (visible.length === 0) return "?"
+    const mean = visible.reduce((sum, rating) => sum + rating.mean, 0) / visible.length
+    return mean.toFixed(1)
+  }
+  const marks = (node.marks ?? []).filter((mark) => mark.met === true || mark.met === false)
+  if (marks.length === 0) return "?"
+  if (marks.every((mark) => mark.met === true)) return "Yes"
+  if (marks.every((mark) => mark.met === false)) return "No"
+  return "?"
+}
+
 function LayerNode({ data }: { data: LayerNodeData }) {
   return (
-    <div className="studio-node-body">
+    <div className="studio-node-body" role="button" tabIndex={0} aria-label={`${data.label}: ${data.subtitle}`}>
       <Handle type="target" position={Position.Left} className="studio-handle" />
       <span className="studio-node-kicker" style={{ color: data.mark }}>{data.label}</span>
+      {data.expander && <span className="studio-node-meta">{data.expanded ? "Hide" : "Show"}</span>}
       {data.lane && <span className="studio-node-lane">{data.lane}</span>}
       <strong className="studio-node-title">{data.subtitle}</strong>
       {data.meta && <span className="studio-node-meta">{data.meta}</span>}
@@ -153,7 +182,24 @@ function LayerNode({ data }: { data: LayerNodeData }) {
   )
 }
 
-const nodeTypes = { layer: LayerNode }
+function ConditionsBundle({ study, onOpen }: { study: Study; onOpen: (id: string) => void }) {
+  return (
+    <div className="inspector stack">
+      <header className="stack" style={{ gap: "0.2rem" }}>
+        <p className="kicker">Conditions</p>
+        <p className="font-semibold">Conditions</p>
+      </header>
+      <p className="text-sm">Five checks for groups that get it first, on one link into Use.</p>
+      {CONDITION_ITEMS.map((item) => (
+        <button key={item.id} type="button" className="btn btn-ghost" onClick={() => onOpen(`condition-${item.id}`)}>
+          {item.title}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const nodeTypes = { layer: LayerNode, frame: GroupFrame }
 
 function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], _mode: CanvasMode): Edge {
   // Evidence and rationale live on Read (the report), not as edge labels on the Live canvas.
@@ -207,7 +253,38 @@ function CanvasBoard({
     return graph.nodes.find((node) => node.kind === "investment")?.id ?? null
   })
   const [outline, setOutline] = useState(false)
+  const [conditionsOpen, setConditionsOpen] = useState(false)
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string[]>([])
+  const pickedRef = useRef<string[]>([])
+  const [splitFor, setSplitFor] = useState<string | null>(null)
+  const past = useRef<CanvasSnapshot[]>([])
+  const future = useRef<CanvasSnapshot[]>([])
+  const editing = mode === "build" && !locked
+
+  async function commit(work: () => Promise<import("@/lib/result").ActionResult>) {
+    const before = takeSnapshot(study)
+    const result = await run(work)
+    if (result?.ok) {
+      past.current = [...past.current, before].slice(-40)
+      future.current = []
+    }
+    return result
+  }
+
+  async function undo() {
+    const before = past.current.pop()
+    if (!before || !editing) return
+    future.current.push(takeSnapshot(study))
+    await run(() => restoreCanvas(study.id, before))
+  }
+
+  async function redo() {
+    const next = future.current.pop()
+    if (!next || !editing) return
+    past.current.push(takeSnapshot(study))
+    await run(() => restoreCanvas(study.id, next))
+  }
 
   function selectNode(nodeId: string | undefined, face: string) {
     const match = (nodeId && graph.nodes.find((node) => node.id === nodeId)) || graph.nodes.find((node) => faceOf(node.kind) === face)
@@ -229,45 +306,185 @@ function CanvasBoard({
     [],
   )
   const initialEdges = useMemo(() => canvasEdges(graph).map((edge) => toFlowEdge(edge, mode)), [])
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes)
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
 
   useEffect(() => {
-    setNodes(canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId, mode, study, report)))
-    setEdges(canvasEdges(graph).map((edge) => toFlowEdge(edge, mode)))
-  }, [graph, selectedId, mode, study, report, setNodes, setEdges])
+    if (graph.nodes.find((node) => node.id === selectedId)?.kind === "condition") setConditionsOpen(true)
+  }, [selectedId, graph.nodes])
+
+  useEffect(() => {
+    const conditions = canvasNodes(graph).filter((node) => node.kind === "condition")
+    const rest = canvasNodes(graph).filter((node) => node.kind !== "condition")
+    const flow = rest.map((node) => toFlowNode(node, pickedRef.current.includes(node.id), mode, study, report))
+    if (conditions.length > 0) {
+      const anchor = conditions[0]
+      const x = anchor.x ?? 312
+      const y = anchor.y ?? 36
+      flow.push({
+        id: "conditions-group",
+        type: "layer",
+        position: { x, y },
+        selected: selectedId === "conditions-group",
+        data: {
+          label: "Conditions",
+          kind: "condition",
+          subtitle: "Five checks",
+          secondary: true,
+          expander: true,
+          expanded: conditionsOpen,
+          mark: KIND_TONE.condition.mark,
+        },
+        draggable: false,
+        connectable: false,
+        initialWidth: 188,
+        initialHeight: 72,
+        style: {
+          border: selectedId === "conditions-group" ? "2px solid #0a0a0a" : "1px dashed #c9c9c9",
+          borderRadius: 14,
+          background: KIND_TONE.condition.fill,
+          width: 188,
+          minHeight: 72,
+          fontSize: 14,
+          padding: "12px 14px",
+          boxShadow: selectedId === "conditions-group" ? "0 10px 28px rgba(28, 25, 22, 0.14)" : "0 2px 6px rgba(28, 25, 22, 0.06)",
+        },
+      })
+      if (conditionsOpen) {
+        conditions.forEach((node, index) => {
+          flow.push(toFlowNode({ ...node, x, y: y + 96 + index * 108 }, pickedRef.current.includes(node.id), mode, study, report))
+        })
+      }
+    }
+    const groups = graph.groups ?? []
+    const hidden = new Set(groups.filter((group) => group.collapsed).flatMap((group) => group.childIds))
+    const visible = flow.filter((node) => !hidden.has(node.id))
+    for (const node of visible) {
+      const group = groups.find((item) => !item.collapsed && item.childIds.includes(node.id))
+      if (!group) continue
+      const chain = graph.nodes.find((item) => item.id === node.id)
+      node.parentId = group.id
+      node.position = { x: (chain?.x ?? 0) - group.x, y: (chain?.y ?? 0) - group.y }
+      node.zIndex = 1
+    }
+    const frames = groups.map((group) => ({
+      id: group.id,
+      type: "frame" as const,
+      position: { x: group.x, y: group.y },
+      selected: false,
+      draggable: editing,
+      selectable: editing,
+      connectable: false,
+      zIndex: 0,
+      style: {
+        width: group.collapsed ? 240 : group.width,
+        height: group.collapsed ? 84 : group.height,
+        background: "transparent",
+        border: "1px dashed #b5b5b5",
+        borderRadius: 16,
+        padding: 0,
+      },
+      data: {
+        title: group.title,
+        count: group.childIds.length,
+        collapsed: group.collapsed,
+        onRename: (title: string) => {
+          void commit(() => renameCanvasGroup(study.id, group.id, title))
+        },
+        onToggle: () => {
+          void commit(() => toggleCanvasGroup(study.id, group.id, !group.collapsed))
+        },
+        onUngroup: () => {
+          void commit(() => ungroupCanvas(study.id, group.id))
+        },
+      },
+    }))
+    setNodes([...frames, ...visible] as Node[])
+    const shownEdges = canvasEdges(graph).filter((edge) => graph.nodes.find((node) => node.id === edge.from)?.kind !== "condition")
+    const nextEdges = shownEdges.map((edge) => toFlowEdge(edge, mode))
+    const firstUse = graph.nodes.find((node) => node.kind === "use")
+    if (conditions.length > 0 && firstUse) {
+      nextEdges.push({
+        id: "conditions-bundle",
+        source: "conditions-group",
+        target: firstUse.id,
+        style: { stroke: "#8a8a8a", strokeWidth: 1.75 },
+      })
+    }
+    setEdges(nextEdges)
+  }, [graph, mode, study, report, conditionsOpen, setNodes, setEdges, editing])
 
   const selected = graph.nodes.find((node) => node.id === selectedId) ?? null
 
   const onConnect = useCallback(
     (conn: Connection) => {
       if (!conn.source || !conn.target || locked) return
-      run(async () => connectChain(study.id, conn.source!, conn.target!))
+      void commit(() => connectChain(study.id, conn.source!, conn.target!))
     },
-    [locked, run, study.id],
+    [locked, study.id],
   )
 
   const onNodeDragStop: OnNodeDrag = useCallback(
     (_event, node) => {
-      run(async () => moveChainNode(study.id, node.id, node.position.x, node.position.y))
+      if (node.id === "conditions-group") return
+      if (node.type === "frame") {
+        const group = (graph.groups ?? []).find((item) => item.id === node.id)
+        if (!group) return
+        const dx = node.position.x - group.x
+        const dy = node.position.y - group.y
+        const positions = group.childIds.flatMap((id) => {
+          const child = graph.nodes.find((item) => item.id === id)
+          return child ? [{ id, x: (child.x ?? 0) + dx, y: (child.y ?? 0) + dy }] : []
+        })
+        void commit(() => moveCanvasNodes(study.id, positions, [{ id: group.id, x: node.position.x, y: node.position.y }]))
+        return
+      }
+      const parent = (graph.groups ?? []).find((group) => group.id === node.parentId)
+      const x = parent ? parent.x + node.position.x : node.position.x
+      const y = parent ? parent.y + node.position.y : node.position.y
+      void commit(() => moveChainNode(study.id, node.id, x, y))
     },
-    [run, study.id],
+    [study],
   )
 
   const onNodeClick: NodeMouseHandler = useCallback((_event, node) => {
+    if (node.type === "frame") return
+    if (node.id === "conditions-group") setConditionsOpen((open) => !open)
     setSelectedId(node.id)
     setSelectedEdgeId(null)
   }, [])
 
-  function removeEdge(edgeId: string) {
-    if (locked) return
-    run(async () => disconnectChain(study.id, edgeId))
-  }
+  const onEdgeClick = useCallback((_: React.MouseEvent, edge: Edge) => {
+    setSelectedEdgeId(edge.id)
+    setSelectedId(null)
+  }, [])
+
+  const onPaneClick = useCallback(() => {
+    setSelectedId(null)
+    setSelectedEdgeId(null)
+  }, [])
+
+  const onEdgeDoubleClick = useCallback(
+    (_: React.MouseEvent, edge: Edge) => {
+      if (locked) return
+      void commit(() => disconnectChain(study.id, edge.id))
+    },
+    [locked, study.id],
+  )
+
+  // Keep this memoized with an empty dependency list. A new function on each
+  // render makes React Flow fire onSelectionChange again, and setPicked then loops.
+  const onSelectionChange = useCallback(({ nodes }: { nodes: { id: string }[] }) => {
+    const ids = nodes.map((n) => n.id).filter((id) => id !== "conditions-group" && !id.startsWith("group-"))
+    if (ids.join("|") === pickedRef.current.join("|")) return
+    pickedRef.current = ids
+    setPicked(ids)
+  }, [])
 
   function removeSelected() {
     const addedLater = selected?.kind === "outcome" && study.metrics.some((metric) => metric.id === selected.metricId && metric.addedAfterGoLive)
     if (!selectedId || (locked && !addedLater)) return
-    run(async () => {
+    void commit(async () => {
       const result = await removeCanvasNode(study.id, selectedId)
       if (result.ok) setSelectedId(null)
       return result
@@ -297,7 +514,7 @@ function CanvasBoard({
     if (locked && kind !== "outcome") return
     if (!CANVAS_PALETTE.some((item) => item.kind === kind)) return
     const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    run(async () => {
+    void commit(async () => {
       const result = await addCanvasNode(study.id, paletteFace(kind), position.x, position.y)
       if (result.ok && result.nodeId) setSelectedId(result.nodeId)
       return result
@@ -307,7 +524,7 @@ function CanvasBoard({
   function tidy() {
     if (locked) return
     const next = tidyLayout(study.graph.nodes)
-    run(async () => {
+    void commit(async () => {
       for (const node of next) {
         if (node.x == null || node.y == null) continue
         await moveChainNode(study.id, node.id, node.x, node.y)
@@ -316,8 +533,42 @@ function CanvasBoard({
     })
   }
 
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) return
+      if (!editing) return
+      const meta = event.metaKey || event.ctrlKey
+      if (meta && event.key.toLowerCase() === "a") {
+        event.preventDefault()
+        setNodes((current) => current.map((node) => ({ ...node, selected: node.type === "layer" && node.id !== "conditions-group" })))
+        return
+      }
+      if (meta && event.key.toLowerCase() === "z") {
+        event.preventDefault()
+        if (event.shiftKey) void redo()
+        else void undo()
+        return
+      }
+      if ((event.key === "Delete" || event.key === "Backspace") && picked.length > 0) {
+        event.preventDefault()
+        void commit(() => deleteCanvasNodes(study.id, picked))
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [editing, picked, study.id, setNodes])
+
   const detail = selectedEdgeId ? (
     <LinkInspector study={study} edgeId={selectedEdgeId} />
+  ) : selectedId === "conditions-group" ? (
+    <ConditionsBundle
+      study={study}
+      onOpen={(id) => {
+        setConditionsOpen(true)
+        setSelectedId(id)
+      }}
+    />
   ) : selected ? (
     <NodeInspector study={study} node={selected} report={report} mode={mode} occupations={occupations} connections={connections} />
   ) : (
@@ -382,6 +633,19 @@ function CanvasBoard({
       </div>
 
       <div className="studio-flow" onDragOver={onDragOver} onDrop={onDrop}>
+        {editing && picked.length >= 2 && (
+          <CanvasToolbar
+            showMerge={sameArmAndRole(study, picked)}
+            onGroup={() => void commit(() => groupCanvasNodes(study.id, picked))}
+            onDuplicate={() => void commit(() => duplicateCanvasNodes(study.id, picked))}
+            onDelete={() => void commit(() => deleteCanvasNodes(study.id, picked))}
+            onAlign={(alignMode) => void commit(() => alignCanvas(study.id, picked, alignMode))}
+            onMerge={() => void commit(() => mergeCanvasPeople(study.id, picked))}
+          />
+        )}
+        {editing && picked.length === 1 && graph.nodes.find((node) => node.id === picked[0])?.kind === "people" && (
+          <SplitBar onSplit={() => setSplitFor(picked[0])} />
+        )}
         {!locked && study.teams.length === 0 && (
           <div className="canvas-empty">
             <p>No groups on this study yet.</p>
@@ -399,15 +663,16 @@ function CanvasBoard({
           onConnect={onConnect}
           onNodeClick={onNodeClick}
           onNodeDragStop={onNodeDragStop}
-          onEdgeClick={(_, edge) => {
-            setSelectedEdgeId(edge.id)
-            setSelectedId(null)
-          }}
-          onEdgeDoubleClick={(_, edge) => removeEdge(edge.id)}
-          onPaneClick={() => {
-            setSelectedId(null)
-            setSelectedEdgeId(null)
-          }}
+          onEdgeClick={onEdgeClick}
+          onEdgeDoubleClick={onEdgeDoubleClick}
+          onPaneClick={onPaneClick}
+          onSelectionChange={onSelectionChange}
+          selectionOnDrag={editing}
+          panOnDrag={editing ? [1, 2] : true}
+          selectionMode={SelectionMode.Partial}
+          multiSelectionKeyCode="Shift"
+          selectionKeyCode={null}
+          deleteKeyCode={null}
           fitView
           fitViewOptions={{ padding: 0.22, maxZoom: 0.9 }}
           panOnScroll
@@ -439,6 +704,18 @@ function CanvasBoard({
         </nav>
       )}
       <Status error={error} warnings={warnings} />
+      {splitFor && graph.nodes.find((node) => node.id === splitFor)?.kind === "people" && (
+        <SplitDialog
+          node={graph.nodes.find((node) => node.id === splitFor)!}
+          floor={study.privacyFloor}
+          pending={pending}
+          error={error}
+          onClose={() => setSplitFor(null)}
+          onSplit={(parts) => {
+            void commit(() => splitCanvasPeople(study.id, splitFor, parts))
+          }}
+        />
+      )}
     </StudyWorkspace>
   )
 }

@@ -11,15 +11,22 @@ export function useRunner() {
 
   function run(work: () => Promise<ActionResult | void>) {
     setError(null)
-    start(async () => {
-      const result = await work()
-      if (!result) return
-      if (!result.ok) {
-        setError(result.error)
-        setWarnings([])
-        return
-      }
-      setWarnings(result.warnings ?? [])
+    return new Promise<ActionResult | void>((resolve) => {
+      start(async () => {
+        const result = await work()
+        if (!result) {
+          resolve()
+          return
+        }
+        if (!result.ok) {
+          setError(result.error)
+          setWarnings([])
+          resolve(result)
+          return
+        }
+        setWarnings(result.warnings ?? [])
+        resolve(result)
+      })
     })
   }
 

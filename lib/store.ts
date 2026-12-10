@@ -7,11 +7,12 @@ import { buildDemoWorkspace } from "./always-on-demo"
 import { loadGuest, resetGuest, saveGuest } from "./guest-store"
 import { currentSession } from "./session"
 import { defaultThreshold, refreshGraph } from "./chain"
+import { ensureTeamRoles } from "./org"
 import { buildAppDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 15
+const VERSION = 16
 const DEMO_ORDER = ["meridian", "brightline", "halcyon", "lumen"]
 
 interface DB {
@@ -106,6 +107,7 @@ function normalizeStudy(study: Study, company: string): Study {
   }
   if (study.question === undefined) study.question = null
   if (!study.graph?.nodes) refreshGraph(study)
+  for (const team of study.teams) ensureTeamRoles(team)
   for (const node of study.graph.nodes) {
     if (node.kind === "use" && node.title.startsWith(LEGACY_USE_PREFIX)) node.title = node.title.slice(LEGACY_USE_PREFIX.length)
   }
