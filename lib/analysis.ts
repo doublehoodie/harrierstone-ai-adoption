@@ -1,4 +1,5 @@
 import { defaultThreshold, useLabel } from "./chain"
+import { approvalLabel, rateBlocksChain } from "./cost-value"
 import { isPost, isPre } from "./dates"
 import { endedEarlyLine } from "./lifecycle"
 import { weekCounts, windowClosed } from "./progress"
@@ -481,7 +482,7 @@ function valueReading(
         : "Not converted to money. No volume metric, so a non-dollar benefit."
     return { covers: true, line }
   }
-  if (conversion.kind === "rate" && (!conversion.source.trim() || !conversion.owner.trim())) {
+  if (conversion.kind === "rate" && rateBlocksChain(conversion)) {
     return { covers: false, line: "The rate needs a source and an owner." }
   }
   const benefit = dollarBenefit(study, primary, conversion.kind === "rate" ? conversion.amount : 1, treatment)
@@ -493,7 +494,9 @@ function valueReading(
   const covers = benefit + 0.5 >= spend.total
   if (conversion.kind === "rate") {
     const dated = conversion.date ? `, dated ${conversion.date.slice(0, 10)}` : ""
-    const line = `At ${formatMoney(conversion.amount)} per ${conversion.unit} (source: ${conversion.source}, owner: ${conversion.owner}${dated}), the change comes to about ${money} against ${spent} spent.`
+    const owner = conversion.owner.trim() ? `, owner: ${conversion.owner}` : ""
+    const status = approvalLabel(conversion)
+    const line = `At ${formatMoney(conversion.amount)} per ${conversion.unit} (source: ${conversion.source}${owner}${dated}), the change comes to about ${money} against ${spent} spent.${status ? ` ${status}.` : ""}`
     return { covers, line }
   }
   return { covers, line: `The outcome is already in dollars: about ${money} against ${spent} spent.` }
@@ -528,7 +531,7 @@ function linkReadings(
   const conversion = valueNode?.conversion
   let valueEvidence: ChainLinkReading["evidence"] = "missing"
   let valueNote = "Not on file yet."
-  if (conversion?.kind === "rate" && conversion.source.trim() && conversion.owner.trim()) {
+  if (conversion?.kind === "rate" && (conversion.isDefault || conversion.approval === "default" || conversion.approval === "approved" || (conversion.source.trim() && conversion.owner.trim()))) {
     valueEvidence = "assumed"
     valueNote = "Agreed rate, not a measured price."
   } else if (conversion?.kind === "dollars") {

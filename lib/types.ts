@@ -239,6 +239,8 @@ export interface NodeSource {
   target?: string
   field?: string
   csv?: boolean
+  /** Set when an admin was asked to connect and has not yet. */
+  waitingFor?: string
   /** A second preset, used when training is read from a course system and tool use is read after. */
   alsoAdapterId?: string
   alsoConnectionId?: string
@@ -266,6 +268,13 @@ export interface ChainCost {
   training: number
 }
 
+/** One line of what the investment costs. Licenses and usage name a source. Training is typed in. */
+export interface InvestmentCostLine {
+  kind: "licenses" | "usage" | "training"
+  annual: number
+  sourceId?: string
+}
+
 export type ValueConversion =
   | { kind: "dollars" }
   | { kind: "none" }
@@ -278,6 +287,11 @@ export type ValueConversion =
       owner: string
       isDefault: boolean
       overrides: { at: string; note: string }[]
+      /** default: a labeled stand-in. pending: finance was asked. approved: finance signed it. */
+      approval?: "default" | "pending" | "approved"
+      /** File name of the note finance attached. */
+      document?: string
+      financeEmail?: string
     }
 
 export interface ChainNode {
@@ -316,8 +330,10 @@ export interface ChainNode {
   asOf?: string
   /** Investment vendor, when it differs from the tool name. */
   vendor?: string
-  /** Annual contract cost in dollars. */
+  /** Annual contract cost in dollars. The sum of costLines when those are set. */
   annualCost?: number
+  /** Licenses, usage, and training, each with its source. */
+  costLines?: InvestmentCostLine[]
   /** Seats on the contract. */
   seats?: number
   /** Planned check-in channel. */
@@ -392,6 +408,8 @@ export interface Study {
   agentOnTeams?: boolean
   /** The agent block is the only Use block. Rollout groups do not get their own. */
   agentUseOnly?: boolean
+  /** Set when this draft was opened to design a template. Save files it in this gallery tab. */
+  templateCategory?: string
   tool: string
   summary: string
   population: string

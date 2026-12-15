@@ -210,7 +210,6 @@ function WorkspaceInner({
             }}
           >
             <h2 id="template-save-title" className="font-semibold">Save as template</h2>
-            <p className="text-sm">The chain is saved for this workspace. Measurement rows and people names stay on the study.</p>
             <label className="field">
               <span>Template name</span>
               <input className="input" value={templateName} onChange={(event) => setTemplateName(event.target.value)} required />

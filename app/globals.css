@@ -2631,6 +2631,43 @@ fieldset.stack {
   box-shadow: inset 0 0 0 1px #111;
 }
 
+.template-card.template-card-new {
+  border-style: dashed;
+  color: var(--color-muted);
+}
+
+button.template-card.template-card-new {
+  cursor: pointer;
+}
+
+.template-rename {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 650;
+  color: inherit;
+}
+
+.template-card-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  align-items: flex-start;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.template-card.template-card-new button {
+  cursor: pointer;
+}
+
 .template-mini {
   display: flex;
   flex-wrap: wrap;

@@ -622,6 +622,7 @@ function buildDemo(input: DemoInput): Study {
         date: (study.design.lockedAt ?? study.design.rolloutDate).slice(0, 10),
         owner: rate.owner,
         isDefault: false,
+        approval: "approved",
         overrides: [],
       }
     }

@@ -5,10 +5,29 @@ export const DEFAULT_RENEWAL_LEAD_DAYS = 90
 export const DEFAULT_STREAM_RETENTION_WEEKS = 52
 export const BENCHMARK_MIN_COMPANIES = 5
 
+export interface SeatContract {
+  pricePerSeatMonth: number
+  seats: number
+  startDate: string
+  renewalDate: string
+  fileName: string | null
+}
+
+export interface WarehouseLink {
+  account: string
+  role: string
+  table: string
+}
+
 export interface Connection {
   connected: boolean
   connectedAt: string | null
   address: string | null
+  /** Admin who was asked to finish the connection. */
+  waitingFor: string | null
+  waitingEmail: string | null
+  contract: SeatContract | null
+  warehouse: WarehouseLink | null
 }
 
 export interface WorkspaceTeam {
@@ -123,6 +142,20 @@ export interface Workspace {
   contributeBenchmarks: boolean
   /** Chains saved from a draft or an ended study. No measurement rows and no people names. */
   templates: SavedTemplate[]
+  /** Tabs added from the template gallery. */
+  templateCategories: { id: string; label: string }[]
+  /** Named templates created inside a gallery tab. They copy that tab's rollout. */
+  customTemplates: CustomTemplate[]
+  /** Display names for the built-in gallery cards. */
+  templateLabels: Record<string, string>
+}
+
+export interface CustomTemplate {
+  id: string
+  name: string
+  blurb: string
+  category: string
+  baseId: string
 }
 
 /** A chain the workspace can start again. People are renamed Team A, Team B, and so on. */
@@ -140,6 +173,20 @@ export interface SavedTemplate {
   nodes: { key: string; kind: ChainNodeKind; title: string; x: number; y: number; teamKey?: string; metricId?: string }[]
   edges: { from: string; to: string; rationale?: string }[]
   groups: { title: string; childKeys: string[]; collapsed: boolean; x: number; y: number; width: number; height: number }[]
+  /** Gallery tab this chain was designed in. */
+  category?: string
+}
+
+export function fillConnection(partial: Partial<Connection> & Pick<Connection, "connected" | "connectedAt" | "address">): Connection {
+  return {
+    connected: partial.connected,
+    connectedAt: partial.connectedAt,
+    address: partial.address,
+    waitingFor: partial.waitingFor ?? null,
+    waitingEmail: partial.waitingEmail ?? null,
+    contract: partial.contract ?? null,
+    warehouse: partial.warehouse ?? null,
+  }
 }
 
 export function defaultWorkspace(): Workspace {
@@ -157,6 +204,9 @@ export function defaultWorkspace(): Workspace {
     benchmarkPeers: [],
     contributeBenchmarks: true,
     templates: [],
+    templateCategories: [],
+    customTemplates: [],
+    templateLabels: {},
   }
 }
 
@@ -168,10 +218,32 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
   const connections: Record<string, Connection> = {}
   for (const [id, row] of Object.entries(value?.connections ?? {})) {
     if (!row || typeof row !== "object") continue
+    const contract = row.contract
+    const warehouse = row.warehouse
     connections[id] = {
       connected: row.connected === true,
       connectedAt: typeof row.connectedAt === "string" ? row.connectedAt : null,
       address: typeof row.address === "string" ? row.address : null,
+      waitingFor: typeof row.waitingFor === "string" ? row.waitingFor : null,
+      waitingEmail: typeof row.waitingEmail === "string" ? row.waitingEmail : null,
+      contract:
+        contract && typeof contract === "object" && Number(contract.pricePerSeatMonth) > 0
+          ? {
+              pricePerSeatMonth: Number(contract.pricePerSeatMonth),
+              seats: Math.max(0, Math.round(Number(contract.seats) || 0)),
+              startDate: typeof contract.startDate === "string" ? contract.startDate : "",
+              renewalDate: typeof contract.renewalDate === "string" ? contract.renewalDate : "",
+              fileName: typeof contract.fileName === "string" ? contract.fileName : null,
+            }
+          : null,
+      warehouse:
+        warehouse && typeof warehouse === "object" && typeof warehouse.account === "string"
+          ? {
+              account: warehouse.account,
+              role: typeof warehouse.role === "string" ? warehouse.role : "",
+              table: typeof warehouse.table === "string" ? warehouse.table : "",
+            }
+          : null,
     }
   }
   return {
@@ -194,6 +266,18 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
     benchmarkPeers: Array.isArray(value?.benchmarkPeers) ? value.benchmarkPeers : base.benchmarkPeers,
     contributeBenchmarks: value?.contributeBenchmarks !== false,
     templates: Array.isArray(value?.templates) ? value.templates.filter((item) => item && typeof item.id === "string" && typeof item.name === "string") : [],
+    templateCategories: Array.isArray(value?.templateCategories)
+      ? value.templateCategories.filter((item) => item && typeof item.id === "string" && typeof item.label === "string").map((item) => ({ id: item.id, label: item.label }))
+      : [],
+    customTemplates: Array.isArray(value?.customTemplates)
+      ? value.customTemplates
+          .filter((item) => item && typeof item.id === "string" && typeof item.name === "string" && typeof item.baseId === "string" && typeof item.category === "string")
+          .map((item) => ({ id: item.id, name: item.name, blurb: typeof item.blurb === "string" ? item.blurb : "", category: item.category, baseId: item.baseId }))
+      : [],
+    templateLabels:
+      value?.templateLabels && typeof value.templateLabels === "object"
+        ? Object.fromEntries(Object.entries(value.templateLabels).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].trim().length > 0))
+        : {},
   }
 }
 

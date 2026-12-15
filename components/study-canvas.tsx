@@ -202,8 +202,7 @@ function LayerNode({ data }: { data: LayerNodeData }) {
 const nodeTypes = { layer: LayerNode, frame: GroupFrame }
 const MemoNodeInspector = memo(NodeInspector)
 
-function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], _mode: CanvasMode): Edge {
-  // Evidence and rationale live on Read (the report), not as edge labels on the Live canvas.
+function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number]): Edge {
   return {
     id: edge.id,
     source: edge.from,
@@ -316,7 +315,7 @@ function CanvasBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once
     [],
   )
-  const initialEdges = useMemo(() => canvasEdges(graph).map((edge) => toFlowEdge(edge, mode)), [])
+  const initialEdges = useMemo(() => canvasEdges(graph).map((edge) => toFlowEdge(edge)), [])
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
   nodesRef.current = nodes
@@ -391,7 +390,7 @@ function CanvasBoard({
       }
     })
     setNodes([...frames, ...visible] as Node[])
-    setEdges(groupEdges(graph).map((edge) => toFlowEdge(edge, mode)))
+    setEdges(groupEdges(graph).map((edge) => toFlowEdge(edge)))
   }, [graph, mode, study, report, locked, setNodes, setEdges, editing])
 
   useEffect(() => {

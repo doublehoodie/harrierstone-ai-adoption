@@ -337,6 +337,10 @@ export function buildDemoWorkspace(existing?: Partial<Workspace>, studies: Study
     privacyFloor: existing?.privacyFloor ?? 5,
     practicalEffectPct: existing?.practicalEffectPct ?? 10,
     connections: existing?.connections ?? {},
+    templates: existing?.templates ?? [],
+    templateCategories: existing?.templateCategories ?? [],
+    customTemplates: existing?.customTemplates ?? [],
+    templateLabels: existing?.templateLabels ?? {},
   }
 }
 

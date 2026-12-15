@@ -4,9 +4,14 @@ import Link from "next/link"
 import { useEffect, useRef, useState, useActionState } from "react"
 import {
   acceptRole,
+  applyDefaultValueRate,
+  approveValueRate,
+  askSomeoneToConnect,
   connectNodeSource,
   launchPulse,
   markNotice,
+  quoteValueRate,
+  requestFinanceRate,
   saveInspector,
   saveLink,
   setCustomRole,
@@ -23,9 +28,11 @@ import { NoticeBody } from "@/components/notice"
 import { OntologyFullView, RoleMatchView } from "@/components/role-match"
 import { Status, UploadButton, useRunner } from "@/components/use-runner"
 import { CONDITION_ITEMS, conditionQuestion, layerLabel } from "@/lib/chain"
+import { sourceAdapter } from "@/lib/connectors"
+import { approvalLabel, costLineAnnual, costLineSource, rateSuggestions, totalAnnual, weeklyFromAnnual } from "@/lib/cost-value"
 import { addDays, isPre, shortDate } from "@/lib/dates"
 import { formatMoney, formatValue } from "@/lib/format"
-import { connectSpec, sourceChoices, sourceFaceLabel, sourceOptionLabel, sourceValue } from "@/lib/node-source"
+import { sourceChoices, sourceFaceLabel, sourceOptionLabel, sourceValue } from "@/lib/node-source"
 import { roleBalance, teamSlots } from "@/lib/org"
 import type { Occupation } from "@/lib/ontology"
 import { weekCounts } from "@/lib/progress"
@@ -184,20 +191,24 @@ function InvestmentSetup({
   save: (field: string, value: string) => void
 }) {
   const locked = study.design.locked
+  const annual = totalAnnual(node)
+  const rows: [string, string][] = [
+    ["Tool", node.tool || study.tool],
+    ["Vendor", node.vendor || "Not set"],
+    ["Investment type", study.investmentKind],
+    ["Licenses", moneyLine(node, "licenses")],
+    ["Usage", moneyLine(node, "usage")],
+    ["Training and setup", moneyLine(node, "training")],
+    ["Per year", formatMoney(annual)],
+    ["Per week", formatMoney(weeklyFromAnnual(annual))],
+    ["Seats", node.seats != null ? String(node.seats) : "Not set"],
+    ["Owner", study.owner],
+    ["Go-live date", shortDate(study.design.rolloutDate)],
+  ]
   if (locked) {
     return (
       <>
-        <Facts
-          rows={[
-            ["Tool", node.tool || study.tool],
-            ["Vendor", node.vendor || "Not set"],
-            ["Investment type", study.investmentKind],
-            ["Annual cost", node.annualCost != null ? formatMoney(node.annualCost) : "Not set"],
-            ["Seats", node.seats != null ? String(node.seats) : "Not set"],
-            ["Owner", study.owner],
-            ["Go-live date", shortDate(study.design.rolloutDate)],
-          ]}
-        />
+        <Facts rows={rows} />
         <RoleBalance study={study} />
       </>
     )
@@ -216,7 +227,7 @@ function InvestmentSetup({
         </select>
         {saved === "investmentKind" && <Saved />}
       </label>
-      <BlurField label="Annual cost" value={node.annualCost != null ? String(node.annualCost) : ""} type="number" saved={saved === "annualCost"} disabled={pending} onSave={(value) => save("annualCost", value)} />
+      <CostLines node={node} pending={pending} saved={saved} save={save} />
       <BlurField label="Seats" value={node.seats != null ? String(node.seats) : ""} type="number" saved={saved === "seats"} disabled={pending} onSave={(value) => save("seats", value)} />
       <BlurField label="Owner" value={study.owner} saved={saved === "owner"} disabled={pending} onSave={(value) => save("owner", value)} />
       <label className="field">
@@ -228,6 +239,48 @@ function InvestmentSetup({
       </label>
       <RoleBalance study={study} />
     </>
+  )
+}
+
+function moneyLine(node: ChainNode, kind: "licenses" | "usage" | "training"): string {
+  const amount = costLineAnnual(node, kind)
+  const sourceId = costLineSource(node, kind)
+  const source = sourceId ? sourceOptionLabel(sourceId) : kind === "training" ? "Entered" : "No source"
+  return `${amount ? formatMoney(amount) : "Not set"}. ${source}`
+}
+
+function CostLines({
+  node,
+  pending,
+  saved,
+  save,
+}: {
+  node: ChainNode
+  pending: boolean
+  saved: string | null
+  save: (field: string, value: string) => void
+}) {
+  const annual = totalAnnual(node)
+  const lines = [
+    ["licenses", "Licenses", "licenseAnnual"],
+    ["usage", "Usage", "usageAnnual"],
+    ["training", "Training and setup", "trainingAnnual"],
+  ] as const
+  return (
+    <div className="stack">
+      {lines.map(([kind, label, field]) => {
+        const amount = costLineAnnual(node, kind)
+        const sourceId = costLineSource(node, kind)
+        return (
+          <div key={kind} className="stack" style={{ gap: "0.15rem" }}>
+            <BlurField label={label} value={amount ? String(amount) : ""} type="number" saved={saved === field} disabled={pending} onSave={(value) => save(field, value)} />
+            <p className="text-sm text-muted">{sourceId ? sourceOptionLabel(sourceId) : kind === "training" ? "Entered on this study" : "No source"}</p>
+          </div>
+        )
+      })}
+      <p className="text-sm">{formatMoney(annual)} per year</p>
+      <p className="text-sm">{formatMoney(weeklyFromAnnual(annual))} per week</p>
+    </div>
   )
 }
 
@@ -750,14 +803,24 @@ function ValueSetup({ study, node }: { study: Study; node: ChainNode }) {
   const [state, action, pending] = useActionState(setValueConversion, null)
   const { run, pending: joinPending } = useRunner()
   const rate = conversion.kind === "rate" ? conversion : null
+  const metricId = node.metricId ?? study.primaryMetricId ?? ""
+  const [financeName, setFinanceName] = useState(rate?.owner ?? "")
+  const [financeEmail, setFinanceEmail] = useState(rate?.financeEmail ?? "")
+  const [documentName, setDocumentName] = useState(rate?.document ?? "")
+  const [budget, setBudget] = useState("")
+  const [tickets, setTickets] = useState("")
+  const [dealSize, setDealSize] = useState("")
+  const [margin, setMargin] = useState("")
+  const suggestions = rateSuggestions(study.functionId)
+  const status = rate ? approvalLabel(rate) ?? "Not yet approved" : null
   return (
     <form action={action} className="stack">
       <InfoButton
         label="Value rules"
-        lines={["A rate comes from you, with a source and an owner.", "Values add into a total only when marked as not overlapping."]}
+        lines={["A rate can start as a labeled default. Finance approves it, or changes it.", "Values add into a total only when marked as not overlapping."]}
       />
       <input type="hidden" name="id" value={study.id} />
-      <input type="hidden" name="metricId" value={node.metricId ?? study.primaryMetricId ?? ""} />
+      <input type="hidden" name="metricId" value={metricId} />
       <label className="field">
         <span>How value is read</span>
         <select className="input" name="kind" defaultValue={conversion.kind}>
@@ -766,6 +829,48 @@ function ValueSetup({ study, node }: { study: Study; node: ChainNode }) {
           <option value="rate">Convert with a rate you supply</option>
         </select>
       </label>
+      {suggestions.map((item) => (
+        <div key={item.id} className="stack" style={{ gap: "0.25rem" }}>
+          <p className="text-sm">
+            <strong>{item.label}.</strong> {item.detail}
+          </p>
+          {item.id === "hour" && (
+            <button type="button" className="btn btn-ghost" disabled={pending || joinPending} onClick={() => run(() => applyDefaultValueRate(study.id, metricId))}>
+              Use this default
+            </button>
+          )}
+          {item.id === "ticket" && (
+            <div className="grid-2">
+              <label className="field">
+                <span>Support budget</span>
+                <input className="input" type="number" min={0} value={budget} onChange={(event) => setBudget(event.target.value)} />
+              </label>
+              <label className="field">
+                <span>Tickets</span>
+                <input className="input" type="number" min={1} value={tickets} onChange={(event) => setTickets(event.target.value)} />
+              </label>
+              <button type="button" className="btn btn-ghost" disabled={pending || joinPending} onClick={() => run(() => quoteValueRate(study.id, metricId, "ticket", budget, tickets))}>
+                Use this suggestion
+              </button>
+            </div>
+          )}
+          {item.id === "deal" && (
+            <div className="grid-2">
+              <label className="field">
+                <span>Average deal size</span>
+                <input className="input" type="number" min={0} value={dealSize} onChange={(event) => setDealSize(event.target.value)} />
+              </label>
+              <label className="field">
+                <span>Margin percent</span>
+                <input className="input" type="number" min={1} max={100} value={margin} onChange={(event) => setMargin(event.target.value)} />
+              </label>
+              <button type="button" className="btn btn-ghost" disabled={pending || joinPending} onClick={() => run(() => quoteValueRate(study.id, metricId, "deal", dealSize, margin))}>
+                Use this suggestion
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
       <div className="grid-2">
         <label className="field">
           <span>Rate amount</span>
@@ -787,6 +892,28 @@ function ValueSetup({ study, node }: { study: Study; node: ChainNode }) {
           <span>Date</span>
           <input className="input" name="date" type="date" defaultValue={rate?.date?.slice(0, 10) ?? ""} />
         </label>
+      </div>
+      {status && <p className="text-sm">{status}</p>}
+      <div className="stack">
+        <p className="kicker">Request from finance</p>
+        <label className="field">
+          <span>Finance owner</span>
+          <input className="input" value={financeName} onChange={(event) => setFinanceName(event.target.value)} />
+        </label>
+        <label className="field">
+          <span>Email</span>
+          <input className="input" type="email" value={financeEmail} onChange={(event) => setFinanceEmail(event.target.value)} />
+        </label>
+        <button type="button" className="btn btn-ghost" disabled={pending || joinPending} onClick={() => run(() => requestFinanceRate(study.id, metricId, financeName, financeEmail))}>
+          Send the request
+        </button>
+        <label className="field">
+          <span>Source document</span>
+          <input className="input" value={documentName} onChange={(event) => setDocumentName(event.target.value)} />
+        </label>
+        <button type="button" className="btn" disabled={pending || joinPending || !rate} onClick={() => run(() => approveValueRate(study.id, metricId, documentName))}>
+          Approve
+        </button>
       </div>
       {node.metricId !== study.primaryMetricId && study.design.locked && <p className="text-sm">{node.joinsValueTotal ? "Included in a total" : "Not included in a total"}</p>}
       {node.metricId !== study.primaryMetricId && !study.design.locked && (
@@ -860,28 +987,23 @@ function SourceBlock({
     setPendingId(adapterId)
   }, [node.source])
   function choose(id: string) {
-    if (study.demo) {
-      setDraft(id)
-      save("source", id)
-      return
-    }
     if (!id) {
       save("source", "")
       return
     }
-    const choice = options.find((item) => item.id === id)
-    if (!choice || choice.csv) {
+    const source = sourceAdapter(id)
+    const connected = connections[id]?.connected === true
+    if (source && connected && source.method !== "contract" && source.method !== "warehouse" && source.method !== "file") {
+      setDraft(id)
       save("source", id)
       return
     }
-    const spec = connectSpec(id)
-    const connected = connections[id]?.connected
-    const same = node.source?.adapterId === id
-    if (connected && (!spec.targetLabel || (same && node.source?.target))) {
-      if (!same) save("source", id)
+    if (source) {
+      setPendingId(id)
       return
     }
-    setPendingId(id)
+    setDraft(id)
+    save("source", id)
   }
   return (
     <section className="stack">
@@ -917,9 +1039,6 @@ function SourceBlock({
           studyId={study.id}
           nodeId={node.id}
           adapterId={pendingId}
-          account={connections[pendingId]?.address ?? ""}
-          connected={connections[pendingId]?.connected === true}
-          target={node.source?.adapterId === pendingId ? (node.source.target ?? "") : ""}
           pending={pending}
           onClose={() => setPendingId(null)}
           run={run}
@@ -1121,9 +1240,6 @@ function ConnectDialog({
   studyId,
   nodeId,
   adapterId,
-  account: initialAccount,
-  connected,
-  target: initialTarget,
   pending,
   onClose,
   run,
@@ -1131,17 +1247,40 @@ function ConnectDialog({
   studyId: string
   nodeId: string
   adapterId: string
-  account: string
-  connected: boolean
-  target: string
   pending: boolean
   onClose: () => void
   run: (work: () => Promise<{ ok: true; warnings?: string[] } | { ok: false; error: string } | void>) => void
 }) {
-  const spec = connectSpec(adapterId)
-  const [account, setAccount] = useState(initialAccount)
+  const source = sourceAdapter(adapterId)
+  const method = source?.method ?? "admin-key"
   const [credential, setCredential] = useState("")
-  const [target, setTarget] = useState(initialTarget)
+  const [price, setPrice] = useState("")
+  const [seats, setSeats] = useState("")
+  const [startDate, setStartDate] = useState("")
+  const [renewalDate, setRenewalDate] = useState("")
+  const [fileName, setFileName] = useState("")
+  const [warehouseAccount, setWarehouseAccount] = useState("")
+  const [warehouseRole, setWarehouseRole] = useState("")
+  const [warehouseTable, setWarehouseTable] = useState("")
+  const [adminName, setAdminName] = useState("")
+  const [adminEmail, setAdminEmail] = useState("")
+  function submit() {
+    run(async () => {
+      const result = await connectNodeSource(studyId, nodeId, adapterId, {
+        credential,
+        pricePerSeatMonth: price,
+        seats,
+        startDate,
+        renewalDate,
+        fileName,
+        warehouseAccount,
+        warehouseRole,
+        warehouseTable,
+      })
+      if (result.ok) onClose()
+      return result
+    })
+  }
   return (
     <div className="confirm-backdrop" role="presentation">
       <form
@@ -1151,39 +1290,122 @@ function ConnectDialog({
         aria-labelledby="connect-title"
         onSubmit={(event) => {
           event.preventDefault()
-          run(async () => {
-            const result = await connectNodeSource(studyId, nodeId, adapterId, account, credential, target)
-            if (result.ok) onClose()
-            return result
-          })
+          submit()
         }}
       >
         <h2 id="connect-title" className="font-semibold">
           Connect {sourceOptionLabel(adapterId)}
         </h2>
-        <p className="text-sm text-muted">Weeks arrive by CSV until this source pulls automatically.</p>
-        <label className="field">
-          <span>{spec.accountLabel}</span>
-          <input className="input" value={account} disabled={pending || connected} onChange={(event) => setAccount(event.target.value)} />
-        </label>
-        <label className="field">
-          <span>{spec.credentialLabel}</span>
-          <input className="input" type="password" value={credential} disabled={pending} autoComplete="off" onChange={(event) => setCredential(event.target.value)} />
-        </label>
-        {spec.targetLabel && (
-          <label className="field">
-            <span>{spec.targetLabel}</span>
-            <input className="input" value={target} placeholder={spec.targetPlaceholder} disabled={pending} onChange={(event) => setTarget(event.target.value)} />
-          </label>
+        {method === "sign-in" && (
+          <>
+            <p className="text-sm">
+              Read-only access: {source?.access} An admin with the {source?.adminRole} role signs in. This demo records the connection.
+            </p>
+            <button className="btn" type="submit" disabled={pending}>
+              Sign in with {source?.provider ?? sourceOptionLabel(adapterId)}
+            </button>
+          </>
         )}
-        <div className="row">
-          <button className="btn" type="submit" disabled={pending}>
-            Connect
-          </button>
-          <button className="btn btn-ghost" type="button" onClick={onClose}>
-            Cancel
+        {method === "admin-key" && (
+          <>
+            <p className="text-sm">Where to find it: {source?.keyHint}</p>
+            <p className="text-sm">Read-only. The key cannot change data.</p>
+            <label className="field">
+              <span>Key</span>
+              <input className="input" type="password" value={credential} disabled={pending} autoComplete="off" onChange={(event) => setCredential(event.target.value)} />
+            </label>
+            <button className="btn" type="submit" disabled={pending}>
+              Connect
+            </button>
+          </>
+        )}
+        {method === "contract" && (
+          <>
+            <label className="field">
+              <span>Price per seat per month</span>
+              <input className="input" type="number" min={0} step="0.01" value={price} disabled={pending} onChange={(event) => setPrice(event.target.value)} />
+            </label>
+            <label className="field">
+              <span>Seats</span>
+              <input className="input" type="number" min={1} value={seats} disabled={pending} onChange={(event) => setSeats(event.target.value)} />
+            </label>
+            <label className="field">
+              <span>Start date</span>
+              <input className="input" type="date" value={startDate} disabled={pending} onChange={(event) => setStartDate(event.target.value)} />
+            </label>
+            <label className="field">
+              <span>Renewal date</span>
+              <input className="input" type="date" value={renewalDate} disabled={pending} onChange={(event) => setRenewalDate(event.target.value)} />
+            </label>
+            <label className="field">
+              <span>Contract or invoice</span>
+              <input
+                className="input"
+                type="file"
+                disabled={pending}
+                onChange={(event) => setFileName(event.target.files?.[0]?.name ?? "")}
+              />
+            </label>
+            <button className="btn" type="submit" disabled={pending}>
+              Save contract
+            </button>
+          </>
+        )}
+        {method === "warehouse" && (
+          <>
+            <label className="field">
+              <span>Account</span>
+              <input className="input" value={warehouseAccount} disabled={pending} onChange={(event) => setWarehouseAccount(event.target.value)} />
+            </label>
+            <label className="field">
+              <span>Read-only role</span>
+              <input className="input" value={warehouseRole} disabled={pending} onChange={(event) => setWarehouseRole(event.target.value)} />
+            </label>
+            <label className="field">
+              <span>Table</span>
+              <input className="input" value={warehouseTable} disabled={pending} onChange={(event) => setWarehouseTable(event.target.value)} />
+            </label>
+            <button className="btn" type="submit" disabled={pending}>
+              Connect
+            </button>
+          </>
+        )}
+        {method === "file" && (
+          <>
+            <p className="text-sm">Upload a CSV now. Sending a file to a shared folder each week comes later.</p>
+            <button className="btn" type="submit" disabled={pending}>
+              Use a file
+            </button>
+          </>
+        )}
+        <div className="stack">
+          <p className="kicker">Ask someone else to connect</p>
+          <label className="field">
+            <span>Admin name</span>
+            <input className="input" value={adminName} disabled={pending} onChange={(event) => setAdminName(event.target.value)} />
+          </label>
+          <label className="field">
+            <span>Email</span>
+            <input className="input" type="email" value={adminEmail} disabled={pending} onChange={(event) => setAdminEmail(event.target.value)} />
+          </label>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              run(async () => {
+                const result = await askSomeoneToConnect(studyId, nodeId, adapterId, adminName, adminEmail)
+                if (result.ok) onClose()
+                return result
+              })
+            }
+          >
+            Send a link
           </button>
         </div>
+        <button className="btn btn-ghost" type="button" onClick={onClose}>
+          Cancel
+        </button>
       </form>
     </div>
   )

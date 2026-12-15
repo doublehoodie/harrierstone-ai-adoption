@@ -86,7 +86,11 @@ export default async function NewStudyPage({ searchParams }: { searchParams: Pro
             functionId: item.functionId,
             investmentKind: item.investmentKind,
             question: item.question,
+            category: item.category,
           }))}
+          customTemplates={workspace.customTemplates}
+          categories={workspace.templateCategories}
+          labels={workspace.templateLabels}
         />
       </div>
     </div>

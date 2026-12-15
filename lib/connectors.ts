@@ -1,5 +1,8 @@
 export type SourceCategory = "usage" | "outcomes" | "spend" | "existing" | "org" | "mcp"
 
+/** How a company connects this source. The dialog shows only this method's fields. */
+export type ConnectMethod = "sign-in" | "admin-key" | "contract" | "warehouse" | "file"
+
 export interface SourceAdapter {
   id: string
   name: string
@@ -13,9 +16,16 @@ export interface SourceAdapter {
   access?: string
   /** The only row this source is allowed to write. */
   writes?: string
+  method: ConnectMethod
+  /** Sign-in button reads "Sign in with {provider}". */
+  provider?: string
+  /** Admin role the sign-in note names. */
+  adminRole?: string
+  /** Where an admin key is copied from. */
+  keyHint?: string
 }
 
-export const SOURCES: SourceAdapter[] = [
+const SOURCE_LIST: Omit<SourceAdapter, "method" | "provider" | "adminRole" | "keyHint">[] = [
   { id: "csv-org", name: "Org CSV", category: "org", mode: "csv", note: "Title, team, and headcount. Names and emails are discarded." },
   { id: "csv-usage", name: "Usage CSV", category: "usage", mode: "csv", note: "Who (team), how often, how broadly, and seat or token cost." },
   {
@@ -351,6 +361,126 @@ export const SOURCES: SourceAdapter[] = [
   },
   { id: "csv-spend", name: "Spend CSV", category: "spend", mode: "csv", note: "Seat cost, token cost, or a category column." },
   {
+    id: "openai-api",
+    name: "OpenAI API",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Token cost from the API.",
+    button: "Connect OpenAI",
+    access: "A read-only admin key for usage and cost.",
+    writes: "Spend on the same week: token cost.",
+  },
+  {
+    id: "anthropic-api",
+    name: "Anthropic API",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Token cost from the API.",
+    button: "Connect Anthropic",
+    access: "A read-only admin key for usage and cost.",
+    writes: "Spend on the same week: token cost.",
+  },
+  {
+    id: "cursor-seats",
+    name: "Cursor seats",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Seat license for Cursor.",
+    button: "Connect Cursor seats",
+    access: "The seat contract: price, seats, and renewal.",
+    writes: "License cost for the year.",
+  },
+  {
+    id: "zylo",
+    name: "Zylo",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Software spend already tracked.",
+    button: "Connect Zylo",
+    access: "Read-only access to software spend.",
+    writes: "License cost for the year.",
+  },
+  {
+    id: "productiv",
+    name: "Productiv",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Software spend already tracked.",
+    button: "Connect Productiv",
+    access: "Read-only access to software spend.",
+    writes: "License cost for the year.",
+  },
+  {
+    id: "workday-financials",
+    name: "Workday Financials",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Accounting record of the spend.",
+    button: "Connect Workday Financials",
+    access: "Read-only access to the software spend account.",
+    writes: "License cost for the year.",
+  },
+  {
+    id: "aws",
+    name: "AWS",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Cloud bill.",
+    button: "Connect AWS",
+    access: "Read-only access to cost and usage.",
+    writes: "Usage cost for the year.",
+  },
+  {
+    id: "azure",
+    name: "Azure",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Cloud bill.",
+    button: "Connect Azure",
+    access: "Read-only access to the Azure cost export.",
+    writes: "Usage cost for the year.",
+  },
+  {
+    id: "gcp-billing",
+    name: "Google Cloud billing export",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Cloud bill.",
+    button: "Connect Google Cloud",
+    access: "Read-only access to the billing export.",
+    writes: "Usage cost for the year.",
+  },
+  {
+    id: "snowflake",
+    name: "Snowflake",
+    category: "spend",
+    mode: "unconfigured",
+    note: "A table that already holds the cost.",
+    button: "Connect Snowflake",
+    access: "A read-only role on the cost table.",
+    writes: "The cost rows in that table.",
+  },
+  {
+    id: "bigquery",
+    name: "BigQuery",
+    category: "spend",
+    mode: "unconfigured",
+    note: "A table that already holds the cost.",
+    button: "Connect BigQuery",
+    access: "A read-only role on the cost table.",
+    writes: "The cost rows in that table.",
+  },
+  {
+    id: "databricks",
+    name: "Databricks",
+    category: "spend",
+    mode: "unconfigured",
+    note: "A table that already holds the cost.",
+    button: "Connect Databricks",
+    access: "A read-only role on the cost table.",
+    writes: "The cost rows in that table.",
+  },
+  {
     id: "billing",
     name: "Provider billing",
     category: "spend",
@@ -401,6 +531,46 @@ export const SOURCES: SourceAdapter[] = [
     writes: "Whichever you choose: usage, outcomes, or spend, as a team-week row.",
   },
 ]
+
+const SIGN_IN: Record<string, { provider: string; adminRole: string }> = {
+  github: { provider: "GitHub", adminRole: "Organization owner" },
+  salesforce: { provider: "Salesforce", adminRole: "Salesforce admin" },
+  "salesforce-service": { provider: "Salesforce", adminRole: "Salesforce admin" },
+  azure: { provider: "Microsoft", adminRole: "Billing administrator" },
+  "gcp-billing": { provider: "Google", adminRole: "Billing account admin" },
+}
+
+const CONTRACT = new Set(["chatgpt", "copilot-m365", "gemini", "github-copilot", "cursor-seats"])
+const WAREHOUSE = new Set(["snowflake", "bigquery", "databricks"])
+
+const KEY_HINT: Record<string, string> = {
+  "openai-api": "OpenAI platform, a read-only admin key.",
+  "anthropic-api": "Anthropic console, a read-only admin key.",
+  claude: "Anthropic console, a read-only admin key.",
+  "claude-code": "Anthropic console, a read-only admin key.",
+  cursor: "Cursor dashboard, a read-only admin API key.",
+  aws: "AWS billing console, a read-only cost and usage key.",
+  zylo: "Zylo admin, a read-only API key.",
+  productiv: "Productiv admin, a read-only API key.",
+  netsuite: "NetSuite, an integration role with read-only access.",
+  sap: "SAP, an integration role with read-only access.",
+  "workday-financials": "Workday, an integration role with read-only access.",
+}
+
+function attachMethod(source: Omit<SourceAdapter, "method" | "provider" | "adminRole" | "keyHint">): SourceAdapter {
+  if (source.mode === "csv" || source.id.startsWith("csv-")) return { ...source, method: "file" }
+  const sign = SIGN_IN[source.id]
+  if (sign) return { ...source, method: "sign-in", provider: sign.provider, adminRole: sign.adminRole }
+  if (CONTRACT.has(source.id)) return { ...source, method: "contract" }
+  if (WAREHOUSE.has(source.id)) return { ...source, method: "warehouse" }
+  return { ...source, method: "admin-key", keyHint: KEY_HINT[source.id] ?? source.access ?? "The admin console for this system." }
+}
+
+export const SOURCES: SourceAdapter[] = SOURCE_LIST.map(attachMethod)
+
+export function sourceAdapter(id: string): SourceAdapter | undefined {
+  return SOURCES.find((source) => source.id === id)
+}
 
 export const SOURCE_GROUPS: { id: SourceCategory; label: string }[] = [
   { id: "usage", label: "Admin usage" },

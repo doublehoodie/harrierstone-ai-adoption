@@ -13,7 +13,7 @@ import { applyGoLive, buildFollowUp, endStudyEarly, lockedDesignError, markAdded
 import { rolloutFinished } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
 import { addAgentNode, addNamedTeam, addOutcomeChoice, alignNodes, addGroup, duplicateSelection, groupBounds, mergePeople, moveTeamToArm, openGroup, placeInGroup, removeGroup, setOptionalBlock, splitGroup, splitPeople, type CanvasSnapshot } from "@/lib/canvas-edit"
-import { applyChainTemplate, applySavedTemplate, chainTemplate, serializeTemplate } from "@/lib/chain-templates"
+import { applyChainTemplate, applySavedTemplate, baseTemplateForCategory, chainTemplate, serializeTemplate } from "@/lib/chain-templates"
 import { applyStarter, isStudyQuestion } from "@/lib/starters"
 import { studyStatus } from "@/lib/status"
 import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
@@ -23,9 +23,10 @@ import { currentSession } from "@/lib/session"
 import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@/lib/kestrel-plan"
 import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
 import { getStudy, getWorkspace, removeStudy, resetDemos, saveStudy, saveWorkspace } from "@/lib/store"
-import { connectableSources } from "@/lib/connectors"
+import { connectableSources, sourceAdapter } from "@/lib/connectors"
+import { applyContractRenewal, attachCostSource, contractAnnual, dealRevenue, defaultRate, ticketCost, upsertCostLine, validEmail } from "@/lib/cost-value"
 import { connectSpec, sourceFromChoice, sourceOptionLabel } from "@/lib/node-source"
-import { investmentTeamIds, normalizeWorkspace } from "@/lib/workspace"
+import { fillConnection, investmentTeamIds, normalizeWorkspace, type Connection } from "@/lib/workspace"
 import { templateMetric, toMetric } from "@/lib/templates"
 import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type Metric, type SectionId, type Study, type StudyDesign } from "@/lib/types"
 
@@ -144,7 +145,8 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
   }
 
   const templateId = text(formData, "templateId")
-  const builtin = chainTemplate(templateId)
+  const customTemplate = workspace.customTemplates.find((item) => item.id === templateId)
+  const builtin = chainTemplate(templateId) ?? (customTemplate ? chainTemplate(customTemplate.baseId) : undefined)
   const savedTemplate = workspace.templates.find((item) => item.id === templateId)
   const chosenFunction = functionId ?? builtin?.functionId ?? study.functionId
   if (builtin) {
@@ -180,6 +182,68 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
 
   await saveStudy(study)
   redirect(`/studies/${study.id}/canvas`)
+}
+
+export async function addTemplateCategory(name: string): Promise<ActionResult & { id?: string }> {
+  const label = name.trim().slice(0, 40)
+  if (label.length < 2) return { ok: false, error: "Name the category." }
+  const workspace = await getWorkspace()
+  const id = `cat-${crypto.randomUUID().slice(0, 8)}`
+  workspace.templateCategories = [...workspace.templateCategories, { id, label }]
+  await saveWorkspace(workspace)
+  revalidatePath("/studies/new")
+  return { ok: true, id }
+}
+
+const TEMPLATE_TABS = ["most-used", "saved", "assistants", "coding", "agents", "writing", "analysis", "training"]
+
+function templateTabOk(workspace: { templateCategories: { id: string }[] }, category: string): boolean {
+  return TEMPLATE_TABS.includes(category) || workspace.templateCategories.some((item) => item.id === category)
+}
+
+/** Open a canvas in this tab. The template is saved only after the chain is designed. */
+export async function startTemplateDraft(category: string): Promise<ActionResult & { studyId?: string }> {
+  const workspace = await getWorkspace()
+  if (!templateTabOk(workspace, category)) return { ok: false, error: "Pick a category." }
+  const base = chainTemplate(baseTemplateForCategory(category))
+  if (!base) return { ok: false, error: "That category has no rollout to start from." }
+  const functionId = base.functionId ?? "engineering"
+  const tool = base.tools?.[0]?.name ?? "New tool"
+  const study = blankStudy({
+    company: workspace.company,
+    name: "New template",
+    functionId,
+    investmentKind: base.investmentKind,
+    tool,
+    population: "The people in this rollout",
+    owner: "Study owner",
+  })
+  study.templateCategory = category
+  applyChainTemplate(study, base, {
+    functionId,
+    tool,
+    connections: workspace.connections,
+    orgTeams: workspace.teams.filter((team) => team.functionId === functionId),
+  })
+  await saveStudy(study)
+  revalidatePath("/studies/new")
+  return { ok: true, studyId: study.id }
+}
+
+export async function renameTemplate(id: string, name: string): Promise<ActionResult> {
+  const label = name.trim().slice(0, 60)
+  if (label.length < 2) return { ok: false, error: "Name the template." }
+  const workspace = await getWorkspace()
+  const saved = workspace.templates.find((item) => item.id === id)
+  const custom = workspace.customTemplates.find((item) => item.id === id)
+  const builtin = chainTemplate(id)
+  if (saved) saved.name = label
+  else if (custom) custom.name = label
+  else if (builtin) workspace.templateLabels = { ...workspace.templateLabels, [id]: label }
+  else return { ok: false, error: "That template is no longer here." }
+  await saveWorkspace(workspace)
+  revalidatePath("/studies/new")
+  return { ok: true }
 }
 
 export async function updateSetup(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
@@ -685,40 +749,141 @@ export async function updateWorkspace(_prev: ActionResult | null, formData: Form
   return { ok: true }
 }
 
-export async function connectNodeSource(studyId: string, nodeId: string, adapterId: string, account: string, credential: string, target: string): Promise<ActionResult> {
+export interface ConnectFields {
+  account?: string
+  credential?: string
+  target?: string
+  pricePerSeatMonth?: string
+  seats?: string
+  startDate?: string
+  renewalDate?: string
+  fileName?: string
+  warehouseAccount?: string
+  warehouseRole?: string
+  warehouseTable?: string
+}
+
+export async function connectNodeSource(studyId: string, nodeId: string, adapterId: string, fields: ConnectFields = {}): Promise<ActionResult> {
   const blocked = await refuseGuest()
   if (blocked) return blocked
-  const known = connectableSources().some((source) => source.id === adapterId)
-  if (!known) return { ok: false, error: "That source is not available." }
+  const source = sourceAdapter(adapterId)
+  if (!source) return { ok: false, error: "That source is not available." }
   const spec = connectSpec(adapterId)
-  if (!account.trim()) return { ok: false, error: `Enter the ${spec.accountLabel.toLowerCase()}.` }
-  if (credential.trim().length < 8) return { ok: false, error: "Enter the key or sign-in for this account." }
-  if (spec.targetLabel && !target.trim()) return { ok: false, error: `Enter the ${spec.targetLabel.toLowerCase()}.` }
+  const account = fields.account?.trim() ?? ""
+  const credential = fields.credential?.trim() ?? ""
+  const target = fields.target?.trim() ?? ""
+  let address = account
+  let contract: Connection["contract"] = null
+  let warehouse: Connection["warehouse"] = null
+  let licenseAnnual: number | undefined
+  if (source.method === "sign-in") {
+    address = `Signed in with ${source.provider ?? source.name}`
+  } else if (source.method === "admin-key") {
+    if (credential.length < 8) return { ok: false, error: "Enter the key for this account." }
+    address = account || source.name
+  } else if (source.method === "contract") {
+    const price = Number(fields.pricePerSeatMonth)
+    const seats = Number(fields.seats)
+    const startDate = fields.startDate?.trim() ?? ""
+    const renewalDate = fields.renewalDate?.trim() ?? ""
+    if (!Number.isFinite(price) || price <= 0) return { ok: false, error: "Enter the price per seat per month." }
+    if (!Number.isFinite(seats) || seats <= 0) return { ok: false, error: "Enter the number of seats." }
+    if (!startDate || !renewalDate) return { ok: false, error: "Enter the start date and the renewal date." }
+    licenseAnnual = contractAnnual(price, seats)
+    address = `${Math.round(seats)} seats`
+    contract = {
+      pricePerSeatMonth: price,
+      seats: Math.round(seats),
+      startDate,
+      renewalDate,
+      fileName: fields.fileName?.trim() || null,
+    }
+  } else if (source.method === "warehouse") {
+    const warehouseAccount = fields.warehouseAccount?.trim() ?? ""
+    const role = fields.warehouseRole?.trim() ?? ""
+    const table = fields.warehouseTable?.trim() ?? ""
+    if (!warehouseAccount || !role || !table) return { ok: false, error: "Enter the account, the read-only role, and the table." }
+    address = warehouseAccount
+    warehouse = { account: warehouseAccount, role, table }
+  } else if (source.method === "file") {
+    address = "CSV"
+  } else if (spec.targetLabel && !target) {
+    return { ok: false, error: `Enter the ${spec.targetLabel.toLowerCase()}.` }
+  }
   const workspace = await getWorkspace()
   const previous = workspace.connections[adapterId]
-  workspace.connections[adapterId] = {
+  workspace.connections[adapterId] = fillConnection({
     connected: true,
     connectedAt: previous?.connectedAt ?? new Date().toISOString(),
-    address: account.trim(),
-  }
+    address,
+    waitingFor: null,
+    waitingEmail: null,
+    contract,
+    warehouse,
+  })
+  const saved = await edit(studyId, (study) => {
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    const prior = node.source
+    if (source.method === "file") {
+      node.source = { adapterId, csv: true, alsoAdapterId: prior?.alsoAdapterId, alsoConnectionId: prior?.alsoConnectionId }
+    } else if (prior?.alsoAdapterId === adapterId && prior.adapterId !== adapterId) {
+      node.source = { ...prior, alsoConnectionId: adapterId, waitingFor: undefined }
+    } else {
+      const next = sourceFromChoice(adapterId, target)
+      if (next && prior?.alsoAdapterId) {
+        next.alsoAdapterId = prior.alsoAdapterId
+        next.alsoConnectionId = prior.alsoConnectionId
+      }
+      if (next) next.waitingFor = undefined
+      node.source = next ?? undefined
+    }
+    const investment = node.kind === "investment" ? node : study.graph.nodes.find((item) => item.kind === "investment")
+    if (investment && licenseAnnual != null) attachCostSource(investment, adapterId, licenseAnnual)
+    else if (investment) attachCostSource(investment, adapterId)
+    if (contract) applyContractRenewal(workspace, study, contract.renewalDate, licenseAnnual ?? 0, contract.seats)
+    recordPostLiveChange(study, `Source on ${node.title} set to ${sourceOptionLabel(adapterId)}`)
+  })
+  await saveWorkspace(workspace)
+  refreshSettings()
+  return saved
+}
+
+/** Demo: record the request. The block shows Waiting for the admin's name. */
+export async function askSomeoneToConnect(studyId: string, nodeId: string, adapterId: string, name: string, email: string): Promise<ActionResult> {
+  const blocked = await refuseGuest()
+  if (blocked) return blocked
+  const source = sourceAdapter(adapterId)
+  if (!source) return { ok: false, error: "That source is not available." }
+  const person = name.trim()
+  if (person.length < 2) return { ok: false, error: "Name the admin." }
+  if (!validEmail(email)) return { ok: false, error: "Enter the admin's email." }
+  const workspace = await getWorkspace()
+  const previous = workspace.connections[adapterId]
+  workspace.connections[adapterId] = fillConnection({
+    connected: false,
+    connectedAt: previous?.connectedAt ?? null,
+    address: previous?.address ?? null,
+    waitingFor: person,
+    waitingEmail: email.trim(),
+    contract: previous?.contract ?? null,
+    warehouse: previous?.warehouse ?? null,
+  })
   await saveWorkspace(workspace)
   refreshSettings()
   return await edit(studyId, (study) => {
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId)
     if (!node) return { ok: false, error: "That node is not on the canvas." }
-    const previous = node.source
-    if (previous?.alsoAdapterId === adapterId && previous.adapterId !== adapterId) {
-      node.source = { ...previous, alsoConnectionId: adapterId }
-    } else {
-      const next = sourceFromChoice(adapterId, target)
-      if (next && previous?.alsoAdapterId) {
-        next.alsoAdapterId = previous.alsoAdapterId
-        next.alsoConnectionId = previous.alsoConnectionId
-      }
-      node.source = next ?? undefined
+    const prior = node.source
+    node.source = {
+      adapterId,
+      waitingFor: person,
+      alsoAdapterId: prior?.alsoAdapterId,
+      alsoConnectionId: prior?.alsoConnectionId,
     }
-    recordPostLiveChange(study, `Source on ${node.title} set to ${sourceOptionLabel(adapterId)}`)
+    recordPostLiveChange(study, `Asked ${person} to connect ${sourceOptionLabel(adapterId)}`)
   })
 }
 
@@ -728,11 +893,16 @@ export async function setConnection(sourceId: string, connected: boolean, addres
   const known = connectableSources().some((source) => source.id === sourceId)
   if (!known) return { ok: false, error: "That source is not available." }
   const workspace = await getWorkspace()
-  workspace.connections[sourceId] = {
+  const previous = workspace.connections[sourceId]
+  workspace.connections[sourceId] = fillConnection({
     connected,
     connectedAt: connected ? new Date().toISOString() : null,
-    address: connected ? (address?.trim() || workspace.connections[sourceId]?.address || null) : null,
-  }
+    address: connected ? (address?.trim() || previous?.address || null) : null,
+    waitingFor: connected ? null : (previous?.waitingFor ?? null),
+    waitingEmail: connected ? null : (previous?.waitingEmail ?? null),
+    contract: previous?.contract ?? null,
+    warehouse: previous?.warehouse ?? null,
+  })
   await saveWorkspace(workspace)
   refreshSettings()
   return { ok: true }
@@ -745,11 +915,15 @@ export async function setAllConnections(connected: boolean): Promise<ActionResul
   const now = new Date().toISOString()
   for (const source of connectableSources()) {
     const previous = workspace.connections[source.id]
-    workspace.connections[source.id] = {
+    workspace.connections[source.id] = fillConnection({
       connected,
       connectedAt: connected ? (previous?.connectedAt ?? now) : null,
       address: connected ? (previous?.address ?? null) : null,
-    }
+      waitingFor: connected ? null : (previous?.waitingFor ?? null),
+      waitingEmail: connected ? null : (previous?.waitingEmail ?? null),
+      contract: previous?.contract ?? null,
+      warehouse: previous?.warehouse ?? null,
+    })
   }
   await saveWorkspace(workspace)
   refreshSettings()
@@ -992,6 +1166,13 @@ export async function saveInspector(studyId: string, nodeId: string, field: stri
       const amount = Number(value)
       if (!Number.isFinite(amount) || amount < 0) return { ok: false, error: "Annual cost cannot be negative." }
       node.annualCost = amount
+      return
+    }
+    if ((field === "licenseAnnual" || field === "usageAnnual" || field === "trainingAnnual") && node.kind === "investment") {
+      const amount = Number(value)
+      if (!Number.isFinite(amount) || amount < 0) return { ok: false, error: "Cost cannot be negative." }
+      const kind = field === "licenseAnnual" ? "licenses" : field === "usageAnnual" ? "usage" : "training"
+      upsertCostLine(node, kind, amount)
       return
     }
     if (field === "seats" && node.kind === "investment") {
@@ -1515,7 +1696,9 @@ export async function saveChainTemplate(studyId: string, name: string): Promise<
   if (label.length < 2) return { ok: false, error: "Name the template." }
   if (!study.graph) refreshGraph(study)
   const workspace = await getWorkspace()
-  workspace.templates = [serializeTemplate(study, label), ...workspace.templates].slice(0, 24)
+  const saved = serializeTemplate(study, label)
+  saved.category = study.templateCategory || "saved"
+  workspace.templates = [saved, ...workspace.templates].slice(0, 24)
   await saveWorkspace(workspace)
   revalidatePath("/studies/new")
   return { ok: true }
@@ -1557,6 +1740,9 @@ export async function setValueConversion(_prev: ActionResult | null, formData: F
         date,
         owner,
         isDefault: false,
+        approval: "pending",
+        document: value.conversion?.kind === "rate" ? value.conversion.document : undefined,
+        financeEmail: value.conversion?.kind === "rate" ? value.conversion.financeEmail : undefined,
         overrides: value.conversion?.kind === "rate" ? value.conversion.overrides : [],
       }
       value.title = `$${amount} per ${unit}`
@@ -1564,6 +1750,89 @@ export async function setValueConversion(_prev: ActionResult | null, formData: F
       return
     }
     return { ok: false, error: "Unknown value conversion." }
+  })
+}
+
+function valueNode(study: Study, metricId: string) {
+  if (!study.graph) refreshGraph(study)
+  return (
+    study.graph.nodes.find((item) => item.kind === "value" && item.metricId === metricId) ??
+    study.graph.nodes.find((item) => item.kind === "value")
+  )
+}
+
+export async function applyDefaultValueRate(studyId: string, metricId: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    const value = valueNode(study, metricId)
+    if (!value) return { ok: false, error: "Value is missing from the chain." }
+    const rate = defaultRate(study.weeklyLoadedCost, todayISO())
+    if (!rate) return { ok: false, error: "Set loaded pay per person per week before using the default." }
+    value.conversion = rate
+    value.title = `$${rate.amount} per hour`
+    recordPostLiveChange(study, "Value uses the default loaded cost per hour")
+  })
+}
+
+export async function requestFinanceRate(studyId: string, metricId: string, name: string, email: string): Promise<ActionResult> {
+  const person = name.trim()
+  if (person.length < 2) return { ok: false, error: "Name the finance owner." }
+  if (!validEmail(email)) return { ok: false, error: "Enter the finance owner's email." }
+  return await edit(studyId, (study) => {
+    const value = valueNode(study, metricId)
+    if (!value || value.conversion?.kind !== "rate") return { ok: false, error: "Enter a rate before asking finance." }
+    value.conversion = {
+      ...value.conversion,
+      owner: person,
+      financeEmail: email.trim(),
+      isDefault: value.conversion.isDefault,
+      approval: "pending",
+    }
+    recordPostLiveChange(study, `Asked ${person} to approve the rate`)
+  })
+}
+
+export async function approveValueRate(studyId: string, metricId: string, document: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    const value = valueNode(study, metricId)
+    if (!value || value.conversion?.kind !== "rate") return { ok: false, error: "Enter a rate before approving it." }
+    if (!value.conversion.owner.trim()) return { ok: false, error: "Name the finance owner before approving." }
+    const date = todayISO()
+    value.conversion = {
+      ...value.conversion,
+      isDefault: false,
+      approval: "approved",
+      date,
+      document: document.trim() || value.conversion.document,
+    }
+    recordPostLiveChange(study, `Rate approved by ${value.conversion.owner}`)
+  })
+}
+
+export async function quoteValueRate(studyId: string, metricId: string, kind: "ticket" | "deal", left: string, right: string): Promise<ActionResult> {
+  const a = Number(left)
+  const b = Number(right)
+  const amount = kind === "ticket" ? ticketCost(a, b) : dealRevenue(a, b / 100)
+  if (amount == null) {
+    return { ok: false, error: kind === "ticket" ? "Enter the support budget and the ticket count." : "Enter the average deal size and a margin between 1 and 100." }
+  }
+  return await edit(studyId, (study) => {
+    const value = valueNode(study, metricId)
+    if (!value) return { ok: false, error: "Value is missing from the chain." }
+    const unit = kind === "ticket" ? "ticket" : "deal"
+    const source = kind === "ticket" ? "Support budget divided by tickets" : "Average deal size times margin"
+    value.conversion = {
+      kind: "rate",
+      amount,
+      unit,
+      source,
+      date: todayISO(),
+      owner: "",
+      isDefault: true,
+      approval: "default",
+      overrides: value.conversion?.kind === "rate" ? value.conversion.overrides : [],
+    }
+    value.title = `$${amount} per ${unit}`
+    recordPostLiveChange(study, `Value uses a ${source.toLowerCase()} suggestion`)
   })
 }
 

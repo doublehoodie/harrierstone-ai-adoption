@@ -1,3 +1,4 @@
+import { rateBlocksChain } from "./cost-value"
 import type { ChainEdge, ChainNode, InvestmentKind, Study, StudyGraph, UseThreshold } from "./types"
 
 /** Lowercase lead for mid-sentence use. Prefer modelHeading() when it starts a sentence or heading. */
@@ -81,27 +82,42 @@ const KIND_NAME: Record<ChainNode["kind"], string> = {
   comparison: "a comparison",
 }
 
-/** Layer columns left → right. Spaced for readable node cards (~260px wide). */
+/** Card sizes the canvas actually draws. Columns leave a clear gap for a line. */
+const NODE_W = 268
+const NODE_H = 92
+const EXP_W = 188
+const EXP_H = 72
+const GROUP_TALL = 120
+const GROUP_SHORT = 84
+const COL = NODE_W + 96
+const X0 = 40
+const STACK_GAP = 48
+const TOP = 40
+
+/** Conditions sits above People. The main row is centered on that People group. */
+const CONDITIONS_TOP = TOP
+const MAIN_TALL_TOP = CONDITIONS_TOP + GROUP_SHORT + STACK_GAP
+const MAIN_CENTER = MAIN_TALL_TOP + GROUP_TALL / 2
+const MAIN_SHORT_TOP = MAIN_CENTER - GROUP_SHORT / 2
+const MAIN_NODE_TOP = MAIN_CENTER - NODE_H / 2
+const EXPERIENCE_TOP = MAIN_NODE_TOP + NODE_H + STACK_GAP
+const WAITS_TOP = MAIN_TALL_TOP + GROUP_TALL + STACK_GAP
+
+/** Layer columns left → right: Investment, People, Use, Outcomes, Value, Verdict. Experience sits under Investment. Conditions sits above People. */
 export const LAYER_X: Record<ChainNode["kind"], number> = {
-  investment: 48,
-  people: 360,
-  use: 680,
-  outcome: 1000,
-  value: 1320,
-  verdict: 1640,
-  condition: 360,
-  experience: 360,
-  comparison: 48,
+  investment: X0,
+  people: X0 + COL,
+  use: X0 + 2 * COL,
+  outcome: X0 + 3 * COL,
+  value: X0 + 4 * COL,
+  verdict: X0 + 5 * COL,
+  condition: X0 + COL,
+  experience: X0 + (NODE_W - EXP_W) / 2,
+  comparison: X0,
 }
 
 const ROW = 148
-const SECONDARY_ROW = 100
-
-const LANE = {
-  treatmentTop: 140,
-  controlTop: 520,
-  secondaryTop: 36,
-} as const
+const SECONDARY_ROW = 88
 
 export function layerLabel(kind: ChainNode["kind"]): string {
   if (kind === "outcome") return "Outcomes"
@@ -206,19 +222,19 @@ export function layoutGraph(nodes: ChainNode[]): ChainNode[] {
   const placed = new Map<string, { x: number; y: number }>()
 
   for (const item of nodes.filter((n) => n.kind === "investment")) {
-    placed.set(item.id, { x: LAYER_X.investment, y: LANE.treatmentTop + 56 })
+    placed.set(item.id, { x: LAYER_X.investment, y: MAIN_NODE_TOP })
   }
-  treatment.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.treatmentTop + index * ROW }))
-  control.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.controlTop + index * ROW }))
-  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: LANE.controlTop + 280 + index * ROW }))
-  uses.forEach((item, index) => placed.set(item.id, { x: LAYER_X.use, y: LANE.treatmentTop + index * ROW }))
-  outcomes.forEach((item, index) => placed.set(item.id, { x: LAYER_X.outcome, y: LANE.treatmentTop + index * ROW }))
-  values.forEach((item, index) => placed.set(item.id, { x: LAYER_X.value, y: LANE.treatmentTop + index * ROW }))
+  treatment.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: MAIN_TALL_TOP + index * ROW }))
+  control.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: WAITS_TOP + index * ROW }))
+  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: WAITS_TOP + 280 + index * ROW }))
+  uses.forEach((item, index) => placed.set(item.id, { x: LAYER_X.use, y: MAIN_SHORT_TOP + index * ROW }))
+  outcomes.forEach((item, index) => placed.set(item.id, { x: LAYER_X.outcome, y: MAIN_TALL_TOP + index * ROW }))
+  values.forEach((item, index) => placed.set(item.id, { x: LAYER_X.value, y: MAIN_SHORT_TOP + index * ROW }))
   for (const item of nodes.filter((n) => n.kind === "verdict")) {
-    placed.set(item.id, { x: LAYER_X.verdict, y: LANE.treatmentTop + 56 })
+    placed.set(item.id, { x: LAYER_X.verdict, y: MAIN_NODE_TOP })
   }
-  conditions.forEach((item, index) => placed.set(item.id, { x: LAYER_X.condition - 48, y: LANE.secondaryTop + index * SECONDARY_ROW }))
-  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience + 160, y: LANE.secondaryTop + index * SECONDARY_ROW }))
+  conditions.forEach((item, index) => placed.set(item.id, { x: LAYER_X.condition, y: CONDITIONS_TOP + index * SECONDARY_ROW }))
+  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience, y: EXPERIENCE_TOP + index * (EXP_H + 16) }))
 
   return nodes.map((item) => {
     const spot = placed.get(item.id) ?? { x: LAYER_X[item.kind], y: 180 }
@@ -502,7 +518,7 @@ export function validateChain(
 
   for (const value of graph.nodes.filter((item) => item.kind === "value" && item.conversion?.kind === "rate")) {
     const rate = value.conversion
-    if (rate?.kind === "rate" && (!rate.source.trim() || !rate.owner.trim())) {
+    if (rate?.kind === "rate" && rateBlocksChain(rate)) {
       missing.push(`The rate on ${value.title} needs a source and an owner.`)
     }
   }
@@ -539,12 +555,12 @@ export function validateChain(
 }
 
 const DEFAULT_GROUPS: { id: string; title: string; kind: ChainNode["kind"]; x: number; y: number }[] = [
-  { id: "group-gets-it-first", title: "Gets it first", kind: "people", x: LAYER_X.people, y: LANE.treatmentTop },
-  { id: "group-waits", title: "Waits", kind: "people", x: LAYER_X.people, y: LANE.controlTop },
-  { id: "group-use", title: "Use", kind: "use", x: LAYER_X.use, y: LANE.treatmentTop },
-  { id: "group-outcomes", title: "Outcomes", kind: "outcome", x: LAYER_X.outcome, y: LANE.treatmentTop },
-  { id: "group-value", title: "Value", kind: "value", x: LAYER_X.value, y: LANE.treatmentTop },
-  { id: "group-conditions", title: "Conditions", kind: "condition", x: LAYER_X.condition, y: LANE.secondaryTop },
+  { id: "group-gets-it-first", title: "People", kind: "people", x: LAYER_X.people, y: MAIN_TALL_TOP },
+  { id: "group-waits", title: "Waits", kind: "people", x: LAYER_X.people, y: WAITS_TOP },
+  { id: "group-use", title: "Use", kind: "use", x: LAYER_X.use, y: MAIN_SHORT_TOP },
+  { id: "group-outcomes", title: "Outcomes", kind: "outcome", x: LAYER_X.outcome, y: MAIN_TALL_TOP },
+  { id: "group-value", title: "Value", kind: "value", x: LAYER_X.value, y: MAIN_SHORT_TOP },
+  { id: "group-conditions", title: "Conditions", kind: "condition", x: LAYER_X.condition, y: CONDITIONS_TOP },
 ]
 
 const DEFAULT_IDS = new Set(DEFAULT_GROUPS.map((group) => group.id))

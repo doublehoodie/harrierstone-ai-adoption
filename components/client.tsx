@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react"
 import { chainTemplate } from "@/lib/chain-templates"
+import type { CustomTemplate } from "@/lib/workspace"
 import { TemplatePicker } from "@/components/template-picker"
 import {
   acceptHighConfidence,
@@ -88,10 +89,16 @@ export function NewStudyForm({
   defaultDate,
   investment = null,
   savedTemplates = [],
+  customTemplates = [],
+  categories = [],
+  labels = {},
   presetId = null,
 }: {
   defaultDate: string
-  savedTemplates?: { id: string; name: string; blurb: string; kinds: import("@/lib/types").ChainNodeKind[]; functionId?: string; investmentKind?: string; question?: string | null }[]
+  savedTemplates?: { id: string; name: string; blurb: string; kinds: import("@/lib/types").ChainNodeKind[]; functionId?: string; investmentKind?: string; question?: string | null; category?: string }[]
+  customTemplates?: CustomTemplate[]
+  categories?: { id: string; label: string }[]
+  labels?: Record<string, string>
   presetId?: string | null
   investment?: {
     id: string
@@ -113,7 +120,8 @@ export function NewStudyForm({
   const [templateId, setTemplateId] = useState(presetId ?? "")
   const [functionChoice, setFunctionChoice] = useState(investment?.functionId ?? "")
   const [toolChoice, setToolChoice] = useState(investment?.tool ?? "")
-  const builtin = chainTemplate(templateId)
+  const custom = customTemplates.find((item) => item.id === templateId)
+  const builtin = chainTemplate(templateId) ?? (custom ? chainTemplate(custom.baseId) : undefined)
   const saved = savedTemplates.find((item) => item.id === templateId)
   const chosen = Boolean(templateId)
   const kind = builtin?.investmentKind ?? saved?.investmentKind ?? investment?.kind ?? "seats"
@@ -124,7 +132,7 @@ export function NewStudyForm({
   const toolName = investment?.tool || toolChoice
   return (
     <form action={action} className="stack">
-      <TemplatePicker saved={savedTemplates} selectedId={templateId} onSelect={setTemplateId} />
+      <TemplatePicker saved={savedTemplates} custom={customTemplates} categories={categories} labels={labels} selectedId={templateId} onSelect={setTemplateId} />
       {chosen && <input type="hidden" name="templateId" value={templateId} />}
       <input type="hidden" name="rolloutDate" value={defaultDate} />
       <input type="hidden" name="owner" value={investment?.owner || "Study owner"} />

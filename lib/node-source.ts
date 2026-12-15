@@ -85,7 +85,28 @@ const OPTION: Record<string, string> = {
 }
 
 const KIND_ADAPTERS: Partial<Record<ChainNode["kind"], string[]>> = {
-  investment: ["billing", "csv-spend"],
+  investment: [
+    "chatgpt",
+    "copilot-m365",
+    "gemini",
+    "github-copilot",
+    "cursor-seats",
+    "zylo",
+    "productiv",
+    "netsuite",
+    "sap",
+    "workday-financials",
+    "aws",
+    "azure",
+    "gcp-billing",
+    "openai-api",
+    "anthropic-api",
+    "snowflake",
+    "bigquery",
+    "databricks",
+    "billing",
+    "csv-spend",
+  ],
   people: ["hris", "csv-org"],
   use: ["chatgpt", "claude", "copilot-m365", "gemini", "github-copilot", "cursor", "claude-code", "workday-learning", "cornerstone", "docebo", "csv-usage"],
   outcome: [
@@ -168,6 +189,7 @@ export function canvasSource(study: Study, node: ChainNode): { filled: boolean; 
   if (sourceChoices(node.kind).length === 0) return null
   if (node.source?.adapterId) {
     if (node.source.csv || node.source.adapterId.startsWith("csv-")) return { filled: true, label: "CSV" }
+    if (node.source.waitingFor && !node.source.connectionId) return { filled: false, label: `Waiting for ${node.source.waitingFor}` }
     if (!node.source.connectionId) return { filled: false, label: "Connect" }
     return { filled: true, label: sourceFaceLabel(study, node) }
   }

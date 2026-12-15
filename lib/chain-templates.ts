@@ -11,14 +11,25 @@ export type TemplateCategoryId = "assistants" | "coding" | "agents" | "writing" 
 export const TEMPLATE_CATEGORIES: { id: TemplateCategoryId; label: string }[] = [
   { id: "assistants", label: "Assistants for everyone" },
   { id: "coding", label: "Coding and engineering" },
-  { id: "agents", label: "Agents that do the work" },
+  { id: "agents", label: "Agents" },
   { id: "writing", label: "Writing and content" },
   { id: "analysis", label: "Analysis and reporting" },
   { id: "training", label: "Training and enablement" },
-  { id: "blank", label: "Blank" },
 ]
 
 export const MOST_USED_TEMPLATES = ["company-assistant", "coding", "support-agent"]
+
+/** A custom template copies the rollout for the tab it was created in. */
+export function baseTemplateForCategory(category: string): string {
+  if (category === "coding") return "coding"
+  if (category === "agents") return "back-office"
+  if (category === "writing") return "writing"
+  if (category === "analysis") return "analysis"
+  if (category === "training") return "training"
+  if (category === "blank" || category === "saved") return "blank"
+  if (category === "most-used" || category === "assistants") return "company-assistant"
+  return "blank"
+}
 
 export interface TemplateTool {
   name: string
@@ -315,6 +326,11 @@ export function applyChainTemplate(study: Study, template: ChainTemplate, option
     const org = (options?.orgTeams ?? []).filter((team) => team.headcount >= study.privacyFloor)
     if (org.length > 0) installOrgTeams(study, org, template.oneTeam === true)
     else installPlaceholders(study)
+  }
+  if (study.graph) {
+    study.graph.nodes = []
+    study.graph.edges = []
+    study.graph.groups = []
   }
   refreshGraph(study)
 

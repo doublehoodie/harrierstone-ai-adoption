@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { addAgentNode, addGroup, addNamedTeam, addOutcomeChoice, mergePeople, moveTeamToArm, setOptionalBlock, splitGroup, splitPeople, titleSlots } from "./canvas-edit"
 import { groupEdges, linkEnds, refreshGraph, rememberUnlink } from "./chain"
-import { applyChainTemplate, chainTemplate } from "./chain-templates"
+import { TEMPLATE_CATEGORIES, applyChainTemplate, chainTemplate } from "./chain-templates"
 import { canvasSource } from "./node-source"
 import { blankStudy } from "./study"
 
@@ -448,10 +448,59 @@ describe("chain templates", () => {
     assert.equal(study.graph.nodes.some((node) => node.kind === "experience"), false)
   })
 
+  it("opens the chain in order with lines that miss the cards", () => {
+    const study = pilot()
+    const template = chainTemplate("company-assistant")
+    assert.ok(template)
+    applyChainTemplate(study, template, { functionId: "sales", tool: "ChatGPT Enterprise" })
+    const groups = study.graph.groups ?? []
+    assert.ok((groups.find((group) => group.id === "group-gets-it-first")?.childIds.length ?? 0) > 0)
+    assert.ok((groups.find((group) => group.id === "group-use")?.childIds.length ?? 0) > 0)
+    assert.ok((groups.find((group) => group.id === "group-outcomes")?.childIds.length ?? 0) > 0)
+    const height = (id: string) => (id === "group-gets-it-first" || id === "group-waits" || id === "group-outcomes" ? 120 : 84)
+    const boxes = (study.graph.groups ?? []).map((group) => ({ id: group.id, x: group.x, y: group.y, w: 240, h: height(group.id) }))
+    for (const node of study.graph.nodes) {
+      if (node.kind !== "investment" && node.kind !== "experience" && node.kind !== "verdict") continue
+      const secondary = node.kind === "experience"
+      boxes.push({ id: node.id, x: node.x ?? 0, y: node.y ?? 0, w: secondary ? 188 : 268, h: secondary ? 72 : 92 })
+    }
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i]
+        const b = boxes[j]
+        const hit = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+        assert.equal(hit, false, `${a.id} overlaps ${b.id}`)
+      }
+    }
+    const byId = new Map(boxes.map((box) => [box.id, box]))
+    const order = ["investment", "group-gets-it-first", "group-use", "group-outcomes", "group-value", "verdict"]
+    for (let i = 0; i < order.length - 1; i += 1) {
+      const left = byId.get(order[i])
+      const right = byId.get(order[i + 1])
+      assert.ok(left && right)
+      assert.ok(left.x + left.w <= right.x)
+    }
+    const experience = byId.get("experience")
+    const investment = byId.get("investment")
+    const first = byId.get("group-gets-it-first")
+    const conditions = byId.get("group-conditions")
+    const waits = byId.get("group-waits")
+    const outcomes = byId.get("group-outcomes")
+    assert.ok(experience && investment && first && conditions && waits && outcomes)
+    assert.equal(groups.find((group) => group.id === "group-gets-it-first")?.title, "People")
+    assert.ok(experience.y >= investment.y + investment.h)
+    assert.ok(experience.x >= investment.x && experience.x + experience.w <= investment.x + investment.w)
+    assert.equal(conditions.x, first.x)
+    assert.ok(conditions.y + conditions.h <= first.y)
+    assert.ok(waits.y >= first.y + first.h)
+    assert.equal(waits.x, first.x)
+  })
+
   it("asks training and blank for a function", () => {
     assert.equal(chainTemplate("training")?.functionId, null)
     assert.equal(chainTemplate("blank")?.functionId, null)
     assert.equal(chainTemplate("coding")?.functionId, "engineering")
+    assert.equal(TEMPLATE_CATEGORIES.some((item) => item.id === "blank"), false)
   })
 
   it("binds a connected account and keeps an unconnected one on Connect", () => {
