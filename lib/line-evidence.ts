@@ -6,12 +6,12 @@ export type LineEvidence = NonNullable<ChainEdge["evidence"]>
 /** Weakest first. A bundled line shows the weakest link inside it. */
 const RANK: Record<LineEvidence | "plain", number> = { broken: 0, missing: 1, assumed: 2, measured: 3, plain: 4 }
 
-export const LINE_HINT: Record<LineEvidence | "plain", string> = {
-  measured: "Measured. Both ends have data.",
+/** Hover message per line. Plain structural lines have none. */
+export const LINE_HINT: Record<LineEvidence, string> = {
+  measured: "Measured",
   missing: "Not measured yet.",
-  assumed: "Assumed, not measured.",
+  assumed: "Assumed",
   broken: "Broken link.",
-  plain: "Part of the chain.",
 }
 
 /**

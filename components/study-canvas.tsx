@@ -205,7 +205,7 @@ function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], study: Study, 
     source: edge.from,
     target: edge.to,
     animated: evidence === "missing",
-    data: { hint: LINE_HINT[evidence ?? "plain"] },
+    data: { hint: evidence ? LINE_HINT[evidence] : undefined },
     style: {
       stroke: evidence === "broken" ? "#9d4328" : "#8a8a8a",
       strokeWidth: 1.75,
