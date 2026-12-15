@@ -1,6 +1,6 @@
 import { addDays, isPost, isPre, longDate, shortDate } from "./dates"
 import { validateChain } from "./chain"
-import { SECTION_IDS, type SectionId, type SectionMark, type Study } from "./types"
+import { SECTION_IDS, type CheckIn, type OpenWeek, type SectionId, type SectionMark, type Study } from "./types"
 
 export interface StepState {
   id: string
@@ -170,4 +170,65 @@ export function stage(study: Study): { label: string; tone: "good" | "warn" | "n
     return { label: "Ready to lock", tone: "warn" }
   }
   return { label: "Draft", tone: "neutral" }
+}
+
+export interface CourseRow {
+  period: string
+  when: string
+  outcome: string
+  seats: string
+  checkIn: string
+}
+
+export function courseOf(study: Study): CourseRow[] {
+  const metric = study.primaryMetricId
+  const periods = new Set<string>()
+  for (const point of study.outcomes) {
+    if (point.metricId === metric) periods.add(point.period)
+  }
+  for (const point of study.usage) periods.add(point.period)
+  for (const row of study.checkIns ?? []) periods.add(row.period)
+  if (study.openWeek) periods.add(study.openWeek.period)
+
+  return [...periods].sort().map((period) => {
+    const teams = new Set(
+      study.outcomes
+        .filter((point) => point.period === period && point.metricId === metric && point.n >= study.privacyFloor)
+        .map((point) => point.teamId),
+    )
+    const usage = study.usage.filter((point) => point.period === period)
+    const seatTeams = study.teams.filter(
+      (team) => team.headcount >= study.privacyFloor && usage.some((point) => point.teamId === team.id),
+    )
+    const seatCount = seatTeams.reduce((sum, team) => sum + team.headcount, 0)
+    const active = usage
+      .filter((point) => seatTeams.some((team) => team.id === point.teamId))
+      .reduce((sum, point) => sum + point.activeUsers, 0)
+    const open = study.openWeek?.period === period ? study.openWeek : null
+    const check = (study.checkIns ?? []).find((row) => row.period === period)
+    return {
+      period,
+      when: shortDate(period),
+      outcome: teams.size === 0 ? "No outcome file yet." : teams.size === 1 ? "1 team" : `${teams.size} teams`,
+      seats: seatLine(study, usage.length, seatCount, active),
+      checkIn: checkInLine(study.privacyFloor, check, open),
+    }
+  })
+}
+
+function seatLine(study: Study, rows: number, seats: number, active: number): string {
+  if (rows === 0) return "No use file yet."
+  if (seats < study.privacyFloor) return `Hidden. Fewer than ${study.privacyFloor} people.`
+  return `${active} of ${seats}`
+}
+
+function checkInLine(floor: number, check: CheckIn | undefined, open: OpenWeek | null): string {
+  if (open) {
+    if (open.day < 2) return "Not sent"
+    if (open.invited < floor) return `Hidden. Fewer than ${floor} people.`
+    return `${open.replies} of ${open.invited}, open`
+  }
+  if (!check) return "No check-in yet."
+  if (check.invited < floor) return `Hidden. Fewer than ${floor} people.`
+  return `${check.replies} of ${check.invited}`
 }
