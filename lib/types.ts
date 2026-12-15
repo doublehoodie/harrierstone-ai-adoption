@@ -5,6 +5,9 @@ export type FunctionId =
   | "sales"
   | "finance"
   | "marketing"
+  | "it"
+  | "legal"
+  | "procurement"
 
 export type Direction = "higher_better" | "lower_better"
 
@@ -236,6 +239,9 @@ export interface NodeSource {
   target?: string
   field?: string
   csv?: boolean
+  /** A second preset, used when training is read from a course system and tool use is read after. */
+  alsoAdapterId?: string
+  alsoConnectionId?: string
 }
 
 /** A fact the owner marks for one group. */
@@ -384,6 +390,8 @@ export interface Study {
   investmentKind: InvestmentKind
   /** Agent use is measured on the rollout groups, so the canvas does not add a separate agent node. */
   agentOnTeams?: boolean
+  /** The agent block is the only Use block. Rollout groups do not get their own. */
+  agentUseOnly?: boolean
   tool: string
   summary: string
   population: string

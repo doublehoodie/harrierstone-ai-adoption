@@ -285,7 +285,9 @@ export function graphForStudy(study: Study): StudyGraph {
     nodes.push(agent)
   }
 
-  const rollout = people.filter((group) => group.arm === "treatment" || group.worker === "agent")
+  const rollout = study.agentUseOnly
+    ? people.filter((group) => group.worker === "agent")
+    : people.filter((group) => group.arm === "treatment" || group.worker === "agent")
   for (const group of rollout) {
     nodes.push(
       node({
@@ -335,7 +337,7 @@ export function graphForStudy(study: Study): StudyGraph {
     .slice(0, 8)
 
   for (const group of people) {
-    if (group.arm === "treatment" || group.worker === "agent") {
+    if (group.worker === "agent" || (group.arm === "treatment" && !study.agentUseOnly)) {
       link(graph, "investment", group.id)
       const useId = `use-${group.id}`
       link(graph, group.id, useId)
@@ -346,6 +348,8 @@ export function graphForStudy(study: Study): StudyGraph {
           evidence: "missing",
         })
       }
+    } else if (group.arm === "treatment") {
+      link(graph, "investment", group.id)
     } else if (group.arm === "control") {
       for (const metric of study.metrics) {
         link(graph, group.id, `outcome-${metric.id}`, {

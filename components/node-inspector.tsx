@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState, useActionState } from "react"
+import { useEffect, useRef, useState, useActionState } from "react"
 import {
   acceptRole,
   connectNodeSource,
@@ -848,9 +848,17 @@ function SourceBlock({
   const savedValue = sourceValue(node.source)
   const [draft, setDraft] = useState<string | null>(null)
   const [pendingId, setPendingId] = useState<string | null>(null)
+  const openedPreset = useRef(false)
   useEffect(() => {
     if (draft != null && draft === savedValue) setDraft(null)
   }, [draft, savedValue])
+  useEffect(() => {
+    if (openedPreset.current) return
+    const adapterId = node.source?.adapterId
+    if (!adapterId || node.source?.csv || node.source?.connectionId) return
+    openedPreset.current = true
+    setPendingId(adapterId)
+  }, [node.source])
   function choose(id: string) {
     if (study.demo) {
       setDraft(id)
@@ -891,6 +899,19 @@ function SourceBlock({
         {saved && <Saved />}
       </label>
       <SourceUpload study={study} node={node} pending={pending} run={run} />
+      {node.source?.alsoAdapterId && (
+        <p className="text-sm">
+          Tool use after training: {sourceOptionLabel(node.source.alsoAdapterId)}
+          {!node.source.alsoConnectionId && !node.source.alsoAdapterId.startsWith("csv-") && (
+            <>
+              {" "}
+              <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => setPendingId(node.source?.alsoAdapterId ?? null)}>
+                Connect
+              </button>
+            </>
+          )}
+        </p>
+      )}
       {pendingId && (
         <ConnectDialog
           studyId={study.id}

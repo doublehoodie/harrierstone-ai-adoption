@@ -3,6 +3,7 @@ import { describe, it } from "node:test"
 import { addAgentNode, addGroup, addNamedTeam, addOutcomeChoice, mergePeople, moveTeamToArm, setOptionalBlock, splitGroup, splitPeople, titleSlots } from "./canvas-edit"
 import { groupEdges, linkEnds, refreshGraph, rememberUnlink } from "./chain"
 import { applyChainTemplate, chainTemplate } from "./chain-templates"
+import { canvasSource } from "./node-source"
 import { blankStudy } from "./study"
 
 function pilot() {
@@ -409,7 +410,7 @@ describe("chain templates", () => {
     const study = pilot()
     const template = chainTemplate("coding")
     assert.ok(template)
-    applyChainTemplate(study, template)
+    applyChainTemplate(study, template, { tool: "Cursor" })
     const first = study.teams.find((team) => team.name === "Team A")
     const wait = study.teams.find((team) => team.name === "Team B")
     assert.equal(first?.arm, "treatment")
@@ -419,22 +420,79 @@ describe("chain templates", () => {
     assert.equal(uses[0].teamId, "team-a")
     assert.deepEqual(
       study.metrics.map((metric) => metric.name),
-      ["PR cycle time", "PRs merged", "Change failure rate", "Time to first review"],
+      ["PR cycle time", "PRs merged", "Change failure rate"],
     )
+    assert.equal(uses[0].source?.adapterId, "cursor")
+    assert.equal(uses[0].source?.connectionId, undefined)
+    assert.equal(canvasSource(study, uses[0])?.label, "Connect")
+    const outcome = study.graph.nodes.find((node) => node.kind === "outcome" && node.metricId === "eng.cycle_time")
+    assert.equal(outcome?.source?.adapterId, "github")
     assert.ok(study.graph.nodes.some((node) => node.kind === "verdict"))
     assert.ok(study.graph.edges.some((edge) => edge.from === "use-people-team-a"))
+    assert.equal(study.graph.nodes.find((node) => node.kind === "value")?.title, "Cost per outcome")
   })
 
   it("reads support agent use as a share of eligible tickets", () => {
     const study = pilot()
-    const template = chainTemplate("support")
+    const template = chainTemplate("support-agent")
     assert.ok(template)
-    applyChainTemplate(study, template)
+    applyChainTemplate(study, template, { tool: "Resolve" })
     assert.equal(study.useThreshold.basis, "work_items")
+    assert.equal(study.useThreshold.share, 0.5)
     assert.equal(study.investmentKind, "agent")
+    assert.equal(study.showExperience, false)
     assert.equal(study.teams.length, 2)
-    assert.equal(study.graph.nodes.filter((node) => node.kind === "people").length, 2)
+    assert.equal(study.graph.nodes.filter((node) => node.kind === "people" && node.worker === "agent").length, 1)
     assert.equal(study.graph.nodes.filter((node) => node.kind === "use").length, 1)
-    assert.ok(study.graph.nodes.some((node) => node.kind === "use" && node.threshold?.basis === "work_items"))
+    assert.equal(study.graph.nodes.find((node) => node.kind === "use")?.id, "use-people-agent")
+    assert.equal(study.graph.nodes.some((node) => node.kind === "experience"), false)
+  })
+
+  it("asks training and blank for a function", () => {
+    assert.equal(chainTemplate("training")?.functionId, null)
+    assert.equal(chainTemplate("blank")?.functionId, null)
+    assert.equal(chainTemplate("coding")?.functionId, "engineering")
+  })
+
+  it("binds a connected account and keeps an unconnected one on Connect", () => {
+    const study = pilot()
+    const template = chainTemplate("company-assistant")
+    assert.ok(template)
+    applyChainTemplate(study, template, {
+      functionId: "sales",
+      tool: "ChatGPT Enterprise",
+      connections: { chatgpt: { connected: true }, salesforce: { connected: false } },
+    })
+    const use = study.graph.nodes.find((node) => node.kind === "use")
+    assert.equal(use?.source?.adapterId, "chatgpt")
+    assert.equal(use?.source?.connectionId, "chatgpt")
+    assert.equal(canvasSource(study, use!)?.label, "ChatGPT")
+    const outcome = study.graph.nodes.find((node) => node.metricId === "sales.win_rate")
+    assert.equal(outcome?.source?.adapterId, "salesforce")
+    assert.equal(canvasSource(study, outcome!)?.label, "Connect")
+    assert.equal(study.metrics[0]?.name, "Win rate")
+  })
+
+  it("uses the org teams when they exist and time to productivity for training", () => {
+    const study = pilot()
+    const template = chainTemplate("training")
+    assert.ok(template)
+    applyChainTemplate(study, template, {
+      functionId: "hr",
+      tool: "ChatGPT Enterprise",
+      orgTeams: [
+        { id: "recruiting", name: "Recruiting", headcount: 12, roleTitle: "Recruiter" },
+        { id: "people-ops", name: "People ops", headcount: 8, roleTitle: "HR Manager" },
+      ],
+    })
+    assert.equal(study.primaryMetricId, "ttp.tool_ramp")
+    assert.equal(study.metrics[0]?.name, "Time to productivity")
+    assert.equal(study.useThreshold.share, 0.8)
+    assert.equal(study.teams.find((team) => team.id === "recruiting")?.arm, "treatment")
+    assert.equal(study.teams.find((team) => team.id === "people-ops")?.arm, "control")
+    const use = study.graph.nodes.find((node) => node.kind === "use")
+    assert.equal(use?.source?.adapterId, "workday-learning")
+    assert.equal(use?.source?.alsoAdapterId, "chatgpt")
+    assert.equal(study.graph.nodes.some((node) => node.kind === "experience"), true)
   })
 })

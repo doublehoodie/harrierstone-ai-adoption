@@ -1,174 +1,346 @@
 import { ensureDefaultGroups, refreshGraph } from "./chain"
+import { presetSource } from "./node-source"
+import { slug } from "./study"
 import { TTP_METRICS } from "./starters"
-import { getTemplate, toMetric } from "./templates"
-import type { CanvasGroup, FunctionId, InvestmentKind, Metric, Study, StudyQuestion } from "./types"
+import { METRIC_SOURCE, getTemplate, toMetric } from "./templates"
+import type { CanvasGroup, FunctionId, InvestmentKind, Study, StudyQuestion } from "./types"
 import type { SavedTemplate } from "./workspace"
+
+export type TemplateCategoryId = "assistants" | "coding" | "agents" | "writing" | "analysis" | "training" | "blank"
+
+export const TEMPLATE_CATEGORIES: { id: TemplateCategoryId; label: string }[] = [
+  { id: "assistants", label: "Assistants for everyone" },
+  { id: "coding", label: "Coding and engineering" },
+  { id: "agents", label: "Agents that do the work" },
+  { id: "writing", label: "Writing and content" },
+  { id: "analysis", label: "Analysis and reporting" },
+  { id: "training", label: "Training and enablement" },
+  { id: "blank", label: "Blank" },
+]
+
+export const MOST_USED_TEMPLATES = ["company-assistant", "coding", "support-agent"]
+
+export interface TemplateTool {
+  name: string
+  source: string
+}
+
+const ASSISTANT_TOOLS: TemplateTool[] = [
+  { name: "ChatGPT Enterprise", source: "chatgpt" },
+  { name: "Microsoft 365 Copilot", source: "copilot-m365" },
+  { name: "Gemini", source: "gemini" },
+  { name: "Claude", source: "claude" },
+]
+
+const CODING_TOOLS: TemplateTool[] = [
+  { name: "Cursor", source: "cursor" },
+  { name: "GitHub Copilot", source: "github-copilot" },
+  { name: "Claude Code", source: "claude-code" },
+]
+
+const WORK_SOURCE: Partial<Record<FunctionId, string>> = {
+  engineering: "github",
+  support: "zendesk",
+  hr: "hris",
+  sales: "salesforce",
+  finance: "netsuite",
+  marketing: "hubspot",
+  it: "jira-service",
+  legal: "ironclad",
+  procurement: "coupa",
+}
+
+type PreviewKind = "investment" | "people" | "use" | "outcome" | "value" | "verdict" | "condition" | "experience"
+
+const WITH_CHECKIN: PreviewKind[] = ["investment", "people", "use", "condition", "experience", "outcome", "value", "verdict"]
+const AGENT_PREVIEW: PreviewKind[] = ["investment", "people", "use", "condition", "outcome", "value", "verdict"]
 
 export interface ChainTemplate {
   id: string
   name: string
   blurb: string
-  functionId: FunctionId
+  category: TemplateCategoryId
+  /** Null asks for the function during setup. */
+  functionId: FunctionId | null
   investmentKind: InvestmentKind
   question: StudyQuestion
-  /** Metric ids to keep. Empty means the blank chain. */
-  metricIds: string[]
-  primaryMetricId: string | null
-  /** Rename the primary metric on the canvas. */
-  primaryName?: string
-  preview: ("investment" | "people" | "use" | "outcome" | "value" | "verdict" | "condition" | "experience")[]
+  useShare: number
+  useBasis: "seats" | "work_items"
+  /** "tool" follows the chosen tool. "function" follows where that function's work lives. */
+  useSource: string | "tool" | "function"
+  tools?: TemplateTool[]
+  /** Completion from the training platform, and tool use after. */
+  alsoToolUse?: boolean
+  experience: boolean
+  agentBlock: boolean
+  /** Only the first team gets it. */
+  oneTeam?: boolean
+  preview: PreviewKind[]
+}
+
+function seat(partial: Omit<ChainTemplate, "investmentKind" | "useShare" | "useBasis" | "experience" | "agentBlock" | "preview"> & { preview?: PreviewKind[] }): ChainTemplate {
+  return {
+    investmentKind: "seats",
+    useShare: 0.5,
+    useBasis: "seats",
+    experience: true,
+    agentBlock: false,
+    preview: WITH_CHECKIN,
+    ...partial,
+  }
 }
 
 export const CHAIN_TEMPLATES: ChainTemplate[] = [
-  {
-    id: "coding",
-    name: "Coding assistant for engineering",
-    blurb: "PR cycle time, PRs merged, change failure rate, time to first review.",
-    functionId: "engineering",
-    investmentKind: "seats",
+  seat({
+    id: "company-assistant",
+    name: "Company-wide assistant (one function at a time)",
+    blurb: "Share of people using it in a typical week. Target 50%.",
+    category: "assistants",
+    functionId: null,
     question: "work_metric",
-    metricIds: ["eng.cycle_time", "eng.throughput", "eng.change_fail", "eng.review_wait"],
-    primaryMetricId: "eng.cycle_time",
-    preview: ["investment", "people", "use", "condition", "experience", "outcome", "value", "verdict"],
-  },
+    useSource: "tool",
+    tools: ASSISTANT_TOOLS,
+  }),
+  seat({
+    id: "assistant-pilot",
+    name: "Assistant pilot for one team",
+    blurb: "One team gets it first. Share of people using it in a typical week. Target 50%.",
+    category: "assistants",
+    functionId: null,
+    question: "work_metric",
+    useSource: "tool",
+    tools: ASSISTANT_TOOLS,
+    oneTeam: true,
+  }),
+  seat({
+    id: "coding",
+    name: "Coding assistant",
+    blurb: "Engineering. Share of people using it in a typical week. Target 50%.",
+    category: "coding",
+    functionId: "engineering",
+    question: "work_metric",
+    useSource: "tool",
+    tools: CODING_TOOLS,
+  }),
+  seat({
+    id: "code-review",
+    name: "Code review assistant",
+    blurb: "Engineering. Share of people using it in a typical week. Target 50%.",
+    category: "coding",
+    functionId: "engineering",
+    question: "work_metric",
+    useSource: "tool",
+    tools: CODING_TOOLS,
+  }),
   {
-    id: "support",
+    id: "support-agent",
     name: "Support agent",
-    blurb: "Agent use is the share of eligible tickets handled. Time to resolution, CSAT, reopen rate.",
+    blurb: "Share of eligible tickets the agent handles. Target 50%.",
+    category: "agents",
     functionId: "support",
     investmentKind: "agent",
     question: "work_metric",
-    metricIds: ["sup.resolution", "sup.csat", "sup.reopen"],
-    primaryMetricId: "sup.resolution",
-    preview: ["investment", "people", "use", "condition", "experience", "outcome", "value", "verdict"],
+    useShare: 0.5,
+    useBasis: "work_items",
+    useSource: "zendesk",
+    experience: false,
+    agentBlock: true,
+    preview: AGENT_PREVIEW,
   },
   {
-    id: "recruiting",
-    name: "Recruiting assistant",
-    blurb: "Time to fill and requisitions filled.",
-    functionId: "hr",
-    investmentKind: "seats",
+    id: "it-agent",
+    name: "IT service desk agent",
+    blurb: "Share of eligible tickets the agent handles. Target 50%.",
+    category: "agents",
+    functionId: "it",
+    investmentKind: "agent",
     question: "work_metric",
-    metricIds: ["hr.time_to_fill", "hr.reqs"],
-    primaryMetricId: "hr.time_to_fill",
-    preview: ["investment", "people", "use", "condition", "experience", "outcome", "value", "verdict"],
+    useShare: 0.5,
+    useBasis: "work_items",
+    useSource: "jira-service",
+    experience: false,
+    agentBlock: true,
+    preview: AGENT_PREVIEW,
   },
   {
-    id: "sales",
-    name: "Sales writing assistant",
-    blurb: "Win rate and sales cycle.",
-    functionId: "sales",
-    investmentKind: "seats",
+    id: "back-office",
+    name: "Back-office agent",
+    blurb: "Share of eligible work items the agent handles. Target 50%.",
+    category: "agents",
+    functionId: null,
+    investmentKind: "agent",
     question: "work_metric",
-    metricIds: ["sales.win_rate", "sales.cycle"],
-    primaryMetricId: "sales.win_rate",
-    preview: ["investment", "people", "use", "condition", "experience", "outcome", "value", "verdict"],
+    useShare: 0.5,
+    useBasis: "work_items",
+    useSource: "function",
+    experience: false,
+    agentBlock: true,
+    preview: AGENT_PREVIEW,
   },
-  {
-    id: "finance",
-    name: "Finance close assistant",
-    blurb: "Days to close and invoices processed.",
-    functionId: "finance",
-    investmentKind: "seats",
+  seat({
+    id: "writing",
+    name: "Writing assistant",
+    blurb: "Any function. Share of people using it in a typical week. Target 50%.",
+    category: "writing",
+    functionId: null,
     question: "work_metric",
-    metricIds: ["fin.close", "fin.invoices"],
-    primaryMetricId: "fin.close",
-    preview: ["investment", "people", "use", "condition", "experience", "outcome", "value", "verdict"],
-  },
-  {
-    id: "marketing",
-    name: "Marketing content assistant",
-    blurb: "Campaign cycle time and assets shipped.",
-    functionId: "marketing",
-    investmentKind: "seats",
+    useSource: "tool",
+    tools: ASSISTANT_TOOLS,
+  }),
+  seat({
+    id: "analysis",
+    name: "Analysis assistant",
+    blurb: "Any function. Share of people using it in a typical week. Target 50%.",
+    category: "analysis",
+    functionId: null,
     question: "work_metric",
-    metricIds: ["mkt.cycle", "mkt.output"],
-    primaryMetricId: "mkt.cycle",
-    preview: ["investment", "people", "use", "condition", "experience", "outcome", "value", "verdict"],
-  },
+    useSource: "tool",
+    tools: ASSISTANT_TOOLS,
+  }),
   {
     id: "training",
     name: "AI training program",
-    blurb: "Time to productivity.",
-    functionId: "engineering",
+    blurb: "Share who completed the training. Target 80%, plus tool use after. Main outcome is time to productivity.",
+    category: "training",
+    functionId: null,
     investmentKind: "training",
     question: "time_to_productivity",
-    metricIds: ["ttp.tool_ramp"],
-    primaryMetricId: "ttp.tool_ramp",
-    primaryName: "Time to productivity",
-    preview: ["investment", "people", "use", "condition", "experience", "outcome", "value", "verdict"],
+    useShare: 0.8,
+    useBasis: "seats",
+    useSource: "workday-learning",
+    alsoToolUse: true,
+    experience: true,
+    agentBlock: false,
+    preview: WITH_CHECKIN,
   },
   {
+    id: "onboarding",
+    name: "Onboarding with AI",
+    blurb: "Share who completed the training. Target 80%, plus tool use after. Main outcome is time to productivity.",
+    category: "training",
+    functionId: null,
+    investmentKind: "training",
+    question: "time_to_productivity",
+    useShare: 0.8,
+    useBasis: "seats",
+    useSource: "workday-learning",
+    alsoToolUse: true,
+    experience: true,
+    agentBlock: false,
+    preview: WITH_CHECKIN,
+  },
+  seat({
     id: "blank",
     name: "Blank",
-    blurb: "Investment, conditions, experience, and a verdict. Add the rest yourself.",
-    functionId: "engineering",
-    investmentKind: "seats",
+    blurb: "The function's outcomes, two groups, and a 50% use target.",
+    category: "blank",
+    functionId: null,
     question: "work_metric",
-    metricIds: [],
-    primaryMetricId: null,
-    preview: ["investment", "condition", "experience", "verdict"],
-  },
+    useSource: "tool",
+  }),
 ]
 
 export function chainTemplate(id: string): ChainTemplate | undefined {
   return CHAIN_TEMPLATES.find((item) => item.id === id)
 }
 
-/** Portfolio studies open on the template for that function. Training investments use the training program. */
+export function templatesIn(category: TemplateCategoryId): ChainTemplate[] {
+  return CHAIN_TEMPLATES.filter((item) => item.category === category)
+}
+
+/** Portfolio studies open on the rollout type for that investment. */
 export function templateForInvestment(functionId: FunctionId, kind: InvestmentKind): string {
   if (kind === "training") return "training"
-  const match: Partial<Record<FunctionId, string>> = {
-    engineering: "coding",
-    support: "support",
-    hr: "recruiting",
-    sales: "sales",
-    finance: "finance",
-    marketing: "marketing",
+  if (kind === "agent") {
+    if (functionId === "support") return "support-agent"
+    if (functionId === "it") return "it-agent"
+    return "back-office"
   }
-  return match[functionId] ?? "blank"
+  if (functionId === "engineering") return "coding"
+  return "company-assistant"
+}
+
+const TOOL_SOURCE = new Map<string, string>()
+for (const tool of [...ASSISTANT_TOOLS, ...CODING_TOOLS]) TOOL_SOURCE.set(tool.name.toLowerCase(), tool.source)
+
+export function toolSource(tool: string): string | undefined {
+  return TOOL_SOURCE.get(tool.trim().toLowerCase())
+}
+
+export function resolveUseSource(template: ChainTemplate, tool: string, functionId: FunctionId): string {
+  if (template.useSource === "tool") return template.tools?.find((item) => item.name === tool)?.source ?? toolSource(tool) ?? "csv-usage"
+  if (template.useSource === "function") return WORK_SOURCE[functionId] ?? "netsuite"
+  return template.useSource
+}
+
+export interface ApplyTemplateOptions {
+  keepTeams?: boolean
+  functionId?: FunctionId
+  tool?: string
+  connections?: Record<string, { connected?: boolean }>
+  orgTeams?: { id: string; name: string; headcount: number; roleTitle?: string; onetCode?: string | null }[]
 }
 
 const TEAM_NAMES = ["Team A", "Team B", "Team C", "Team D", "Team E", "Team F", "Team G", "Team H"]
 
-/** Place the starter chain: two groups, use on the group that gets it first, outcomes already linked. */
-export function applyChainTemplate(study: Study, template: ChainTemplate, options?: { keepTeams?: boolean }): void {
-  study.functionId = template.functionId
+/** Place the starter chain. The function supplies outcomes. Every block gets its default source. */
+export function applyChainTemplate(study: Study, template: ChainTemplate, options?: ApplyTemplateOptions): void {
+  const functionId = template.functionId ?? options?.functionId ?? study.functionId
+  if (options?.tool?.trim()) study.tool = options.tool.trim()
+  study.functionId = functionId
   study.investmentKind = template.investmentKind
-  study.agentOnTeams = template.investmentKind === "agent"
+  study.agentOnTeams = template.agentBlock ? false : undefined
+  study.agentUseOnly = template.agentBlock || undefined
   study.question = template.question
-  if (template.investmentKind === "agent" || template.investmentKind === "training") {
-    study.useThreshold = {
-      share: 0.5,
-      basis: template.investmentKind === "agent" ? "work_items" : "seats",
-      origin: "harrierstone_default",
-      confirmed: false,
+  study.showExperience = template.experience ? undefined : false
+  study.showConditions = undefined
+  study.useThreshold = {
+    share: template.useShare,
+    basis: template.useBasis,
+    origin: "harrierstone_default",
+    confirmed: false,
+  }
+
+  const catalog = getTemplate(functionId).metrics.map(toMetric)
+  if (template.question === "time_to_productivity") {
+    const primary = toMetric({ ...TTP_METRICS[0], name: "Time to productivity" })
+    study.metrics = [primary, ...catalog]
+    study.primaryMetricId = primary.id
+  } else {
+    study.metrics = catalog
+    study.primaryMetricId = getTemplate(functionId).primaryMetricId
+  }
+
+  if (!(options?.keepTeams && study.teams.length > 0)) {
+    const org = (options?.orgTeams ?? []).filter((team) => team.headcount >= study.privacyFloor)
+    if (org.length > 0) installOrgTeams(study, org, template.oneTeam === true)
+    else installPlaceholders(study)
+  }
+  refreshGraph(study)
+
+  const connected = (id: string) => options?.connections?.[id]?.connected === true
+  const useAdapter = resolveUseSource(template, study.tool, functionId)
+  const also = template.alsoToolUse ? (toolSource(study.tool) ?? "csv-usage") : undefined
+  for (const node of study.graph.nodes) {
+    if (node.kind === "investment") node.source = presetSource("billing", connected("billing"))
+    else if (node.kind === "people" && node.worker !== "agent") node.source = presetSource("csv-org", false)
+    else if (node.kind === "use") {
+      node.source = presetSource(useAdapter, connected(useAdapter))
+      if (also && node.source) {
+        node.source.alsoAdapterId = also
+        if (!also.startsWith("csv-") && connected(also)) node.source.alsoConnectionId = also
+      }
+    } else if (node.kind === "outcome" && node.metricId) {
+      const adapter = METRIC_SOURCE[node.metricId] ?? "csv-outcomes"
+      node.source = presetSource(adapter, connected(adapter))
+    } else if (node.kind === "value") {
+      node.conversion = { kind: "none" }
+      node.title = "Cost per outcome"
     }
   }
+}
 
-  if (template.id === "blank") {
-    study.metrics = []
-    study.primaryMetricId = null
-    study.teams = []
-    study.roles = []
-    refreshGraph(study)
-    return
-  }
-
-  const catalog = template.metricIds[0]?.startsWith("ttp.") ? TTP_METRICS.map(toMetric) : getTemplate(template.functionId).metrics.map(toMetric)
-  const metrics = template.metricIds.map((id) => catalog.find((metric) => metric.id === id)).filter((metric): metric is Metric => Boolean(metric))
-  if (template.primaryName && metrics[0]) metrics[0] = { ...metrics[0], name: template.primaryName }
-  study.metrics = metrics
-  study.primaryMetricId = template.primaryMetricId
-
-  if (options?.keepTeams && study.teams.length > 0) {
-    refreshGraph(study)
-    for (const use of study.graph.nodes.filter((node) => node.kind === "use")) {
-      if (use.threshold) use.threshold = { ...use.threshold, basis: study.useThreshold.basis, confirmed: false }
-    }
-    return
-  }
-
+function installPlaceholders(study: Study): void {
   const head = Math.max(20, study.privacyFloor)
   study.roles = [
     {
@@ -189,10 +361,39 @@ export function applyChainTemplate(study: Study, template: ChainTemplate, option
     { id: "team-a", name: "Team A", roleId: "role-member", roles: [{ roleId: "role-member", headcount: head }], headcount: head, arm: "treatment" },
     { id: "team-b", name: "Team B", roleId: "role-member", roles: [{ roleId: "role-member", headcount: head }], headcount: head, arm: "control" },
   ]
-  refreshGraph(study)
-  for (const use of study.graph.nodes.filter((node) => node.kind === "use")) {
-    if (use.threshold) use.threshold = { ...use.threshold, basis: study.useThreshold.basis, confirmed: false }
-  }
+}
+
+function installOrgTeams(study: Study, teams: NonNullable<ApplyTemplateOptions["orgTeams"]>, oneTeam: boolean): void {
+  const roles = new Map<string, Study["roles"][number]>()
+  study.teams = teams.map((team, index) => {
+    const title = team.roleTitle || team.name
+    const roleId = `role-${slug(title)}`
+    const role = roles.get(roleId) ?? {
+      id: roleId,
+      title,
+      headcount: 0,
+      onetCode: team.onetCode ?? null,
+      onetTitle: null,
+      confidence: team.onetCode ? 1 : 0,
+      tasks: [],
+      reviewed: Boolean(team.onetCode),
+      autoMapped: Boolean(team.onetCode),
+      overridden: false,
+      mapSource: team.onetCode ? ("onet" as const) : null,
+    }
+    role.headcount += team.headcount
+    roles.set(roleId, role)
+    const treatment = oneTeam ? index === 0 : index < Math.ceil(teams.length / 2)
+    return {
+      id: team.id,
+      name: team.name,
+      roleId,
+      roles: [{ roleId, headcount: team.headcount }],
+      headcount: team.headcount,
+      arm: treatment ? ("treatment" as const) : ("control" as const),
+    }
+  })
+  study.roles = [...roles.values()]
 }
 
 /** Drop measurement rows and people names. Team order becomes Team A, Team B, and so on. */

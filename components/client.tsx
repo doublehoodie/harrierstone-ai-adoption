@@ -110,57 +110,72 @@ export function NewStudyForm({
   } | null
 }) {
   const [state, action, pending] = useActionState(createStudy, empty)
-  const [question, setQuestion] = useState("")
   const [templateId, setTemplateId] = useState(presetId ?? "")
+  const [functionChoice, setFunctionChoice] = useState(investment?.functionId ?? "")
+  const [toolChoice, setToolChoice] = useState(investment?.tool ?? "")
   const builtin = chainTemplate(templateId)
   const saved = savedTemplates.find((item) => item.id === templateId)
   const chosen = Boolean(templateId)
-  const blank = templateId === "blank"
   const kind = builtin?.investmentKind ?? saved?.investmentKind ?? investment?.kind ?? "seats"
-  const functionFromTemplate = builtin && !blank ? builtin.functionId : saved?.functionId
-  const questionFromTemplate = builtin && !blank ? builtin.question : saved?.question
-  const hint = STUDY_QUESTIONS.find((item) => item.id === (questionFromTemplate || question))?.hint
+  const fixedFunction = builtin?.functionId ?? (saved?.functionId || (investment ? investment.functionId : ""))
+  const needsFunction = chosen && !fixedFunction
+  const questionFromTemplate = builtin?.question ?? saved?.question ?? "work_metric"
+  const tools = builtin?.tools
+  const toolName = investment?.tool || toolChoice
   return (
     <form action={action} className="stack">
       <TemplatePicker saved={savedTemplates} selectedId={templateId} onSelect={setTemplateId} />
       {chosen && <input type="hidden" name="templateId" value={templateId} />}
       <input type="hidden" name="rolloutDate" value={defaultDate} />
       <input type="hidden" name="owner" value={investment?.owner || "Study owner"} />
+      <input type="hidden" name="name" value={investment?.name || toolName || builtin?.name || "Study"} />
       <input
         type="hidden"
         name="population"
         value={investment?.teamNames.length ? investment.teamNames.join(", ") : "The people in this rollout"}
       />
       <input type="hidden" name="investmentKind" value={kind} />
-      {(functionFromTemplate || investment) && <input type="hidden" name="functionId" value={functionFromTemplate || investment?.functionId} />}
-      {questionFromTemplate && <input type="hidden" name="question" value={questionFromTemplate} />}
+      <input type="hidden" name="question" value={questionFromTemplate} />
+      {fixedFunction && <input type="hidden" name="functionId" value={fixedFunction} />}
       {investment && <input type="hidden" name="portfolioInvestmentId" value={investment.id} />}
       {investment && <input type="hidden" name="vendor" value={investment.vendor} />}
       {investment && <input type="hidden" name="seats" value={String(investment.seats)} />}
       {investment && <input type="hidden" name="costAnnual" value={String(investment.costAnnual)} />}
       {investment && <input type="hidden" name="teamIds" value={investment.teamIds.join(",")} />}
-      {chosen && !questionFromTemplate && (
-      <label className="field">
-        <span>What this rollout is trying to learn</span>
-        <select
-          className="input"
-          name="question"
-          required
-          value={question}
-          onChange={(event) => setQuestion(event.target.value)}
-        >
-          <option value="" disabled>
-            Choose…
-          </option>
-          {STUDY_QUESTIONS.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
+      {chosen && needsFunction && (
+        <label className="field">
+          <span>Function</span>
+          <select className="input" name="functionId" required value={functionChoice} onChange={(event) => setFunctionChoice(event.target.value)}>
+            <option value="" disabled>
+              Choose…
             </option>
-          ))}
-        </select>
-      </label>
+            {(Object.entries(FUNCTION_LABEL) as [string, string][]).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
-      {chosen && hint && <p className="form-note">{hint}</p>}
+      {chosen && (
+        <label className="field">
+          <span>Tool</span>
+          {tools && !investment ? (
+            <select className="input" name="tool" required value={toolChoice} onChange={(event) => setToolChoice(event.target.value)}>
+              <option value="" disabled>
+                Choose…
+              </option>
+              {tools.map((item) => (
+                <option key={item.source} value={item.name}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input className="input" name="tool" required placeholder="Cursor" value={investment ? investment.tool : toolChoice} readOnly={Boolean(investment)} onChange={(event) => setToolChoice(event.target.value)} />
+          )}
+        </label>
+      )}
       {chosen && (
       <label className="field">
         <span>Describe the rollout in one sentence</span>
@@ -168,35 +183,10 @@ export function NewStudyForm({
           className="input"
           name="summary"
           required
-          placeholder="Cursor for platform engineering; hold mobile and security back."
+          placeholder="Cursor for platform engineering. Hold mobile and security back."
           defaultValue={investment ? `${investment.tool} for ${investment.teamNames.join(", ") || "the listed teams"}.` : undefined}
         />
       </label>
-      )}
-      {chosen && (
-      <div className="grid-2">
-        <label className="field">
-          <span>Study name</span>
-          <input className="input" name="name" required placeholder="Cursor for platform" defaultValue={investment?.name ?? ""} />
-        </label>
-        <label className="field">
-          <span>Tool or agent</span>
-          <input className="input" name="tool" required placeholder="Cursor" defaultValue={investment?.tool ?? ""} readOnly={Boolean(investment)} />
-        </label>
-        {!investment && !functionFromTemplate && (
-          <label className="field">
-            <span>Function</span>
-            <select className="input" name="functionId" defaultValue="engineering">
-              <option value="hr">HR</option>
-              <option value="engineering">Engineering</option>
-              <option value="support">Customer support</option>
-              <option value="sales">Sales</option>
-              <option value="finance">Finance and ops</option>
-              <option value="marketing">Marketing</option>
-            </select>
-          </label>
-        )}
-      </div>
       )}
       {chosen && state && !state.ok && <p className="form-error">{state.error}</p>}
       {chosen && (

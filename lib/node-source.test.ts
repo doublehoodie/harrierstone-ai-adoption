@@ -56,6 +56,8 @@ describe("node source", () => {
     assert.ok(group)
     assert.deepEqual(canvasSource(study, outcome), { filled: false, label: "" })
     assert.deepEqual(groupSourceFace(study, group), { filled: false, label: "" })
+    outcome.source = { adapterId: "github" }
+    assert.deepEqual(canvasSource(study, outcome), { filled: false, label: "Connect" })
     outcome.source = sourceFromChoice("github") ?? undefined
     assert.deepEqual(canvasSource(study, outcome), { filled: true, label: "GitHub" })
     assert.deepEqual(groupSourceFace(study, group), { filled: false, label: "GitHub" })

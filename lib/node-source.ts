@@ -6,6 +6,26 @@ const FACE: Record<string, string> = {
   "csv-usage": "CSV",
   "csv-outcomes": "CSV",
   "csv-spend": "CSV",
+  "workday-learning": "Workday Learning",
+  cornerstone: "Cornerstone",
+  docebo: "Docebo",
+  zendesk: "Zendesk",
+  servicenow: "ServiceNow",
+  "salesforce-service": "Salesforce Service Cloud",
+  greenhouse: "Greenhouse",
+  "workday-recruiting": "Workday Recruiting",
+  salesforce: "Salesforce",
+  hubspot: "HubSpot",
+  netsuite: "NetSuite",
+  sap: "SAP",
+  blackline: "BlackLine",
+  marketo: "Marketo",
+  asana: "Asana",
+  "jira-service": "Jira Service Management",
+  ironclad: "Ironclad",
+  "docusign-clm": "DocuSign CLM",
+  coupa: "Coupa",
+  "sap-ariba": "SAP Ariba",
   chatgpt: "ChatGPT",
   claude: "Claude",
   "copilot-m365": "Microsoft 365",
@@ -38,6 +58,26 @@ const OPTION: Record<string, string> = {
   crm: "CRM",
   hris: "HR system",
   billing: "Billing",
+  "workday-learning": "Workday Learning",
+  cornerstone: "Cornerstone",
+  docebo: "Docebo",
+  zendesk: "Zendesk",
+  servicenow: "ServiceNow",
+  "salesforce-service": "Salesforce Service Cloud",
+  greenhouse: "Greenhouse",
+  "workday-recruiting": "Workday Recruiting",
+  salesforce: "Salesforce",
+  hubspot: "HubSpot",
+  netsuite: "NetSuite",
+  sap: "SAP",
+  blackline: "BlackLine",
+  marketo: "Marketo",
+  asana: "Asana",
+  "jira-service": "Jira Service Management",
+  ironclad: "Ironclad",
+  "docusign-clm": "DocuSign CLM",
+  coupa: "Coupa",
+  "sap-ariba": "SAP Ariba",
   "csv-org": "Org CSV",
   "csv-usage": "Usage CSV",
   "csv-outcomes": "Outcome CSV",
@@ -47,8 +87,33 @@ const OPTION: Record<string, string> = {
 const KIND_ADAPTERS: Partial<Record<ChainNode["kind"], string[]>> = {
   investment: ["billing", "csv-spend"],
   people: ["hris", "csv-org"],
-  use: ["chatgpt", "claude", "copilot-m365", "gemini", "github-copilot", "cursor", "claude-code", "csv-usage"],
-  outcome: ["github", "jira", "tickets", "ats", "crm", "hris", "csv-outcomes"],
+  use: ["chatgpt", "claude", "copilot-m365", "gemini", "github-copilot", "cursor", "claude-code", "workday-learning", "cornerstone", "docebo", "csv-usage"],
+  outcome: [
+    "github",
+    "jira",
+    "tickets",
+    "zendesk",
+    "servicenow",
+    "salesforce-service",
+    "ats",
+    "greenhouse",
+    "workday-recruiting",
+    "crm",
+    "salesforce",
+    "hubspot",
+    "hris",
+    "netsuite",
+    "sap",
+    "blackline",
+    "marketo",
+    "asana",
+    "jira-service",
+    "ironclad",
+    "docusign-clm",
+    "coupa",
+    "sap-ariba",
+    "csv-outcomes",
+  ],
 }
 
 export function sourceOptionLabel(adapterId: string): string {
@@ -74,7 +139,10 @@ export function nodeNeedsSource(node: ChainNode): boolean {
 /** A required source is missing when nothing is chosen and no file or sample is already on the study. */
 export function nodeHasSource(study: Study, node: ChainNode): boolean {
   if (!nodeNeedsSource(node)) return true
-  if (node.source?.adapterId) return true
+  if (node.source?.adapterId) {
+    if (node.source.csv || node.source.adapterId.startsWith("csv-")) return true
+    return Boolean(node.source.connectionId)
+  }
   if (node.kind === "use") return study.origin.usage !== "none" || study.usage.length > 0
   return study.origin.outcomes !== "none" || study.outcomes.some((point) => point.metricId === node.metricId)
 }
@@ -88,10 +156,21 @@ export function sourceChoices(kind: ChainNode["kind"]): { id: string; label: str
   }))
 }
 
+/** A template source. A connected account is bound. Anything else stays on Connect. */
+export function presetSource(adapterId: string, connected: boolean): NodeSource {
+  if (adapterId.startsWith("csv-")) return { adapterId, csv: true }
+  if (connected) return { adapterId, connectionId: adapterId }
+  return { adapterId }
+}
+
 /** The source drawn on a block. A chosen account or an uploaded file counts. Sample rows do not. */
 export function canvasSource(study: Study, node: ChainNode): { filled: boolean; label: string } | null {
   if (sourceChoices(node.kind).length === 0) return null
-  if (node.source?.adapterId) return { filled: true, label: sourceFaceLabel(study, node) }
+  if (node.source?.adapterId) {
+    if (node.source.csv || node.source.adapterId.startsWith("csv-")) return { filled: true, label: "CSV" }
+    if (!node.source.connectionId) return { filled: false, label: "Connect" }
+    return { filled: true, label: sourceFaceLabel(study, node) }
+  }
   const origin =
     node.kind === "people" ? study.origin.org : node.kind === "use" || node.kind === "investment" ? study.origin.usage : node.kind === "outcome" ? study.origin.outcomes : "none"
   if (origin === "upload") return { filled: true, label: "CSV" }
@@ -140,6 +219,26 @@ const CONNECT: Record<string, ConnectSpec> = {
   crm: { accountLabel: "Account name", credentialLabel: "API key", targetLabel: "Pipeline", targetPlaceholder: "New business" },
   hris: { accountLabel: "Account name", credentialLabel: "API key" },
   billing: { accountLabel: "Account name", credentialLabel: "API key" },
+  "workday-learning": { accountLabel: "Account name", credentialLabel: "API key" },
+  cornerstone: { accountLabel: "Account name", credentialLabel: "API key" },
+  docebo: { accountLabel: "Account name", credentialLabel: "API key" },
+  zendesk: { accountLabel: "Account name", credentialLabel: "API key", targetLabel: "Queue", targetPlaceholder: "Tier 1" },
+  servicenow: { accountLabel: "Account name", credentialLabel: "API key", targetLabel: "Queue", targetPlaceholder: "Service desk" },
+  "salesforce-service": { accountLabel: "Account name", credentialLabel: "API key", targetLabel: "Queue", targetPlaceholder: "Tier 1" },
+  greenhouse: { accountLabel: "Account name", credentialLabel: "API key" },
+  "workday-recruiting": { accountLabel: "Account name", credentialLabel: "API key" },
+  salesforce: { accountLabel: "Account name", credentialLabel: "API key", targetLabel: "Pipeline", targetPlaceholder: "New business" },
+  hubspot: { accountLabel: "Account name", credentialLabel: "API key" },
+  netsuite: { accountLabel: "Account name", credentialLabel: "API key" },
+  sap: { accountLabel: "Account name", credentialLabel: "API key" },
+  blackline: { accountLabel: "Account name", credentialLabel: "API key" },
+  marketo: { accountLabel: "Account name", credentialLabel: "API key" },
+  asana: { accountLabel: "Account name", credentialLabel: "API key" },
+  "jira-service": { accountLabel: "Site address", credentialLabel: "API token", targetLabel: "Project", targetPlaceholder: "IT support" },
+  ironclad: { accountLabel: "Account name", credentialLabel: "API key" },
+  "docusign-clm": { accountLabel: "Account name", credentialLabel: "API key" },
+  coupa: { accountLabel: "Account name", credentialLabel: "API key" },
+  "sap-ariba": { accountLabel: "Account name", credentialLabel: "API key" },
   chatgpt: { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
   claude: { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },
   "copilot-m365": { accountLabel: "Account name", credentialLabel: "Admin key", targetLabel: "Workspace", targetPlaceholder: "Workspace name" },

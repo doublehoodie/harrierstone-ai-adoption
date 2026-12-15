@@ -90,6 +90,7 @@ type LayerNodeData = {
   subtitle: string
   meta?: string
   sourceDot?: boolean
+  sourceLabel?: string
   secondary: boolean
   status?: string | null
   mark: string
@@ -141,6 +142,7 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
               ? `${node.headcount} people`
               : undefined,
       sourceDot: source ? source.filled : undefined,
+      sourceLabel: source && !source.filled && source.label ? source.label : undefined,
       secondary,
       status: mode === "run" ? liveStatusFor(node, study, report) : null,
       mark: kindTone(node.kind).mark,
@@ -186,7 +188,8 @@ function LayerNode({ data }: { data: LayerNodeData }) {
         <span className="studio-node-icon" style={{ color: data.mark }}>
           <Icon name={KIND_ICON[data.kind]} size={14} />
         </span>
-        {data.sourceDot !== undefined && <span className={data.sourceDot ? "source-dot on" : "source-dot"} aria-label={data.sourceDot ? "Source connected" : "No source"} />}
+        {data.sourceDot !== undefined && <span className={data.sourceDot ? "source-dot on" : "source-dot"} aria-label={data.sourceLabel ?? (data.sourceDot ? "Source connected" : "No source")} />}
+        {data.sourceLabel && <span className="studio-node-meta">{data.sourceLabel}</span>}
       </span>
       <strong className="studio-node-title">{data.subtitle}</strong>
       {data.meta && <span className="studio-node-meta">{data.meta}</span>}

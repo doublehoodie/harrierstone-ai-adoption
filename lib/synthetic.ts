@@ -88,6 +88,24 @@ export const ROSTERS: Record<FunctionId, RosterRow[]> = {
     { title: "Marketing Manager", team: "Brand", headcount: 5 },
     { title: "Content Marketing", team: "Brand", headcount: 3 },
   ],
+  it: [
+    { title: "IT Support", team: "Service desk", headcount: 12 },
+    { title: "IT Manager", team: "Service desk", headcount: 2 },
+    { title: "IT Support", team: "Infrastructure", headcount: 8 },
+    { title: "IT Manager", team: "Infrastructure", headcount: 2 },
+  ],
+  legal: [
+    { title: "Lawyer", team: "Commercial", headcount: 8 },
+    { title: "Paralegal", team: "Commercial", headcount: 4 },
+    { title: "Lawyer", team: "Employment", headcount: 6 },
+    { title: "Paralegal", team: "Employment", headcount: 3 },
+  ],
+  procurement: [
+    { title: "Buyer", team: "Sourcing", headcount: 8 },
+    { title: "Procurement Manager", team: "Sourcing", headcount: 2 },
+    { title: "Buyer", team: "Operations", headcount: 7 },
+    { title: "Procurement Manager", team: "Operations", headcount: 2 },
+  ],
 }
 
 const ARM_PLAN: Record<FunctionId, Record<string, Arm>> = {
@@ -97,6 +115,9 @@ const ARM_PLAN: Record<FunctionId, Record<string, Arm>> = {
   sales: { East: "treatment", West: "treatment", Central: "control", "Public sector": "control" },
   finance: { Close: "treatment", "FP&A": "treatment", Payables: "control", Revenue: "control" },
   marketing: { "Product marketing": "treatment", Demand: "treatment", Content: "control", Brand: "control" },
+  it: { "Service desk": "treatment", Infrastructure: "control" },
+  legal: { Commercial: "treatment", Employment: "control" },
+  procurement: { Sourcing: "treatment", Operations: "control" },
 }
 
 export function loadSampleOrg(study: Study): void {

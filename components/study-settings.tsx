@@ -13,8 +13,11 @@ const FUNCTIONS: { id: Study["functionId"]; label: string }[] = [
   { id: "engineering", label: "Engineering" },
   { id: "support", label: "Customer support" },
   { id: "sales", label: "Sales" },
-  { id: "finance", label: "Finance and ops" },
+  { id: "finance", label: "Finance" },
   { id: "marketing", label: "Marketing" },
+  { id: "it", label: "IT" },
+  { id: "legal", label: "Legal" },
+  { id: "procurement", label: "Procurement and operations" },
 ]
 
 export function StudySettings({ study }: { study: Study }) {

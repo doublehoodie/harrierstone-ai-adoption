@@ -2561,6 +2561,52 @@ fieldset.stack {
   cursor: pointer;
 }
 
+.template-gallery {
+  display: grid;
+  grid-template-columns: 14rem 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.template-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.template-cats {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.template-cats button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--color-muted);
+}
+
+.template-cats button.on {
+  background: #f2f2f2;
+  color: #111;
+  font-weight: 650;
+}
+
+@media (max-width: 800px) {
+  .template-gallery {
+    grid-template-columns: 1fr;
+  }
+
+  .template-cats {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
 .template-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

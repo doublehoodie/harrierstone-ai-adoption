@@ -29,7 +29,7 @@ import { investmentTeamIds, normalizeWorkspace } from "@/lib/workspace"
 import { templateMetric, toMetric } from "@/lib/templates"
 import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type Metric, type SectionId, type Study, type StudyDesign } from "@/lib/types"
 
-const FUNCTIONS: FunctionId[] = ["hr", "engineering", "support", "sales", "finance", "marketing"]
+const FUNCTIONS: FunctionId[] = ["hr", "engineering", "support", "sales", "finance", "marketing", "it", "legal", "procurement"]
 const KINDS: InvestmentKind[] = ["seats", "agent", "training", "mixed"]
 
 function refresh(id?: string) {
@@ -146,25 +146,34 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
   const templateId = text(formData, "templateId")
   const builtin = chainTemplate(templateId)
   const savedTemplate = workspace.templates.find((item) => item.id === templateId)
-  if (builtin && builtin.id !== "blank") {
-    applyChainTemplate(study, builtin, { keepTeams: study.teams.length > 0 })
+  const chosenFunction = functionId ?? builtin?.functionId ?? study.functionId
+  if (builtin) {
+    applyChainTemplate(study, builtin, {
+      keepTeams: study.teams.length > 0,
+      functionId: chosenFunction,
+      tool,
+      connections: workspace.connections,
+      orgTeams: workspace.teams.filter((team) => team.functionId === chosenFunction),
+    })
   } else if (savedTemplate) {
     applySavedTemplate(study, savedTemplate, { keepTeams: study.teams.length > 0 })
   } else {
     applyStarter(study, questionRaw)
   }
 
-  if (investment) {
+  if (study.primaryMetricId) {
     const streams = matchingStreamsForTeams(
       workspace,
-      investmentTeamIds(investment),
-      study.primaryMetricId ? [study.primaryMetricId] : undefined,
+      study.teams.map((team) => team.id),
+      [study.primaryMetricId],
     )
     const stream = streams[0]
-    if (stream && study.primaryMetricId) {
+    if (stream) {
       attachStreamBaseline(study, stream, study.primaryMetricId)
       refreshGraph(study)
     }
+  }
+  if (investment) {
     investment.studyId = study.id
     await saveWorkspace(workspace)
   }
@@ -698,7 +707,17 @@ export async function connectNodeSource(studyId: string, nodeId: string, adapter
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId)
     if (!node) return { ok: false, error: "That node is not on the canvas." }
-    node.source = sourceFromChoice(adapterId, target) ?? undefined
+    const previous = node.source
+    if (previous?.alsoAdapterId === adapterId && previous.adapterId !== adapterId) {
+      node.source = { ...previous, alsoConnectionId: adapterId }
+    } else {
+      const next = sourceFromChoice(adapterId, target)
+      if (next && previous?.alsoAdapterId) {
+        next.alsoAdapterId = previous.alsoAdapterId
+        next.alsoConnectionId = previous.alsoConnectionId
+      }
+      node.source = next ?? undefined
+    }
     recordPostLiveChange(study, `Source on ${node.title} set to ${sourceOptionLabel(adapterId)}`)
   })
 }

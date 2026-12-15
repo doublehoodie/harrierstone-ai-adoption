@@ -4,7 +4,7 @@ import type { FunctionId, InvestmentKind, Study } from "./types"
 
 export const KESTREL_TOKEN_CAP = 50_000
 
-const FUNCTIONS: FunctionId[] = ["hr", "engineering", "support", "sales", "finance", "marketing"]
+const FUNCTIONS: FunctionId[] = ["hr", "engineering", "support", "sales", "finance", "marketing", "it", "legal", "procurement"]
 const KINDS: InvestmentKind[] = ["seats", "agent", "training", "mixed"]
 
 export interface Gameplan {
