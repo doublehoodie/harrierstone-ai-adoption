@@ -845,8 +845,18 @@ function SourceBlock({
     )
   }
   const options = sourceChoices(node.kind)
+  const savedValue = sourceValue(node.source)
+  const [draft, setDraft] = useState<string | null>(null)
   const [pendingId, setPendingId] = useState<string | null>(null)
+  useEffect(() => {
+    if (draft != null && draft === savedValue) setDraft(null)
+  }, [draft, savedValue])
   function choose(id: string) {
+    if (study.demo) {
+      setDraft(id)
+      save("source", id)
+      return
+    }
     if (!id) {
       save("source", "")
       return
@@ -870,7 +880,7 @@ function SourceBlock({
       <p className="kicker">Source</p>
       <label className="field">
         <span className="sr-only">Source</span>
-        <select className="input" value={sourceValue(node.source)} disabled={pending} onChange={(event) => choose(event.target.value)}>
+        <select className="input" value={draft ?? savedValue} disabled={pending} onChange={(event) => choose(event.target.value)}>
           <option value="">No source</option>
           {options.map((choice) => (
             <option key={choice.id} value={choice.id}>

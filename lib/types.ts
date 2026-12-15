@@ -409,6 +409,12 @@ export interface Study {
   useThreshold: UseThreshold
   /** Linked layers for this study. */
   graph: StudyGraph
+  /** Employee check-in block. Omitted means on. */
+  showExperience?: boolean
+  /** Conditions block. Omitted means on. */
+  showConditions?: boolean
+  /** Member links removed by hand. Group links are rebuilt around these. */
+  unlinked?: { from: string; to: string }[]
   /** When the baseline was drawn from an always-on stream. */
   baselineFromStream?: {
     streamId: string

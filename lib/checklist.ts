@@ -106,17 +106,15 @@ export function studyChecklist(study: Study): ChecklistItem[] {
     },
     {
       id: "comparison",
-      kind: "required",
+      kind: "recommended",
       label: "Set the comparison",
       detail:
-        study.design.type === "before_after"
-          ? "Everyone at once with no comparison group"
+        control === 0
+          ? "Everyone at once"
           : control >= study.privacyFloor
             ? "Held-back group linked"
             : `Held-back group is under ${study.privacyFloor} people`,
-      done:
-        study.design.type === "before_after" ||
-        (control >= study.privacyFloor && !missing.some((item) => item.toLowerCase().includes("hold a group"))),
+      done: study.design.type === "before_after" || control >= study.privacyFloor,
       face: "start",
     },
     {
@@ -148,8 +146,8 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "conditions",
       kind: "recommended",
       label: "Mark conditions",
-      detail: conditionsSet ? "Marked" : "Not marked",
-      done: conditionsSet,
+      detail: study.showConditions === false ? "Off" : conditionsSet ? "Marked" : "Not marked",
+      done: study.showConditions === false || conditionsSet,
       face: "people",
     },
     {

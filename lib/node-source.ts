@@ -88,6 +88,30 @@ export function sourceChoices(kind: ChainNode["kind"]): { id: string; label: str
   }))
 }
 
+/** The source drawn on a block. A chosen account or an uploaded file counts. Sample rows do not. */
+export function canvasSource(study: Study, node: ChainNode): { filled: boolean; label: string } | null {
+  if (sourceChoices(node.kind).length === 0) return null
+  if (node.source?.adapterId) return { filled: true, label: sourceFaceLabel(study, node) }
+  const origin =
+    node.kind === "people" ? study.origin.org : node.kind === "use" || node.kind === "investment" ? study.origin.usage : node.kind === "outcome" ? study.origin.outcomes : "none"
+  if (origin === "upload") return { filled: true, label: "CSV" }
+  return { filled: false, label: "" }
+}
+
+/** The source drawn on a group, from the blocks inside it. */
+export function groupSourceFace(study: Study, group: { childIds: string[] }): { filled: boolean; label: string } | null {
+  const faces = group.childIds.flatMap((id) => {
+    const node = study.graph.nodes.find((item) => item.id === id)
+    if (!node) return []
+    const face = canvasSource(study, node)
+    return face ? [face] : []
+  })
+  if (faces.length === 0) return null
+  const labels = [...new Set(faces.map((face) => face.label).filter((label) => label.length > 0))]
+  const label = labels.length > 1 ? "Several sources" : (labels[0] ?? "")
+  return { filled: faces.every((face) => face.filled), label }
+}
+
 export function sourceValue(source: NodeSource | undefined): string {
   if (!source?.adapterId) return ""
   return source.adapterId

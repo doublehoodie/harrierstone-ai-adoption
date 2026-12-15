@@ -492,6 +492,17 @@ textarea:focus-visible {
   gap: 0.35rem;
 }
 
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+}
+
+.check-line .form-note {
+  margin-left: auto;
+}
+
 .field span,
 .lbl {
   font-size: 0.78rem;
@@ -2414,53 +2425,6 @@ fieldset.stack {
   border-bottom: 1px solid transparent;
 }
 
-.studio-palette {
-  position: absolute;
-  top: 0.6rem;
-  left: 0.6rem;
-  z-index: 5;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.studio-palette-item {
-  position: relative;
-  width: 2rem;
-  height: 2rem;
-  display: grid;
-  place-items: center;
-  border: 1px solid #e2e2e2;
-  border-radius: 8px;
-  background: #fff;
-  cursor: grab;
-  user-select: none;
-}
-
-.studio-palette-item span {
-  display: none;
-  position: absolute;
-  left: 2.3rem;
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 0.2rem 0.45rem;
-  background: #fff;
-  border: 1px solid #e2e2e2;
-  border-radius: 6px;
-  font-size: 0.78rem;
-  white-space: nowrap;
-  color: #1a1a1a;
-}
-
-.studio-palette-item:hover span,
-.studio-palette-item:focus-visible span {
-  display: block;
-}
-
-.studio-palette-item:active {
-  cursor: grabbing;
-}
-
 .canvas-toolbar {
   position: absolute;
   top: 0.75rem;
@@ -2509,9 +2473,38 @@ fieldset.stack {
 }
 
 .canvas-frame-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
   margin: 0;
   font-size: 0.78rem;
   color: #6a6a6a;
+}
+
+.canvas-frame-summary-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.canvas-frame-source {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  flex: none;
+  max-width: 7.5rem;
+  min-width: 0;
+  color: #1a1a1a;
+  font-size: 0.72rem;
+}
+
+.canvas-frame-source-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .canvas-add,

@@ -1,6 +1,9 @@
 import { refreshGraph } from "./chain"
-import { primaryRoleId, teamSlots } from "./org"
-import type { CanvasGroup, ChainNode, Study, TeamRoleShare } from "./types"
+import { markAddedOutcome } from "./lifecycle"
+import { primaryRoleId, roleFromTitle, teamSlots } from "./org"
+import { slug } from "./study"
+import { templateMetric, toMetric } from "./templates"
+import type { CanvasGroup, ChainNode, Direction, Metric, Study, TeamRoleShare } from "./types"
 
 export interface CanvasSnapshot {
   teams: Study["teams"]
@@ -269,6 +272,140 @@ function scaleSlots(slots: TeamRoleShare[], next: number): TeamRoleShare[] {
     left -= 1
   }
   return slots.map((slot, index) => ({ roleId: slot.roleId, headcount: floors[index] })).filter((slot) => slot.headcount > 0)
+}
+
+/** One title per line. A comma and a count sets that title's headcount. With no counts, the team headcount is split evenly. */
+export function titleSlots(text: string, headcount: number): { title: string; headcount: number }[] | { error: string } {
+  const lines = text.split(/\n/).map((line) => line.trim()).filter(Boolean)
+  if (lines.length === 0) return []
+  const parsed = lines.map((line) => {
+    const match = /^(.*?),\s*(\d+)$/.exec(line)
+    if (!match) return { title: line, headcount: null as number | null }
+    return { title: match[1].trim(), headcount: Number(match[2]) }
+  })
+  const counted = parsed.filter((item) => item.headcount != null)
+  if (counted.length === 0) {
+    const base = Math.floor(headcount / parsed.length)
+    let extra = headcount - base * parsed.length
+    if (base < 1) return { error: "Not enough people for each title." }
+    return parsed.map((item) => {
+      const count = base + (extra > 0 ? 1 : 0)
+      if (extra > 0) extra -= 1
+      return { title: item.title, headcount: count }
+    })
+  }
+  if (counted.length !== parsed.length) return { error: "Give each title a headcount, or leave every count off." }
+  return parsed.map((item) => ({ title: item.title, headcount: item.headcount as number }))
+}
+
+export function addNamedTeam(
+  study: Study,
+  input: { name: string; headcount: number; arm: "treatment" | "control"; titles: { title: string; headcount: number }[] },
+): { ok: true; nodeId: string } | { error: string } {
+  const name = input.name.trim()
+  if (name.length < 2) return { error: "Name the team." }
+  const headcount = Math.round(input.headcount)
+  if (!Number.isFinite(headcount) || headcount < study.privacyFloor) {
+    return { error: `A team needs at least ${study.privacyFloor} people.` }
+  }
+  const titles = input.titles.length > 0 ? input.titles : [{ title: name, headcount }]
+  const cleaned = titles.map((slot) => ({ title: slot.title.trim(), headcount: Math.round(slot.headcount) }))
+  if (cleaned.some((slot) => slot.title.length < 2)) return { error: "Name each title." }
+  if (cleaned.some((slot) => !Number.isFinite(slot.headcount) || slot.headcount < 1)) return { error: "Each title needs at least one person." }
+  const sum = cleaned.reduce((total, slot) => total + slot.headcount, 0)
+  if (sum !== headcount) return { error: `Titles add up to ${sum}. They need to add up to ${headcount}.` }
+  const slots = cleaned.map((slot) => {
+    const roleId = `role-${slug(slot.title)}-${crypto.randomUUID().slice(0, 4)}`
+    const role = roleFromTitle(roleId, slot.title)
+    role.headcount = slot.headcount
+    study.roles.push(role)
+    return { roleId, headcount: slot.headcount }
+  })
+  const teamId = `team-${slug(name)}-${crypto.randomUUID().slice(0, 4)}`
+  study.teams.push({
+    id: teamId,
+    name,
+    roleId: primaryRoleId(slots),
+    roles: slots,
+    headcount,
+    arm: input.arm,
+  })
+  recountRoles(study)
+  refreshGraph(study)
+  const node = study.graph.nodes.find((item) => item.teamId === teamId)
+  if (!node) return { error: "That team could not be added." }
+  return { ok: true, nodeId: node.id }
+}
+
+export function addOutcomeChoice(
+  study: Study,
+  choice: { metricId: string } | { name: string; unit: string; direction: Direction },
+): { ok: true; nodeId: string } | { error: string } {
+  let metric: Metric
+  if ("metricId" in choice) {
+    const found = templateMetric(choice.metricId)
+    if (!found) return { error: "That metric is not in this function." }
+    if (study.metrics.some((item) => item.id === found.id)) return { error: "That outcome is already on the canvas." }
+    metric = toMetric(found)
+  } else {
+    const name = choice.name.trim()
+    const unit = choice.unit.trim()
+    if (name.length < 2) return { error: "Name the outcome." }
+    if (!unit) return { error: "Name the unit." }
+    if (choice.direction !== "higher_better" && choice.direction !== "lower_better") return { error: "Choose whether higher or lower is better." }
+    metric = {
+      id: `custom-${crypto.randomUUID().slice(0, 8)}`,
+      name,
+      description: name,
+      unit,
+      direction: choice.direction,
+      sourceHint: "Custom",
+      custom: true,
+      perPerson: false,
+      costDenominator: false,
+      costUnit: unit,
+    }
+  }
+  if (study.metricsLocked) markAddedOutcome(metric, study)
+  else study.primaryMetricId ??= metric.id
+  study.metrics.push(metric)
+  refreshGraph(study)
+  const node = study.graph.nodes.find((item) => item.kind === "outcome" && item.metricId === metric.id)
+  if (!node) return { error: "That outcome could not be added." }
+  return { ok: true, nodeId: node.id }
+}
+
+export function addAgentNode(study: Study): { ok: true; nodeId: string } | { error: string } {
+  if (study.investmentKind !== "agent") return { error: "Add an agent on an agent study." }
+  if (study.graph?.nodes.some((node) => node.worker === "agent")) return { error: "The agent is already on the canvas." }
+  study.agentOnTeams = false
+  refreshGraph(study)
+  const node = study.graph.nodes.find((item) => item.id === "use-people-agent")
+  if (!node) return { error: "That agent could not be added." }
+  return { ok: true, nodeId: node.id }
+}
+
+/** Same arm rules as the inspector. Use is created or removed with the arm. */
+export function moveTeamToArm(study: Study, nodeId: string, arm: "treatment" | "control"): { ok: true } | { error: string } {
+  if (!study.graph) refreshGraph(study)
+  const node = study.graph.nodes.find((item) => item.id === nodeId)
+  if (!node || node.kind !== "people" || !node.teamId) return { error: "Drag a team." }
+  if (node.worker === "agent") return { error: "An agent stays with the groups that get it first." }
+  const team = study.teams.find((item) => item.id === node.teamId)
+  if (!team) return { error: "Unknown team." }
+  if (team.headcount < study.privacyFloor) {
+    return { error: `${team.name} is under ${study.privacyFloor}. Groups under ${study.privacyFloor} stay out of the results.` }
+  }
+  if (team.arm === arm) return { ok: true }
+  team.arm = arm
+  refreshGraph(study)
+  return { ok: true }
+}
+
+export function setOptionalBlock(study: Study, which: "experience" | "conditions", on: boolean): void {
+  if (which === "experience") study.showExperience = on
+  else study.showConditions = on
+  refreshGraph(study)
 }
 
 function recountRoles(study: Study): void {

@@ -165,6 +165,23 @@ describe("editing rules", () => {
     const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
     assert.ok(missing.some((item) => item.toLowerCase().includes("one-line reason")))
   })
+
+  it("does not require a waiting group", () => {
+    const study = blankStudy({
+      company: "Acme",
+      name: "Pilot",
+      functionId: "engineering",
+      investmentKind: "seats",
+      tool: "Cursor",
+      population: "Engineering",
+      owner: "VP Engineering",
+    })
+    study.teams = [{ id: "t1", name: "Platform", roleId: "r1", headcount: 12, arm: "treatment" }]
+    study.useThreshold = { share: 0.5, basis: "seats", origin: "harrierstone_default", confirmed: true }
+    refreshGraph(study)
+    const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
+    assert.equal(missing.some((item) => item.toLowerCase().includes("hold a group")), false)
+  })
 })
 
 describe("conditions", () => {

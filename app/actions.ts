@@ -5,14 +5,14 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
-import { CONDITION_ITEMS, applyConditionMark, canvasEdges, groupEdges, link, linkEnds, refreshGraph, type CanvasFace, type ConditionId } from "@/lib/chain"
+import { CONDITION_ITEMS, applyConditionMark, forgetUnlink, link, linkEnds, refreshGraph, rememberUnlink, type ConditionId } from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
-import { installOrg, roleFromTitle } from "@/lib/org"
+import { installOrg } from "@/lib/org"
 import { requiredChecklistGaps } from "@/lib/checklist"
 import { applyGoLive, buildFollowUp, endStudyEarly, lockedDesignError, markAddedOutcome, rateAddedLine, recordPostLiveChange } from "@/lib/lifecycle"
 import { rolloutFinished } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
-import { alignNodes, addGroup, duplicateSelection, groupBounds, mergePeople, openGroup, placeInGroup, removeGroup, splitGroup, splitPeople, type CanvasSnapshot } from "@/lib/canvas-edit"
+import { addAgentNode, addNamedTeam, addOutcomeChoice, alignNodes, addGroup, duplicateSelection, groupBounds, mergePeople, moveTeamToArm, openGroup, placeInGroup, removeGroup, setOptionalBlock, splitGroup, splitPeople, type CanvasSnapshot } from "@/lib/canvas-edit"
 import { applyChainTemplate, applySavedTemplate, chainTemplate, serializeTemplate } from "@/lib/chain-templates"
 import { applyStarter, isStudyQuestion } from "@/lib/starters"
 import { studyStatus } from "@/lib/status"
@@ -810,8 +810,15 @@ export async function connectChain(studyId: string, fromId: string, toId: string
   return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
+    if ((study.graph.groups ?? []).some((group) => group.id === fromId || group.id === toId)) {
+      return { ok: false, error: "Open the group to change a link." }
+    }
+    const before = new Set(study.graph.edges.map((edge) => edge.id))
     const connected = linkEnds(study.graph, fromId, toId)
     if ("error" in connected) return { ok: false, error: connected.error }
+    for (const edge of study.graph.edges) {
+      if (!before.has(edge.id)) forgetUnlink(study, edge.from, edge.to)
+    }
   })
 }
 
@@ -819,9 +826,11 @@ export async function disconnectChain(studyId: string, edgeId: string): Promise<
   return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
-    const face = groupEdges(study.graph).find((edge) => edge.id === edgeId) ?? canvasEdges(study.graph).find((edge) => edge.id === edgeId)
-    const remove = new Set(face?.underlying ?? [edgeId])
-    study.graph.edges = study.graph.edges.filter((item) => !remove.has(item.id))
+    if (edgeId.startsWith("bundle-")) return { ok: false, error: "Open the group to change a link." }
+    const edge = study.graph.edges.find((item) => item.id === edgeId)
+    if (!edge) return { ok: false, error: "That link is not on the chain." }
+    rememberUnlink(study, edge.from, edge.to)
+    study.graph.edges = study.graph.edges.filter((item) => item.id !== edgeId)
   })
 }
 
@@ -1120,13 +1129,16 @@ function setComparedGroup(study: Study, outcome: Study["graph"]["nodes"][number]
   const use = study.graph.nodes.find((item) => item.kind === "use" && item.teamId === teamId)
   const from = people.arm === "control" || !use ? people.id : use.id
   const existing = study.graph.edges.find((edge) => edge.from === from && edge.to === outcome.id)
-  if (on && !existing) {
-    const linked = link(study.graph, from, outcome.id, { rationale: `${people.title} is compared on ${outcome.title}.` })
-    if ("error" in linked) return { ok: false, error: linked.error }
+  if (on) {
+    forgetUnlink(study, from, outcome.id)
+    if (!existing) {
+      const linked = link(study.graph, from, outcome.id, { rationale: `${people.title} is compared on ${outcome.title}.` })
+      if ("error" in linked) return { ok: false, error: linked.error }
+    }
+    return
   }
-  if (!on && existing) {
-    study.graph.edges = study.graph.edges.filter((edge) => edge.id !== existing.id)
-  }
+  rememberUnlink(study, from, outcome.id)
+  if (existing) study.graph.edges = study.graph.edges.filter((edge) => edge.id !== existing.id)
 }
 
 export async function saveLink(studyId: string, edgeId: string, rationale: string): Promise<ActionResult> {
@@ -1203,6 +1215,11 @@ export async function saveStudyField(studyId: string, field: string, value: stri
       study.design.plannedBaselineWeeks = Math.round(weeks)
       return
     }
+    if (field === "showExperience" || field === "showConditions") {
+      if (value !== "on" && value !== "off") return { ok: false, error: "Choose on or off." }
+      setOptionalBlock(study, field === "showExperience" ? "experience" : "conditions", value === "on")
+      return
+    }
     return { ok: false, error: "That setting cannot be saved from here." }
   })
 }
@@ -1219,78 +1236,36 @@ export async function setNodeNote(studyId: string, nodeId: string, note: string)
   })
 }
 
-export async function addCanvasNode(studyId: string, face: CanvasFace, x: number, y: number): Promise<ActionResult & { nodeId?: string }> {
-  const result = await edit(studyId, (study) => {
-    if (study.design.locked && face !== "metrics") return { ok: false, error: lockedDesignError() }
-    if (!study.graph) refreshGraph(study)
-
-    if (face === "start") {
-      const node = study.graph.nodes.find((item) => item.kind === "investment")
-      if (!node) return { ok: false, error: "Start is missing from the chain." }
-      node.x = x
-      node.y = y
-      return { ok: true, nodeId: node.id }
-    }
-
-    if (face === "results") {
-      const node = study.graph.nodes.find((item) => item.kind === "value")
-      if (!node) return { ok: false, error: "Results is missing from the chain." }
-      node.x = x
-      node.y = y
-      return { ok: true, nodeId: node.id }
-    }
-
-    if (face === "people") {
-      const index = study.teams.length + 1
-      const title = `New group ${index}`
-      const roleId = `role-${slug(title)}-${crypto.randomUUID().slice(0, 4)}`
-      const teamId = `team-${slug(title)}-${crypto.randomUUID().slice(0, 4)}`
-      const role = roleFromTitle(roleId, "Software Developer")
-      role.headcount = study.privacyFloor
-      role.title = title
-      study.roles.push(role)
-      study.teams.push({ id: teamId, name: title, roleId, roles: [{ roleId, headcount: study.privacyFloor }], headcount: study.privacyFloor, arm: "unassigned" })
-      refreshGraph(study)
-      const node = study.graph.nodes.find((item) => item.teamId === teamId)
-      if (node) {
-        node.x = x
-        node.y = y
-        return { ok: true, nodeId: node.id }
-      }
-      return { ok: true, nodeId: `people-${teamId}` }
-    }
-
-    if (face === "metrics") {
-      const metricId = `custom-${crypto.randomUUID().slice(0, 8)}`
-      const name = `Custom metric ${study.metrics.length + 1}`
-      const metric: Metric = {
-        id: metricId,
-        name,
-        description: name,
-        unit: "count",
-        direction: "higher_better",
-        sourceHint: "Custom",
-        custom: true,
-        perPerson: false,
-        costDenominator: false,
-        costUnit: name.toLowerCase(),
-      }
-      if (study.metricsLocked) markAddedOutcome(metric, study)
-      else study.primaryMetricId ??= metricId
-      study.metrics.push(metric)
-      refreshGraph(study)
-      const node = study.graph.nodes.find((item) => item.metricId === metricId)
-      if (node) {
-        node.x = x
-        node.y = y
-        return { ok: true, nodeId: node.id }
-      }
-      return { ok: true, nodeId: `outcome-${metricId}` }
-    }
-
-    return { ok: false, error: "Unknown canvas step." }
+export async function addCanvasTeam(
+  studyId: string,
+  arm: "treatment" | "control",
+  name: string,
+  headcount: number,
+  titles: { title: string; headcount: number }[],
+): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    const placed = addNamedTeam(study, { name, headcount, arm, titles })
+    if ("error" in placed) return { ok: false, error: placed.error }
   })
-  return result as ActionResult & { nodeId?: string }
+}
+
+export async function addCanvasOutcome(
+  studyId: string,
+  choice: { metricId: string } | { name: string; unit: string; direction: "higher_better" | "lower_better" },
+): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    const placed = addOutcomeChoice(study, choice)
+    if ("error" in placed) return { ok: false, error: placed.error }
+  })
+}
+
+export async function addCanvasAgent(studyId: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    const placed = addAgentNode(study)
+    if ("error" in placed) return { ok: false, error: placed.error }
+  })
 }
 
 export async function removeCanvasNode(studyId: string, nodeId: string): Promise<ActionResult> {
@@ -1390,6 +1365,14 @@ export async function placeCanvasNode(studyId: string, nodeId: string, x: number
   return await edit(studyId, (study) => {
     if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (node?.kind === "people" && (groupId === "group-waits" || groupId === "group-gets-it-first")) {
+      const arm = groupId === "group-waits" ? "control" : "treatment"
+      if (node.arm !== arm) {
+        const moved = moveTeamToArm(study, nodeId, arm)
+        if ("error" in moved) return { ok: false, error: moved.error }
+      }
+    }
     const placed = placeInGroup(study, nodeId, x, y, groupId)
     if ("error" in placed) return { ok: false, error: placed.error }
   })

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { addGroup, mergePeople, splitGroup, splitPeople } from "./canvas-edit"
-import { groupEdges, linkEnds, refreshGraph } from "./chain"
+import { addAgentNode, addGroup, addNamedTeam, addOutcomeChoice, mergePeople, moveTeamToArm, setOptionalBlock, splitGroup, splitPeople, titleSlots } from "./canvas-edit"
+import { groupEdges, linkEnds, refreshGraph, rememberUnlink } from "./chain"
 import { applyChainTemplate, chainTemplate } from "./chain-templates"
 import { blankStudy } from "./study"
 
@@ -266,6 +266,141 @@ describe("split and merge", () => {
     assert.equal(study.teams.length, 1)
     assert.equal(study.teams[0].headcount, 22)
     assert.equal(study.graph.nodes.filter((node) => node.kind === "use").length, 1)
+  })
+})
+
+describe("template canvas adds", () => {
+  it("adds a team that gets it first, with a Use block", () => {
+    const study = pilot()
+    const added = addNamedTeam(study, { name: "Platform", headcount: 12, arm: "treatment", titles: [{ title: "Software engineer", headcount: 12 }] })
+    assert.equal("nodeId" in added, true)
+    if (!("nodeId" in added)) return
+    assert.equal(study.teams[0]?.arm, "treatment")
+    assert.ok(study.graph.groups?.find((group) => group.id === "group-gets-it-first")?.childIds.includes(added.nodeId))
+    assert.equal(study.graph.nodes.some((node) => node.id === `use-${added.nodeId}`), true)
+  })
+
+  it("adds a waiting team with no Use block", () => {
+    const study = pilot()
+    const added = addNamedTeam(study, { name: "Mobile", headcount: 8, arm: "control", titles: [] })
+    assert.equal("nodeId" in added, true)
+    if (!("nodeId" in added)) return
+    assert.ok(study.graph.groups?.find((group) => group.id === "group-waits")?.childIds.includes(added.nodeId))
+    assert.equal(study.graph.nodes.some((node) => node.kind === "use" && node.teamId === study.teams[0]?.id), false)
+  })
+
+  it("refuses a team under the privacy floor", () => {
+    const study = pilot()
+    const added = addNamedTeam(study, { name: "Tiny", headcount: 3, arm: "treatment", titles: [] })
+    assert.equal("error" in added, true)
+  })
+
+  it("splits untitled lines across the headcount", () => {
+    const slots = titleSlots("Software engineer\nProduct manager", 11)
+    assert.equal("error" in slots, false)
+    if ("error" in slots) return
+    assert.equal(slots[0]?.headcount, 6)
+    assert.equal(slots[1]?.headcount, 5)
+  })
+
+  it("adds a template outcome and its value block", () => {
+    const study = pilot()
+    study.metrics = study.metrics.filter((metric) => metric.id !== "eng.cycle_time")
+    const added = addOutcomeChoice(study, { metricId: "eng.cycle_time" })
+    assert.equal("nodeId" in added, true)
+    assert.equal(study.metrics.some((metric) => metric.id === "eng.cycle_time"), true)
+    assert.equal(study.graph.nodes.some((node) => node.id === "value-eng.cycle_time"), true)
+  })
+
+  it("adds a custom outcome", () => {
+    const study = pilot()
+    const before = study.metrics.length
+    const added = addOutcomeChoice(study, { name: "Incidents", unit: "count", direction: "lower_better" })
+    assert.equal(study.metrics.length, before + 1)
+    assert.equal("nodeId" in added, true)
+    if (!("nodeId" in added)) return
+    const outcome = study.graph.nodes.find((node) => node.id === added.nodeId)
+    assert.equal(outcome?.kind, "outcome")
+    assert.equal(study.graph.nodes.some((node) => node.kind === "value" && node.metricId === outcome?.metricId), true)
+  })
+
+  it("adds an agent only on an agent study", () => {
+    const seats = pilot()
+    assert.equal("error" in addAgentNode(seats), true)
+    const study = pilot()
+    study.investmentKind = "agent"
+    study.agentOnTeams = true
+    refreshGraph(study)
+    assert.equal(study.graph.nodes.some((node) => node.worker === "agent"), false)
+    const added = addAgentNode(study)
+    assert.equal("nodeId" in added, true)
+    assert.equal(study.graph.nodes.some((node) => node.id === "people-agent"), true)
+    assert.equal(study.graph.nodes.some((node) => node.id === "use-people-agent"), true)
+  })
+
+  it("moves a team to Waits and removes Use, then back", () => {
+    const study = pilot()
+    const added = addNamedTeam(study, { name: "Platform", headcount: 12, arm: "treatment", titles: [] })
+    if (!("nodeId" in added)) return
+    const moved = moveTeamToArm(study, added.nodeId, "control")
+    assert.deepEqual(moved, { ok: true })
+    assert.equal(study.teams[0]?.arm, "control")
+    assert.equal(study.graph.nodes.some((node) => node.kind === "use"), false)
+    assert.ok(study.graph.groups?.find((group) => group.id === "group-waits")?.childIds.includes(added.nodeId))
+    assert.deepEqual(moveTeamToArm(study, added.nodeId, "treatment"), { ok: true })
+    assert.equal(study.graph.nodes.some((node) => node.id === `use-${added.nodeId}`), true)
+  })
+
+  it("keeps an undersized team and an agent on their arm", () => {
+    const study = pilot()
+    const added = addNamedTeam(study, { name: "Platform", headcount: 12, arm: "treatment", titles: [] })
+    if (!("nodeId" in added)) return
+    study.privacyFloor = 20
+    const blocked = moveTeamToArm(study, added.nodeId, "control")
+    assert.equal("error" in blocked, true)
+    assert.equal(study.teams[0]?.arm, "treatment")
+    study.privacyFloor = 5
+    study.investmentKind = "agent"
+    study.agentOnTeams = false
+    refreshGraph(study)
+    const agent = moveTeamToArm(study, "people-agent", "control")
+    assert.equal("error" in agent, true)
+    assert.equal(study.graph.nodes.find((node) => node.id === "people-agent")?.arm, "treatment")
+  })
+
+  it("removes the check-in and conditions, then puts them back", () => {
+    const study = pilot()
+    addNamedTeam(study, { name: "Platform", headcount: 12, arm: "treatment", titles: [] })
+    assert.equal(study.graph.nodes.some((node) => node.kind === "experience"), true)
+    assert.ok((study.graph.groups ?? []).some((group) => group.id === "group-conditions"))
+    setOptionalBlock(study, "experience", false)
+    setOptionalBlock(study, "conditions", false)
+    assert.equal(study.graph.nodes.some((node) => node.kind === "experience"), false)
+    assert.equal(study.graph.nodes.some((node) => node.kind === "condition"), false)
+    assert.equal(study.graph.edges.some((edge) => edge.from === "experience" || edge.from.startsWith("condition-")), false)
+    assert.equal((study.graph.groups ?? []).some((group) => group.id === "group-conditions"), false)
+    setOptionalBlock(study, "experience", true)
+    setOptionalBlock(study, "conditions", true)
+    assert.equal(study.graph.nodes.some((node) => node.id === "experience"), true)
+    assert.ok(study.graph.edges.some((edge) => edge.from === "experience"))
+    assert.ok((study.graph.groups ?? []).some((group) => group.id === "group-conditions" && group.childIds.length > 0))
+    const uses = study.graph.nodes.filter((node) => node.kind === "use").map((node) => node.id)
+    assert.ok(uses.length > 0)
+    assert.ok(study.graph.edges.some((edge) => edge.from === "condition-access" && uses.includes(edge.to)))
+  })
+
+  it("keeps a removed member link out of the rebuilt chain", () => {
+    const study = pilot()
+    const added = addNamedTeam(study, { name: "Platform", headcount: 12, arm: "treatment", titles: [] })
+    if (!("nodeId" in added)) return
+    const outcome = study.graph.nodes.find((node) => node.kind === "outcome")
+    assert.ok(outcome)
+    const from = `use-${added.nodeId}`
+    assert.equal(study.graph.edges.some((edge) => edge.from === from && edge.to === outcome?.id), true)
+    rememberUnlink(study, from, outcome!.id)
+    refreshGraph(study)
+    assert.equal(study.graph.edges.some((edge) => edge.from === from && edge.to === outcome?.id), false)
+    assert.ok(study.graph.edges.some((edge) => edge.from === from && edge.to !== outcome?.id))
   })
 })
 

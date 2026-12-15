@@ -1,8 +1,9 @@
 "use client"
 
 import { Handle, Position } from "@xyflow/react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { saveInspector } from "@/app/actions"
+import { titleSlots } from "@/lib/canvas-edit"
 import { sourceChoices, sourceValue } from "@/lib/node-source"
 import { teamSlots } from "@/lib/org"
 import type { CanvasGroup, ChainNode, Study } from "@/lib/types"
@@ -36,6 +37,40 @@ export function CanvasToolbar({
       <button type="button" onClick={() => onAlign("distribute")}>Distribute</button>
       {showMerge && <button type="button" onClick={onMerge}>Merge</button>}
     </div>
+  )
+}
+
+function MemberSource({
+  node,
+  disabled,
+  onSave,
+}: {
+  node: ChainNode
+  disabled: boolean
+  onSave: (nodeId: string, value: string) => void
+}) {
+  const saved = sourceValue(node.source)
+  const [value, setValue] = useState(saved)
+  useEffect(() => setValue(saved), [saved])
+  return (
+    <select
+      className="input"
+      aria-label={`Source for ${node.title}`}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => {
+        const next = event.target.value
+        setValue(next)
+        onSave(node.id, next)
+      }}
+    >
+      <option value="">None</option>
+      {sourceChoices(node.kind).map((choice) => (
+        <option key={choice.id} value={choice.id}>
+          {choice.label}
+        </option>
+      ))}
+    </select>
   )
 }
 
@@ -81,6 +116,7 @@ export function GroupInspector({
               <th>Name</th>
               <th>People</th>
               <th>Rollout</th>
+              <th>Source</th>
             </tr>
           </thead>
           <tbody>
@@ -98,6 +134,9 @@ export function GroupInspector({
                     <option value="control">Waits</option>
                   </select>
                 </td>
+                <td>
+                  <MemberSource node={node} disabled={pending} onSave={(nodeId, value) => void save(nodeId, "source", value)} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -109,6 +148,7 @@ export function GroupInspector({
             <tr>
               <th>Team</th>
               <th>Target</th>
+              <th>Source</th>
             </tr>
           </thead>
           <tbody>
@@ -123,6 +163,9 @@ export function GroupInspector({
                     disabled={pending || locked}
                     onBlur={(event) => void save(node.id, "useShare", event.target.value)}
                   />
+                </td>
+                <td>
+                  <MemberSource node={node} disabled={pending} onSave={(nodeId, value) => void save(nodeId, "source", value)} />
                 </td>
               </tr>
             ))}
@@ -151,14 +194,7 @@ export function GroupInspector({
                   </select>
                 </td>
                 <td>
-                  <select className="input" defaultValue={sourceValue(node.source)} disabled={pending} onChange={(event) => void save(node.id, "source", event.target.value)}>
-                    <option value="">None</option>
-                    {sourceChoices("outcome").map((choice) => (
-                      <option key={choice.id} value={choice.id}>
-                        {choice.label}
-                      </option>
-                    ))}
-                  </select>
+                  <MemberSource node={node} disabled={pending} onSave={(nodeId, value) => void save(nodeId, "source", value)} />
                 </td>
               </tr>
             ))}
@@ -185,6 +221,19 @@ export function SplitBar({ onSplit }: { onSplit: () => void }) {
   )
 }
 
+export function groupAddLabel(study: Study, groupId: string): string | null {
+  const locked = study.design.locked
+  const agentMissing = study.investmentKind === "agent" && !study.graph.nodes.some((node) => node.worker === "agent")
+  if (!locked && (groupId === "group-gets-it-first" || groupId === "group-waits")) return "Add team"
+  if (groupId === "group-outcomes") return "Add outcome"
+  if (!locked && groupId === "group-use" && agentMissing) return "Add agent"
+  return null
+}
+
+export function collapsedGroupHeight(study: Study, groupId: string): number {
+  return groupAddLabel(study, groupId) ? 120 : 84
+}
+
 export function GroupFrame({
   data,
 }: {
@@ -193,20 +242,19 @@ export function GroupFrame({
     summary: string
     collapsed: boolean
     builtin: boolean
-    addTeams: boolean
+    addLabel: string | null
+    source: { filled: boolean; label: string } | null
     pending: boolean
     onRename: (title: string) => void
     onToggle: () => void
     onUngroup: () => void
-    onSample: () => void
-    onFile: (csv: string) => void
+    onAdd: () => void
   }
 }) {
   const [title, setTitle] = useState(data.title)
-  const [menu, setMenu] = useState(false)
   return (
     <div className="canvas-frame">
-      <Handle type="target" position={Position.Left} className="studio-handle" />
+      <Handle type="target" position={Position.Left} className="studio-handle" isConnectable={false} />
       <div className="canvas-frame-head">
         <input
           className="canvas-frame-name"
@@ -230,46 +278,23 @@ export function GroupFrame({
           </button>
         )}
       </div>
-      <p className="canvas-frame-summary">{data.summary}</p>
-      {data.addTeams && (
+      <p className="canvas-frame-summary">
+        <span className="canvas-frame-summary-text">{data.summary}</span>
+        {data.source && (
+          <span className="canvas-frame-source">
+            <span className={data.source.filled ? "source-dot on" : "source-dot"} aria-label={data.source.filled ? "Source connected" : "No source"} />
+            {data.source.label && <span className="canvas-frame-source-name">{data.source.label}</span>}
+          </span>
+        )}
+      </p>
+      {data.addLabel && (
         <div className="canvas-add">
-          <button type="button" onClick={() => setMenu((open) => !open)}>
-            Add teams
+          <button type="button" disabled={data.pending} onClick={data.onAdd}>
+            {data.addLabel}
           </button>
-          {menu && (
-            <div className="canvas-add-menu" role="menu">
-              <label>
-                From a file
-                <input
-                  type="file"
-                  accept=".csv,text/csv,text/plain"
-                  disabled={data.pending}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0]
-                    event.target.value = ""
-                    if (!file) return
-                    void file.text().then((csv) => {
-                      setMenu(false)
-                      data.onFile(csv)
-                    })
-                  }}
-                />
-              </label>
-              <button
-                type="button"
-                disabled={data.pending}
-                onClick={() => {
-                  setMenu(false)
-                  data.onSample()
-                }}
-              >
-                Sample teams
-              </button>
-            </div>
-          )}
         </div>
       )}
-      <Handle type="source" position={Position.Right} className="studio-handle" />
+      <Handle type="source" position={Position.Right} className="studio-handle" isConnectable={false} />
     </div>
   )
 }
@@ -355,6 +380,142 @@ export function SplitDialog({
           </button>
         </div>
       </form>
+    </div>
+  )
+}
+
+export function AddTeamDialog({
+  floor,
+  pending,
+  error,
+  onClose,
+  onSubmit,
+  onFile,
+}: {
+  floor: number
+  pending: boolean
+  error: string | null
+  onClose: () => void
+  onSubmit: (input: { name: string; headcount: number; titles: { title: string; headcount: number }[] }) => void
+  onFile: (csv: string) => void
+}) {
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [name, setName] = useState("")
+  const [headcount, setHeadcount] = useState(String(floor))
+  const [titles, setTitles] = useState("")
+  const [localError, setLocalError] = useState<string | null>(null)
+  const shown = localError ?? error
+  return (
+    <div className="confirm-backdrop" role="presentation" onClick={onClose}>
+      <form
+        className="confirm-dialog stack"
+        role="dialog"
+        aria-labelledby="add-team-title"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault()
+          const count = Number(headcount)
+          const slots = titleSlots(titles, Number.isFinite(count) ? count : 0)
+          if ("error" in slots) {
+            setLocalError(slots.error)
+            return
+          }
+          setLocalError(null)
+          onSubmit({ name, headcount: count, titles: slots })
+        }}
+      >
+        <h2 id="add-team-title" className="font-semibold">Add team</h2>
+        <label className="field">
+          <span>Name</span>
+          <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        <label className="field">
+          <span>Headcount</span>
+          <input className="input" type="number" min={floor} value={headcount} onChange={(event) => setHeadcount(event.target.value)} />
+        </label>
+        <label className="field">
+          <span>Titles</span>
+          <textarea className="input" rows={4} value={titles} placeholder={"One title per line\nProduct manager, 8"} onChange={(event) => setTitles(event.target.value)} />
+        </label>
+        <p className="text-sm text-muted">Leave titles blank to use the team name. A comma and a number sets that title's headcount.</p>
+        {shown && <p className="text-sm">{shown}</p>}
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".csv,text/csv,text/plain"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ""
+            if (!file) return
+            void file.text().then(onFile)
+          }}
+        />
+        <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => fileRef.current?.click()}>
+          From a file
+        </button>
+        <button type="submit" className="btn" disabled={pending}>Add team</button>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+      </form>
+    </div>
+  )
+}
+
+export function AddOutcomeDialog({
+  choices,
+  pending,
+  error,
+  onClose,
+  onPick,
+  onCustom,
+}: {
+  choices: { id: string; name: string }[]
+  pending: boolean
+  error: string | null
+  onClose: () => void
+  onPick: (metricId: string) => void
+  onCustom: (input: { name: string; unit: string; direction: "higher_better" | "lower_better" }) => void
+}) {
+  const [name, setName] = useState("")
+  const [unit, setUnit] = useState("")
+  const [direction, setDirection] = useState<"higher_better" | "lower_better">("higher_better")
+  return (
+    <div className="confirm-backdrop" role="presentation" onClick={onClose}>
+      <div className="confirm-dialog stack" role="dialog" aria-labelledby="add-outcome-title" onClick={(event) => event.stopPropagation()}>
+        <h2 id="add-outcome-title" className="font-semibold">Add outcome</h2>
+        {choices.map((choice) => (
+          <button key={choice.id} type="button" className="btn btn-ghost" disabled={pending} onClick={() => onPick(choice.id)}>
+            {choice.name}
+          </button>
+        ))}
+        <form
+          className="stack"
+          onSubmit={(event) => {
+            event.preventDefault()
+            onCustom({ name, unit, direction })
+          }}
+        >
+          <p className="text-sm">Or define your own.</p>
+          <label className="field">
+            <span>Name</span>
+            <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
+          </label>
+          <label className="field">
+            <span>Unit</span>
+            <input className="input" value={unit} onChange={(event) => setUnit(event.target.value)} />
+          </label>
+          <label className="field">
+            <span>Direction</span>
+            <select className="input" value={direction} onChange={(event) => setDirection(event.target.value as "higher_better" | "lower_better")}>
+              <option value="higher_better">Higher is better</option>
+              <option value="lower_better">Lower is better</option>
+            </select>
+          </label>
+          {error && <p className="text-sm">{error}</p>}
+          <button type="submit" className="btn" disabled={pending}>Add outcome</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+        </form>
+      </div>
     </div>
   )
 }

@@ -49,6 +49,8 @@ export function StudySettings({ study }: { study: Study }) {
             ["Other spend", String(study.otherSpend)],
             ["Baseline", mode === "forward" ? "Capture weeks forward" : "Past weeks on file"],
             ["Baseline weeks", String(planned)],
+            ["Employee check-in", study.showExperience === false ? "Off" : "On"],
+            ["Conditions", study.showConditions === false ? "Off" : "On"],
             ["Weeks on file", String(weeks.pre)],
             ["Go-live", shortDate(study.design.rolloutDate)],
           ].map(([label, value]) => (
@@ -91,6 +93,26 @@ export function StudySettings({ study }: { study: Study }) {
           ))}
         </select>
         {saved === "question" && <span className="form-note">Saved</span>}
+      </label>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={study.showExperience !== false}
+          disabled={pending}
+          onChange={(event) => save("showExperience", event.target.checked ? "on" : "off")}
+        />
+        Employee check-in
+        {saved === "showExperience" && <span className="form-note">Saved</span>}
+      </label>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={study.showConditions !== false}
+          disabled={pending}
+          onChange={(event) => save("showConditions", event.target.checked ? "on" : "off")}
+        />
+        Conditions
+        {saved === "showConditions" && <span className="form-note">Saved</span>}
       </label>
       <BlurField label="Privacy floor (min 5)" value={String(study.privacyFloor)} type="number" saved={saved === "privacyFloor"} disabled={pending} onSave={(value) => save("privacyFloor", value)} />
       <label className="field">

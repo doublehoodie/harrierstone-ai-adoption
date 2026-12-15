@@ -19,10 +19,12 @@ import {
   type OnNodeDrag,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import {
-  addCanvasNode,
+  addCanvasAgent,
+  addCanvasOutcome,
+  addCanvasTeam,
   alignCanvas,
   connectChain,
   deleteCanvasNodes,
@@ -40,18 +42,16 @@ import {
   toggleCanvasGroup,
   ungroupCanvas,
   uploadOrg,
-  useSampleOrg,
 } from "@/app/actions"
-import { CanvasToolbar, GroupFrame, GroupInspector, sameArmAndRole } from "@/components/canvas-tools"
+import { AddOutcomeDialog, AddTeamDialog, CanvasToolbar, collapsedGroupHeight, GroupFrame, GroupInspector, groupAddLabel, sameArmAndRole } from "@/components/canvas-tools"
 import { takeSnapshot, type CanvasSnapshot } from "@/lib/canvas-edit"
 import { LinkInspector, NodeInspector } from "@/components/node-inspector"
 import { Icon, type IconName } from "@/components/icon"
 import { StudioRead } from "@/components/studio-read"
 import { StudyWorkspace } from "@/components/study-workspace"
 import { Status, useRunner } from "@/components/use-runner"
-import { sourceFaceLabel } from "@/lib/node-source"
+import { canvasSource, groupSourceFace } from "@/lib/node-source"
 import {
-  CANVAS_PALETTE,
   CONDITION_ITEMS,
   KIND_TONE,
   canvasEdges,
@@ -63,12 +63,12 @@ import {
   layerLabel,
   tidyLayout,
   type CanvasFace,
-  type CanvasKind,
 } from "@/lib/chain"
 import type { Report } from "@/lib/analysis"
 import type { Occupation } from "@/lib/ontology"
 import { baselineReady, weekCounts } from "@/lib/progress"
 import { canonicalMode, defaultMode, type CanvasMode } from "@/lib/status"
+import { getTemplate } from "@/lib/templates"
 import type { ChainNode, Study, Template } from "@/lib/types"
 import type { BenchmarkPeer, Connection as SourceConnection } from "@/lib/workspace"
 
@@ -122,7 +122,7 @@ function kindTone(kind: ChainNode["kind"]) {
 
 function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study: Study, report: Report): Node<LayerNodeData> {
   const secondary = node.kind === "condition" || node.kind === "experience"
-  const sourceLabel = sourceFaceLabel(study, node)
+  const source = canvasSource(study, node)
   return {
     id: node.id,
     type: "layer",
@@ -140,7 +140,7 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
             : node.kind === "people" && node.headcount
               ? `${node.headcount} people`
               : undefined,
-      sourceDot: sourceLabel ? sourceLabel !== "No source yet" : undefined,
+      sourceDot: source ? source.filled : undefined,
       secondary,
       status: mode === "run" ? liveStatusFor(node, study, report) : null,
       mark: kindTone(node.kind).mark,
@@ -197,6 +197,7 @@ function LayerNode({ data }: { data: LayerNodeData }) {
 }
 
 const nodeTypes = { layer: LayerNode, frame: GroupFrame }
+const MemoNodeInspector = memo(NodeInspector)
 
 function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], _mode: CanvasMode): Edge {
   // Evidence and rationale live on Read (the report), not as edge labels on the Live canvas.
@@ -241,7 +242,7 @@ function CanvasBoard({
   const modeParam = search.get("mode")
   const mode: CanvasMode = canonicalMode(modeParam) ?? defaultMode(study)
   const { run, pending, error, warnings } = useRunner()
-  const { screenToFlowPosition, fitView } = useReactFlow()
+  const { fitView } = useReactFlow()
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (faceParam) {
       const match = graph.nodes.find((node) => faceOf(node.kind) === faceParam)
@@ -257,8 +258,16 @@ function CanvasBoard({
   const noteId = useRef(0)
   const dropRef = useRef({ x: 24, y: 24 })
   const [linkNote, setLinkNote] = useState<{ id: number; text: string; x: number; y: number } | null>(null)
+  const [teamArm, setTeamArm] = useState<"treatment" | "control" | null>(null)
+  const [outcomeOpen, setOutcomeOpen] = useState(false)
   const past = useRef<CanvasSnapshot[]>([])
   const future = useRef<CanvasSnapshot[]>([])
+  const draggingRef = useRef(false)
+  const nodesRef = useRef<Node[]>([])
+  const selectedIdRef = useRef(selectedId)
+  const pendingRef = useRef(pending)
+  selectedIdRef.current = selectedId
+  pendingRef.current = pending
   const editing = mode === "build" && !locked
 
   async function commit(work: () => Promise<import("@/lib/result").ActionResult>) {
@@ -307,10 +316,14 @@ function CanvasBoard({
   const initialEdges = useMemo(() => canvasEdges(graph).map((edge) => toFlowEdge(edge, mode)), [])
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
+  nodesRef.current = nodes
 
   useEffect(() => {
+    // Rebuild from the study when the chain changes. Selection and the in-flight save
+    // must not do this: they run while a block is moving and would snap it backward.
     const flow = canvasNodes(graph).map((node) => toFlowNode(node, pickedRef.current.includes(node.id), mode, study, report))
     const groups = graph.groups ?? []
+    const live = draggingRef.current ? new Map(nodesRef.current.map((node) => [node.id, node.position])) : null
     const hidden = new Set(groups.filter((group) => group.collapsed).flatMap((group) => group.childIds))
     const visible = flow.filter((node) => !hidden.has(node.id))
     for (const node of visible) {
@@ -318,24 +331,30 @@ function CanvasBoard({
       if (!group) continue
       const chain = graph.nodes.find((item) => item.id === node.id)
       node.parentId = group.id
-      node.position = { x: (chain?.x ?? 0) - group.x, y: (chain?.y ?? 0) - group.y }
+      node.position = live?.get(node.id) ?? { x: (chain?.x ?? 0) - group.x, y: (chain?.y ?? 0) - group.y }
       node.zIndex = 1
     }
+    if (live) {
+      for (const node of visible) {
+        const position = live.get(node.id)
+        if (position && !node.parentId) node.position = position
+      }
+    }
     const frames = groups.map((group) => {
-      const addTeams = !locked && group.id === "group-gets-it-first" && group.childIds.length === 0
+      const addLabel = groupAddLabel(study, group.id)
       const tone = KIND_TONE[group.kind ?? "people"]
       return {
         id: group.id,
         type: "frame" as const,
-        position: { x: group.x, y: group.y },
-        selected: selectedId === group.id,
+        position: live?.get(group.id) ?? { x: group.x, y: group.y },
+        selected: selectedIdRef.current === group.id,
         draggable: editing,
         selectable: true,
-        connectable: !locked,
+        connectable: false,
         zIndex: 0,
         style: {
           width: group.collapsed ? 240 : group.width,
-          height: group.collapsed ? (addTeams ? 132 : 84) : group.height,
+          height: group.collapsed ? collapsedGroupHeight(study, group.id) : group.height,
           background: "#fff",
           border: "1px solid #e4e4e4",
           borderRadius: 14,
@@ -347,8 +366,9 @@ function CanvasBoard({
           summary: groupSummary(study, group),
           collapsed: group.collapsed,
           builtin: isBuiltinGroup(group),
-          addTeams,
-          pending,
+          addLabel,
+          source: groupSourceFace(study, group),
+          pending: pendingRef.current,
           onRename: (title: string) => {
             void commit(() => renameCanvasGroup(study.id, group.id, title))
           },
@@ -358,18 +378,33 @@ function CanvasBoard({
           onUngroup: () => {
             void commit(() => ungroupCanvas(study.id, group.id))
           },
-          onSample: () => {
-            void run(() => useSampleOrg(study.id))
-          },
-          onFile: (csv: string) => {
-            void run(() => uploadOrg(study.id, csv))
+          onAdd: () => {
+            if (group.id === "group-gets-it-first") setTeamArm("treatment")
+            else if (group.id === "group-waits") setTeamArm("control")
+            else if (group.id === "group-outcomes") setOutcomeOpen(true)
+            else if (group.id === "group-use") void commit(() => addCanvasAgent(study.id))
           },
         },
       }
     })
     setNodes([...frames, ...visible] as Node[])
     setEdges(groupEdges(graph).map((edge) => toFlowEdge(edge, mode)))
-  }, [graph, mode, study, report, selectedId, pending, locked, setNodes, setEdges, editing])
+  }, [graph, mode, study, report, locked, setNodes, setEdges, editing])
+
+  useEffect(() => {
+    setNodes((current) => {
+      let changed = false
+      const next = current.map((node) => {
+        if (node.type !== "frame") return node
+        const data = node.data as { pending?: boolean }
+        const selected = node.id === selectedId
+        if (data.pending === pending && node.selected === selected) return node
+        changed = true
+        return { ...node, selected, data: { ...node.data, pending } }
+      })
+      return changed ? next : current
+    })
+  }, [pending, selectedId, setNodes])
 
   const selected = graph.nodes.find((node) => node.id === selectedId) ?? null
 
@@ -408,8 +443,13 @@ function CanvasBoard({
     dropRef.current = { x: point.clientX - box.left, y: point.clientY - box.top }
   }, [])
 
+  const onNodeDragStart: OnNodeDrag = useCallback(() => {
+    draggingRef.current = true
+  }, [])
+
   const onNodeDragStop: OnNodeDrag = useCallback(
     (event, node) => {
+      draggingRef.current = false
       if (node.type === "frame") {
         const group = (graph.groups ?? []).find((item) => item.id === node.id)
         if (!group) return
@@ -429,9 +469,9 @@ function CanvasBoard({
       const probeX = x + 80
       const probeY = y + 30
       const chain = graph.nodes.find((item) => item.id === node.id)
-      const bounds = (group: { collapsed: boolean; x: number; y: number; width: number; height: number }) => ({
+      const bounds = (group: { id: string; collapsed: boolean; width: number; height: number }) => ({
         width: group.collapsed ? 240 : group.width,
-        height: group.collapsed ? 84 : group.height,
+        height: group.collapsed ? collapsedGroupHeight(study, group.id) : group.height,
       })
       const hit = groups.find((group) => {
         if (group.id === parent?.id) return false
@@ -454,9 +494,29 @@ function CanvasBoard({
         const inside = probeX >= parent.x && probeX <= parent.x + size.width && probeY >= parent.y && probeY <= parent.y + size.height
         if (!inside) nextGroup = null
       }
-      void commit(() => placeCanvasNode(study.id, node.id, x, y, nextGroup))
+      void (async () => {
+        const before = takeSnapshot(study)
+        const result = await placeCanvasNode(study.id, node.id, x, y, nextGroup)
+        if (!result.ok) {
+          showNote(result.error)
+          const home = graph.nodes.find((item) => item.id === node.id)
+          if (!home) return
+          setNodes((current) =>
+            current.map((item) => {
+              if (item.id !== node.id) return item
+              const position = parent
+                ? { x: (home.x ?? 0) - parent.x, y: (home.y ?? 0) - parent.y }
+                : { x: home.x ?? 0, y: home.y ?? 0 }
+              return { ...item, position, parentId: parent?.id }
+            }),
+          )
+          return
+        }
+        past.current = [...past.current, before].slice(-40)
+        future.current = []
+      })()
     },
-    [study],
+    [graph, setNodes, study],
   )
 
   const onNodeClick: NodeMouseHandler = useCallback((_event, node) => {
@@ -475,8 +535,17 @@ function CanvasBoard({
   }, [])
 
   const onEdgeDoubleClick = useCallback(
-    (_: React.MouseEvent, edge: Edge) => {
+    (event: React.MouseEvent, edge: Edge) => {
       if (locked) return
+      if (edge.id.startsWith("bundle-")) {
+        const host = flowRef.current
+        if (host) {
+          const box = host.getBoundingClientRect()
+          dropRef.current = { x: event.clientX - box.left, y: event.clientY - box.top }
+        }
+        showNote("Open the group to change a link.")
+        return
+      }
       void commit(() => disconnectChain(study.id, edge.id))
     },
     [locked, study.id],
@@ -497,36 +566,6 @@ function CanvasBoard({
     void commit(async () => {
       const result = await removeCanvasNode(study.id, selectedId)
       if (result.ok) setSelectedId(null)
-      return result
-    })
-  }
-
-  function onDragStart(event: React.DragEvent, kind: CanvasKind) {
-    event.dataTransfer.setData("application/harrier-kind", kind)
-    event.dataTransfer.effectAllowed = "move"
-  }
-
-  function onDragOver(event: React.DragEvent) {
-    event.preventDefault()
-    event.dataTransfer.dropEffect = "move"
-  }
-
-  function paletteFace(kind: CanvasKind): CanvasFace {
-    if (kind === "investment") return "start"
-    if (kind === "outcome") return "metrics"
-    if (kind === "value" || kind === "verdict") return "results"
-    return "people"
-  }
-
-  function onDrop(event: React.DragEvent) {
-    event.preventDefault()
-    const kind = event.dataTransfer.getData("application/harrier-kind") as CanvasKind
-    if (locked && kind !== "outcome") return
-    if (!CANVAS_PALETTE.some((item) => item.kind === kind)) return
-    const position = screenToFlowPosition({ x: event.clientX, y: event.clientY })
-    void commit(async () => {
-      const result = await addCanvasNode(study.id, paletteFace(kind), position.x, position.y)
-      if (result.ok && result.nodeId) setSelectedId(result.nodeId)
       return result
     })
   }
@@ -577,7 +616,7 @@ function CanvasBoard({
   ) : selectedGroup ? (
     <GroupInspector study={study} group={selectedGroup} pending={pending} onSplit={() => void commit(() => splitCanvasGroup(study.id, selectedGroup.id))} />
   ) : selected ? (
-    <NodeInspector study={study} node={selected} report={report} mode={mode} occupations={occupations} connections={connections} />
+    <MemoNodeInspector study={study} node={selected} report={report} mode={mode} occupations={occupations} connections={connections} />
   ) : (
     <p className="text-sm text-muted">Nothing selected</p>
   )
@@ -622,21 +661,7 @@ function CanvasBoard({
         </div>
       </div>
 
-      <div className="studio-flow" ref={flowRef} onDragOver={onDragOver} onDrop={onDrop}>
-        <div className="studio-palette" aria-label="Blocks">
-          {CANVAS_PALETTE.map((item) => (
-            <div
-              key={item.kind}
-              className="studio-palette-item"
-              draggable={!locked || item.kind === "outcome"}
-              onDragStart={(event) => onDragStart(event, item.kind)}
-              style={{ color: KIND_TONE[item.kind].mark, boxShadow: `inset 3px 0 0 ${KIND_TONE[item.kind].mark}` }}
-            >
-              <Icon name={KIND_ICON[item.kind]} size={16} />
-              <span>{item.label}</span>
-            </div>
-          ))}
-        </div>
+      <div className="studio-flow" ref={flowRef}>
         {editing && picked.length >= 2 && (
           <CanvasToolbar
             groupDisabled={mixedKinds}
@@ -668,6 +693,7 @@ function CanvasBoard({
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
           onNodeClick={onNodeClick}
+          onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onEdgeClick={onEdgeClick}
           onEdgeDoubleClick={onEdgeDoubleClick}
@@ -708,6 +734,50 @@ function CanvasBoard({
             ))}
           </ul>
         </nav>
+      )}
+      {teamArm && (
+        <AddTeamDialog
+          floor={study.privacyFloor}
+          pending={pending}
+          error={error}
+          onClose={() => setTeamArm(null)}
+          onSubmit={(input) => {
+            const arm = teamArm
+            void commit(async () => {
+              const result = await addCanvasTeam(study.id, arm, input.name, input.headcount, input.titles)
+              if (result.ok) setTeamArm(null)
+              return result
+            })
+          }}
+          onFile={(csv) => {
+            setTeamArm(null)
+            void run(() => uploadOrg(study.id, csv))
+          }}
+        />
+      )}
+      {outcomeOpen && (
+        <AddOutcomeDialog
+          choices={getTemplate(study.functionId).metrics
+            .filter((metric) => !study.metrics.some((item) => item.id === metric.id))
+            .map((metric) => ({ id: metric.id, name: metric.name }))}
+          pending={pending}
+          error={error}
+          onClose={() => setOutcomeOpen(false)}
+          onPick={(metricId) => {
+            void commit(async () => {
+              const result = await addCanvasOutcome(study.id, { metricId })
+              if (result.ok) setOutcomeOpen(false)
+              return result
+            })
+          }}
+          onCustom={(input) => {
+            void commit(async () => {
+              const result = await addCanvasOutcome(study.id, input)
+              if (result.ok) setOutcomeOpen(false)
+              return result
+            })
+          }}
+        />
       )}
       <Status error={error} warnings={warnings} />
     </StudyWorkspace>

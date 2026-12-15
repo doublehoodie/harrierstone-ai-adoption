@@ -69,17 +69,6 @@ export const KIND_TONE: Record<ChainNode["kind"], { fill: string; mark: string }
   comparison: { fill: "#f4f4f4", mark: "#5f5f5f" },
 }
 
-export const CANVAS_PALETTE: { kind: CanvasKind; label: string; hint: string }[] = [
-  { kind: "investment", label: "Investment", hint: "Tool, cost, and rollout dates" },
-  { kind: "people", label: "People", hint: "A group that gets it first or waits" },
-  { kind: "use", label: "Use", hint: "How a rollout group uses the tool" },
-  { kind: "outcome", label: "Outcomes", hint: "A work metric this rollout should move" },
-  { kind: "value", label: "Value", hint: "Dollars, a rate, or cost per outcome" },
-  { kind: "verdict", label: "Verdict", hint: "Keep, expand, cut, or withheld" },
-  { kind: "condition", label: "Condition", hint: "What makes use possible" },
-  { kind: "experience", label: "Experience", hint: "The six-item check-in" },
-]
-
 const KIND_NAME: Record<ChainNode["kind"], string> = {
   investment: "Investment",
   people: "People",
@@ -245,6 +234,8 @@ export function tidyLayout(nodes: ChainNode[]): ChainNode[] {
 export function graphForStudy(study: Study): StudyGraph {
   const threshold = study.useThreshold ?? defaultThreshold(study.investmentKind)
   const floor = study.privacyFloor
+  const showExperience = study.showExperience !== false
+  const showConditions = study.showConditions !== false
   const nodes: ChainNode[] = [
     node({
       id: "investment",
@@ -254,11 +245,13 @@ export function graphForStudy(study: Study): StudyGraph {
       rolloutDate: study.design.rolloutDate,
       cost: { seats: study.weeklyLoadedCost, tokens: 0, agents: 0, training: study.otherSpend },
     }),
-    node({ id: "experience", kind: "experience", title: "Experience" }),
     node({ id: "verdict", kind: "verdict", title: "Verdict" }),
   ]
-  for (const item of CONDITION_ITEMS) {
-    nodes.push(node({ id: `condition-${item.id}`, kind: "condition", title: item.title, conditionId: item.id, met: null }))
+  if (showExperience) nodes.splice(1, 0, node({ id: "experience", kind: "experience", title: "Experience" }))
+  if (showConditions) {
+    for (const item of CONDITION_ITEMS) {
+      nodes.push(node({ id: `condition-${item.id}`, kind: "condition", title: item.title, conditionId: item.id, met: null }))
+    }
   }
 
   const people: ChainNode[] = []
@@ -364,12 +357,14 @@ export function graphForStudy(study: Study): StudyGraph {
         linkStaggeredJoin(graph, group.id)
       }
     }
-    if (group.worker === "person") link(graph, "experience", group.id)
+    if (showExperience && group.worker === "person") link(graph, "experience", group.id)
   }
 
-  const rolloutUses = graph.nodes.filter((item) => item.kind === "use")
-  for (const item of CONDITION_ITEMS) {
-    for (const use of rolloutUses) link(graph, `condition-${item.id}`, use.id)
+  if (showConditions) {
+    const rolloutUses = graph.nodes.filter((item) => item.kind === "use")
+    for (const item of CONDITION_ITEMS) {
+      for (const use of rolloutUses) link(graph, `condition-${item.id}`, use.id)
+    }
   }
 
   for (const metric of study.metrics) {
@@ -441,7 +436,31 @@ export function refreshGraph(study: Study): void {
   const live = new Set(next.nodes.map((item) => item.id))
   next.groups = (previous?.groups ?? []).map((group) => ({ ...group, childIds: group.childIds.filter((id) => live.has(id)) }))
   ensureDefaultGroups(next, previous ? new Set(previous.nodes.map((item) => item.id)) : undefined)
+  if (study.showConditions === false) {
+    next.groups = (next.groups ?? []).filter((group) => group.id !== "group-conditions")
+  }
+  dropRemovedLinks(study, next)
   study.graph = next
+}
+
+/** A link removed inside an open group stays removed when the chain is rebuilt. */
+export function rememberUnlink(study: Study, from: string, to: string): void {
+  const rest = (study.unlinked ?? []).filter((pair) => pair.from !== from || pair.to !== to)
+  study.unlinked = [...rest, { from, to }]
+}
+
+export function forgetUnlink(study: Study, from: string, to: string): void {
+  const rest = (study.unlinked ?? []).filter((pair) => pair.from !== from || pair.to !== to)
+  study.unlinked = rest.length > 0 ? rest : undefined
+}
+
+function dropRemovedLinks(study: Study, graph: StudyGraph): void {
+  const live = new Set(graph.nodes.map((node) => node.id))
+  const kept = (study.unlinked ?? []).filter((pair) => live.has(pair.from) && live.has(pair.to))
+  study.unlinked = kept.length > 0 ? kept : undefined
+  if (kept.length === 0) return
+  const skip = new Set(kept.map((pair) => `${pair.from}>${pair.to}`))
+  graph.edges = graph.edges.filter((edge) => !skip.has(`${edge.from}>${edge.to}`))
 }
 
 export function validateChain(
@@ -499,16 +518,9 @@ export function validateChain(
   }
 
   const treatment = graph.nodes.filter((item) => item.kind === "people" && (item.arm === "treatment" || item.worker === "agent"))
-  const control = graph.nodes.filter((item) => item.kind === "people" && item.arm === "control")
   if (treatment.length === 0) missing.push("Add at least one group that gets the tool first.")
-  if (designType !== "before_after") {
-    const hasComparison = control.some((group) =>
-      graph.edges.some((edge) => edge.from === group.id && graph.nodes.find((n) => n.id === edge.to)?.kind === "outcome"),
-    )
-    if (!hasComparison) {
-      missing.push("Hold a group back and link it to the outcomes it is compared on.")
-    }
-  }
+  // An empty Waits group is a checklist warning, not a missing link.
+  void designType
 
   for (const edge of graph.edges) {
     const from = graph.nodes.find((item) => item.id === edge.from)
