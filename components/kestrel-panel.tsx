@@ -151,7 +151,7 @@ export function KestrelDock({
         aria-label={open ? "Close Kestrel" : "Open Kestrel"}
         onClick={() => setOpen((value) => !value)}
       >
-        <img src="/kestrel-emblem.png" alt="" />
+        <img src="/harrier-emblem.png" alt="" />
       </button>
     </div>
   )

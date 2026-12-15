@@ -4,20 +4,8 @@ import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import { addTemplateCategory, renameTemplate, startTemplateDraft } from "@/app/actions"
 import { CHAIN_TEMPLATES, MOST_USED_TEMPLATES, TEMPLATE_CATEGORIES, chainTemplate, type ChainTemplate } from "@/lib/chain-templates"
-import { KIND_TONE, layerLabel } from "@/lib/chain"
 import type { ChainNodeKind } from "@/lib/types"
 import type { CustomTemplate } from "@/lib/workspace"
-
-const CHIP: Record<string, string> = {
-  investment: "Start",
-  people: "People",
-  use: "Use",
-  condition: "Conditions",
-  experience: "Experience",
-  outcome: "Outcomes",
-  value: "Value",
-  verdict: "Decision",
-}
 
 export function TemplatePicker({
   saved,
@@ -209,7 +197,6 @@ function TemplateCard({
   id,
   name,
   blurb,
-  kinds,
   selected,
   onSelect,
   onRename,
@@ -217,7 +204,7 @@ function TemplateCard({
   id: string
   name: string
   blurb: string
-  kinds: string[]
+  kinds?: string[]
   selected: boolean
   onSelect: (id: string) => void
   onRename: (id: string, name: string) => void
@@ -226,8 +213,9 @@ function TemplateCard({
   useEffect(() => setValue(name), [name])
   return (
     <div className={selected ? "template-card on" : "template-card"}>
-      <input
+      <textarea
         className="template-rename"
+        rows={2}
         aria-label={`Rename ${name}`}
         value={value}
         onChange={(event) => setValue(event.target.value)}
@@ -239,26 +227,14 @@ function TemplateCard({
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault()
-            ;(event.target as HTMLInputElement).blur()
+            ;(event.target as HTMLTextAreaElement).blur()
           }
         }}
       />
       <button type="button" className="template-card-pick" aria-pressed={selected} onClick={() => onSelect(id)}>
         <span className="text-sm">{blurb}</span>
-        {kinds.length > 0 && <MiniChain kinds={kinds} />}
       </button>
     </div>
   )
 }
 
-function MiniChain({ kinds }: { kinds: string[] }) {
-  return (
-    <span className="template-mini" aria-hidden="true">
-      {kinds.map((kind) => (
-        <span key={kind} style={{ background: KIND_TONE[kind as ChainNodeKind]?.fill ?? "#fff", color: KIND_TONE[kind as ChainNodeKind]?.mark ?? "#111" }}>
-          {CHIP[kind] ?? layerLabel(kind as ChainNodeKind)}
-        </span>
-      ))}
-    </span>
-  )
-}

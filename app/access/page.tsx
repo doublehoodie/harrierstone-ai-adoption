@@ -13,6 +13,9 @@ export default async function AccessPage({ searchParams }: { searchParams: Promi
   return (
     <div className="shell py-16">
       <div className="market-inner narrow">
+        <Link href="/" className="wordmark" aria-label="HarrierStone">
+          <img src="/harrierstone-logo.png" alt="" className="logo" />
+        </Link>
         <p className="kicker">Private</p>
         {invite ? (
           <>

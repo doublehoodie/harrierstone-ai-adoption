@@ -57,17 +57,17 @@ const ALLOWED: Record<ChainNode["kind"], ChainNode["kind"][]> = {
 /** Palette items users can drag onto the canvas. */
 export type CanvasKind = "investment" | "people" | "use" | "outcome" | "value" | "verdict" | "condition" | "experience"
 
-/** Same fill on a palette chip and the canvas block of that kind. */
+/** Stripe color for a canvas block. Fill stays white; mark is the 3px left edge. */
 export const KIND_TONE: Record<ChainNode["kind"], { fill: string; mark: string }> = {
-  investment: { fill: "#dbe7f6", mark: "#24558f" },
-  people: { fill: "#d9efe2", mark: "#1d6b3c" },
-  use: { fill: "#d8f3ef", mark: "#0e6e66" },
-  outcome: { fill: "#f6edd4", mark: "#8a5a10" },
-  value: { fill: "#f6e4d4", mark: "#8a4b22" },
-  verdict: { fill: "#e6e2f4", mark: "#4c3d8f" },
-  condition: { fill: "#ececec", mark: "#5f5f5f" },
-  experience: { fill: "#f6e0e8", mark: "#8a3050" },
-  comparison: { fill: "#f4f4f4", mark: "#5f5f5f" },
+  investment: { fill: "#ffffff", mark: "#24558f" },
+  people: { fill: "#ffffff", mark: "#1d6b3c" },
+  use: { fill: "#ffffff", mark: "#0e6e66" },
+  outcome: { fill: "#ffffff", mark: "#8a5a10" },
+  value: { fill: "#ffffff", mark: "#8a4b22" },
+  verdict: { fill: "#ffffff", mark: "#4c3d8f" },
+  condition: { fill: "#ffffff", mark: "#5f5f5f" },
+  experience: { fill: "#ffffff", mark: "#8a3050" },
+  comparison: { fill: "#ffffff", mark: "#5f5f5f" },
 }
 
 const KIND_NAME: Record<ChainNode["kind"], string> = {

@@ -13,7 +13,7 @@ export default function ResearchPage() {
   return (
     <div className="marketing">
       <section className="hero hero-quiet">
-        <div className="market-inner">
+        <div className="shell">
           <p className="kicker">Research</p>
           <h1 className="page-title">What did the rollout return?</h1>
           <p className="lede">Buyers are asking what the AI accomplished, what the ROI was, and how much value the tool provided.</p>
@@ -21,7 +21,7 @@ export default function ResearchPage() {
       </section>
 
       <section className="band">
-        <div className="market-inner stack-loose">
+        <div className="shell stack-loose">
           {RESEARCH.map((item) => (
             <Reveal key={item.figure}>
               <article className="research-row">
@@ -37,7 +37,7 @@ export default function ResearchPage() {
       </section>
 
       <section className="market-section">
-        <div className="market-inner narrow">
+        <div className="shell narrow">
           <Reveal>
             <p>
               In 2025 Atlassian acquired DX for $1 billion to measure how AI changes engineering work. The budget conversation is leaving the usage chart.
@@ -61,7 +61,7 @@ export default function ResearchPage() {
       </section>
 
       <section className="band" id="mapping">
-        <div className="market-inner narrow">
+        <div className="shell narrow">
           <Reveal>
             <h2 className="market-title">The research behind the mapping</h2>
             <p className="mt-6">

@@ -34,6 +34,11 @@ export function HomeChrome() {
       setActive(index)
       const max = main.scrollHeight - main.clientHeight
       setProgress(max <= 0 ? 0 : main.scrollTop / max)
+      const scrolled = main.scrollTop > 0 ? "1" : "0"
+      if (document.documentElement.dataset.scrolled !== scrolled) {
+        document.documentElement.dataset.scrolled = scrolled
+        window.dispatchEvent(new Event("home-scroll"))
+      }
       if (document.documentElement.dataset.corner !== theme) {
         document.documentElement.dataset.corner = theme
         window.dispatchEvent(new Event("corner-tone"))
@@ -45,7 +50,9 @@ export function HomeChrome() {
     return () => {
       main.removeEventListener("scroll", onScroll)
       delete document.documentElement.dataset.corner
+      delete document.documentElement.dataset.scrolled
       window.dispatchEvent(new Event("corner-tone"))
+      window.dispatchEvent(new Event("home-scroll"))
     }
   }, [])
 
