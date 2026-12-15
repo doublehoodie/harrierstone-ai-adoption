@@ -712,7 +712,7 @@ function CanvasBoard({
 
   if (mode === "report") {
     return (
-      <StudyWorkspace study={study} report={report} detailOpen={false} readOnly={readOnly}>
+      <StudyWorkspace study={study} report={report} detailOpen={false}>
         <StudioRead study={study} report={report} peers={peers} privacyFloor={privacyFloor} />
       </StudyWorkspace>
     )
@@ -722,7 +722,6 @@ function CanvasBoard({
     <StudyWorkspace
       study={study}
       report={report}
-      readOnly={readOnly}
       onSelectNode={selectNode}
       detail={detail}
       detailOpen={Boolean(selected || selectedGroup || selectedEdgeId)}
