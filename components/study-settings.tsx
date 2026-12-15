@@ -47,14 +47,14 @@ export function StudySettings({ study }: { study: Study }) {
             ["Function", FUNCTIONS.find((item) => item.id === study.functionId)?.label ?? study.functionId],
             ["Question", questionLabel(study.question)],
             ["Privacy floor", String(study.privacyFloor)],
-            ["What is being rolled out", study.summary || "Not set"],
+            ["What is being rolled out", study.summary || "No description yet. Add it in study settings."],
             ["Loaded pay per person per week", String(study.weeklyLoadedCost)],
             ["Other spend", String(study.otherSpend)],
-            ["Baseline", mode === "forward" ? "Capture weeks forward" : "Past weeks on file"],
+            ["Baseline", mode === "forward" ? "Capture weeks forward" : "Past weeks already recorded"],
             ["Baseline weeks", String(planned)],
             ["Employee check-in", study.showExperience === false ? "Off" : "On"],
             ["Conditions", study.showConditions === false ? "Off" : "On"],
-            ["Weeks on file", String(weeks.pre)],
+            ["Measurement weeks", String(weeks.post)],
             ["Go-live", shortDate(study.design.rolloutDate)],
           ].map(([label, value]) => (
             <div key={label}>
@@ -130,13 +130,13 @@ export function StudySettings({ study }: { study: Study }) {
       <label className="field">
         <span>Baseline</span>
         <select className="input" value={mode} disabled={pending} onChange={(event) => save("baselineMode", event.target.value)}>
-          <option value="past">Past weeks on file</option>
+          <option value="past">Past weeks already recorded</option>
           <option value="forward">Capture weeks forward before go-live</option>
         </select>
         {saved === "baselineMode" && <span className="form-note">Saved</span>}
       </label>
       <BlurField label="Baseline weeks" value={String(planned)} type="number" saved={saved === "plannedBaselineWeeks"} disabled={pending} onSave={(value) => save("plannedBaselineWeeks", value)} />
-      <p className="text-sm text-muted">{weeks.pre} weeks on file before {shortDate(study.design.rolloutDate)}.</p>
+      <p className="text-sm text-muted">{weeks.pre} weeks recorded before {shortDate(study.design.rolloutDate)}.</p>
       <Status error={error} warnings={[]} />
     </div>
   )

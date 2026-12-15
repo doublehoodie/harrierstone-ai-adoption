@@ -351,7 +351,8 @@ export function applyChainTemplate(study: Study, template: ChainTemplate, option
       node.source = presetSource(adapter, connected(adapter))
     } else if (node.kind === "value") {
       node.conversion = { kind: "none" }
-      node.title = "Cost per outcome"
+      const metric = study.metrics.find((item) => item.id === node.metricId)
+      node.title = metric?.name ?? node.title
     }
   }
 }

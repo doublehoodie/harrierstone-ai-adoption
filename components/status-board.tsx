@@ -59,21 +59,21 @@ export function StatusBoard({
       <div className="stat-grid">
         <Stat
           label="Change"
-          value={primary?.did == null ? "—" : formatChange(primary.did, primary.unit)}
-          note={live ? report.readingLabel : decided ? report.decisionLabel.split(" · ")[0] : "No decision yet"}
+          value={primary?.did == null ? "Not measured yet." : formatChange(primary.did, primary.unit)}
+          note={live ? report.readingLabel : decided ? report.decisionLabel : "No decision yet"}
           tone={readingClass(primary, report.reading === "cleared_bar" || report.reading === "below_bar")}
         />
         <Stat
           label="Range"
           value={
             primary?.ciLow == null || primary?.ciHigh == null
-              ? "—"
+              ? "No range yet."
               : `${formatDelta(primary.ciLow, primary.unit).replace(` ${primary.unit}`, "")} to ${formatDelta(primary.ciHigh, primary.unit).replace(` ${primary.unit}`, "")}`
           }
           note={primary?.ciLow == null ? "Needs weeks before and after" : live ? "So far. The planned window is still open." : `95% range${primary.unit === "share" || primary.unit === "score" || primary.unit === "dollars" ? "" : `, ${primary.unit}`}`}
         />
-        <Stat label="People" value={totalN ? String(totalN) : "—"} note={totalN ? `${firstN} in the first wave and ${heldN} held back` : "Groups not set"} />
-        <Stat label="Spend" value={formatMoney(report.spend.total)} note={report.spend.activeRate == null ? "No usage yet" : `${formatPct(report.spend.activeRate)} of seats used`} />
+        <Stat label="People" value={totalN ? String(totalN) : "No people yet."} note={totalN ? `${firstN} get it first and ${heldN} wait` : "No groups yet. Add a team on the canvas."} />
+        <Stat label="Spend" value={formatMoney(report.spend.total)} note={report.spend.activeRate == null ? "No usage yet" : `${formatPct(report.spend.activeRate)} of Seats used`} />
       </div>
 
       <ChainCard study={study} report={report} />
@@ -109,13 +109,13 @@ export function StatusBoard({
         </section>
         <section className="card stack">
           <h2 className="font-semibold">Coverage</h2>
-          <Meter label="History" detail={`${primary?.weeksPre ?? 0} weeks on file`} pct={historyPct} />
+          <Meter label="History" detail={`${primary?.weeksPre ?? 0} weeks before go-live`} pct={historyPct} />
           <Meter
             label="Since launch"
             detail={live ? `${primary?.weeksPost ?? 0} closed of ${planned}` : `${primary?.weeksPost ?? 0} of ${planned} planned weeks`}
             pct={measurePct}
           />
-          <Meter label="First wave" detail={totalN ? `${firstN} people` : "Not set"} pct={totalN ? (firstN / totalN) * 100 : 0} />
+          <Meter label="Gets it first" detail={totalN ? `${firstN} people` : "No groups yet. Add a team on the canvas."} pct={totalN ? (firstN / totalN) * 100 : 0} />
           {study.openWeek ? (
             <Meter
               label="This week's check-in"

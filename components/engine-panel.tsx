@@ -30,10 +30,10 @@ export function EnginePanel({ study }: { study: Study }) {
       <summary>How this was calculated</summary>
       <div className="stack mt-3 text-sm leading-relaxed">
         <p>
-          The number is the first wave&apos;s change minus the held-back group&apos;s change over the same weeks. Each week counts equally. Inside a week, each team counts by the number of observations on that row. A row under the privacy floor is left out, and a week is left out when the included observations add up to less than the floor. The range is how much those weekly results bounced. It is not proof the tool caused the change.
+          The number is the change for Gets it first minus the change for Waits over the same weeks. Each week counts equally. Inside a week, each team counts by the number of observations on that row. A row under the privacy floor is left out, and a week is left out when the included observations add up to less than the floor. The range is how much those weekly results bounced. It is not proof the tool caused the change.
         </p>
         <p>
-          The reading stays a description when the metric or the groups were changed after they were confirmed, when everyone got it at once, when the range still includes both no change and an improvement that would matter, or when the groups are too small to see that improvement. Groups under {study.privacyFloor} are hidden before any of this runs.
+          The reading stays a description when the metric or the groups were changed after they were confirmed, when everyone got it at once, when the range still includes both no change and the smallest change worth paying for, or when the groups are too small to see that change. Groups under {study.privacyFloor} are hidden before any of this runs.
         </p>
         {report.power && <p>{report.power.note}</p>}
         <p>The short check-in uses the same six questions every time. It does not enter the change.</p>
@@ -50,7 +50,7 @@ export function EnginePanel({ study }: { study: Study }) {
         <div>
           <dt>Primary metric</dt>
           <dd>
-            {metric ? `${metric.name} (${metric.direction === "lower_better" ? "lower is better" : "higher is better"})` : "None chosen"}
+            {metric ? `${metric.name} (${metric.direction === "lower_better" ? "lower is better" : "higher is better"})` : "No primary metric yet. Set it before go-live."}
           </dd>
         </div>
         <div>
@@ -65,13 +65,13 @@ export function EnginePanel({ study }: { study: Study }) {
         </div>
         <div>
           <dt>Comparison</dt>
-          <dd>{calc.comparison ? "First wave against the group held back." : "Before and after only. The formula cannot separate the rollout from other changes."}</dd>
+          <dd>{calc.comparison ? "Gets it first against Waits." : "Before and after only. The formula cannot separate the rollout from other changes."}</dd>
         </div>
         <div>
           <dt>Teams left out</dt>
           <dd>
             {excluded.length === 0 ? (
-              "None."
+              "No teams left out."
             ) : (
               <ul>
                 {excluded.map((team) => (
@@ -83,16 +83,16 @@ export function EnginePanel({ study }: { study: Study }) {
         </div>
         <div>
           <dt>Rules fired</dt>
-          <dd>{report.rules.length ? report.rules.join(", ") : "None."}</dd>
+          <dd>{report.rules.length ? report.rules.join(", ") : "No rules fired."}</dd>
         </div>
         <div>
           <dt>Cost</dt>
           <dd>
             {denominator
-              ? `Pay, then pay plus tool spend, divided by weekly ${denominator.costUnit}. Treatment only.`
+              ? `Pay, then pay plus tool spend, divided by weekly ${denominator.costUnit}. Gets it first only.`
               : "No volume metric is marked as the cost denominator."}
             {report.costs.length > 0 &&
-              ` ${report.costs.map((row) => `${row.label}: ${row.cost == null ? "—" : formatMoney(row.cost)} per ${row.unit}`).join(". ")}.`}
+              ` ${report.costs.map((row) => `${row.label}: ${row.cost == null ? "No rate yet. Add it on Value." : formatMoney(row.cost)} per ${row.unit}`).join(". ")}.`}
           </dd>
         </div>
         <div>
@@ -125,7 +125,7 @@ export function EnginePanel({ study }: { study: Study }) {
 }
 
 function num(value: number | null, unit: string): string {
-  if (value == null) return "—"
+  if (value == null) return "Not measured yet."
   return formatValue(value, unit)
 }
 

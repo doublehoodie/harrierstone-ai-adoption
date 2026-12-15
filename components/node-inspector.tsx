@@ -75,7 +75,7 @@ export function NodeInspector({
       <header className="stack" style={{ gap: "0.2rem" }}>
         <p className="kicker">{layerLabel(node.kind)}</p>
         <InlineName title={node.title} pending={pending} onSave={(value) => save("title", value)} />
-        {sourceFaceLabel(study, node) === "No source yet" && <p className="text-sm text-muted">No source yet</p>}
+        {sourceFaceLabel(study, node) === "No source yet" && <p className="text-sm text-muted">No source yet. Connect one or upload a file.</p>}
       </header>
 
       {!runMode && <Setup study={study} node={node} report={report} occupations={occupations} pending={pending} saved={saved} save={save} run={run} />}
@@ -195,14 +195,14 @@ function InvestmentSetup({
   const annual = totalAnnual(node)
   const rows: [string, string][] = [
     ["Tool", node.tool || study.tool],
-    ["Vendor", node.vendor || "Not set"],
+    ["Vendor", node.vendor || "No vendor yet. Add it on Investment."],
     ["Investment type", study.investmentKind],
     ["Licenses", moneyLine(node, "licenses")],
     ["Usage", moneyLine(node, "usage")],
     ["Training and setup", moneyLine(node, "training")],
     ["Per year", formatMoney(annual)],
     ["Per week", formatMoney(weeklyFromAnnual(annual))],
-    ["Seats", node.seats != null ? String(node.seats) : "Not set"],
+    ["Seats", node.seats != null ? String(node.seats) : "No seat count yet. Add it on Investment."],
     ["Owner", study.owner],
     ["Go-live date", shortDate(study.design.rolloutDate)],
   ]
@@ -246,8 +246,11 @@ function InvestmentSetup({
 function moneyLine(node: ChainNode, kind: "licenses" | "usage" | "training"): string {
   const amount = costLineAnnual(node, kind)
   const sourceId = costLineSource(node, kind)
-  const source = sourceId ? sourceOptionLabel(sourceId) : kind === "training" ? "Entered" : "No source"
-  return `${amount ? formatMoney(amount) : "Not set"}. ${source}`
+  if (!amount && kind === "training") return "Not entered yet."
+  if (!amount && kind === "usage") return "No usage cost yet. Connect a source or enter it."
+  if (!amount) return "No license count yet. Connect a source or enter it."
+  const source = sourceId ? sourceOptionLabel(sourceId) : kind === "training" ? "Entered on this study." : "Connect a source or enter it."
+  return `${formatMoney(amount)}. ${source}`
 }
 
 function CostLines({
@@ -275,7 +278,19 @@ function CostLines({
         return (
           <div key={kind} className="stack" style={{ gap: "0.15rem" }}>
             <BlurField label={label} value={amount ? String(amount) : ""} type="number" saved={saved === field} disabled={pending} onSave={(value) => save(field, value)} />
-            <p className="text-sm text-muted">{sourceId ? sourceOptionLabel(sourceId) : kind === "training" ? "Entered on this study" : "No source"}</p>
+            <p className="text-sm text-muted">
+              {sourceId
+                ? sourceOptionLabel(sourceId)
+                : !amount
+                  ? kind === "training"
+                    ? "Not entered yet."
+                    : kind === "usage"
+                      ? "No usage cost yet. Connect a source or enter it."
+                      : "No license count yet. Connect a source or enter it."
+                  : kind === "training"
+                    ? "Entered on this study."
+                    : "Connect a source or enter it."}
+            </p>
           </div>
         )
       })}
@@ -440,17 +455,17 @@ function UseSetup({
     return (
       <Facts
         rows={[
-          ["Use bar", `${share}%`],
+          ["Use target", `${share}%`],
           ["What counts as use", counts],
           ["Cadence", node.cadence ?? "weekly"],
-          ["Reason", node.thresholdReason || "None"],
+          ["Reason", node.thresholdReason || "No reason yet. Add one if the use target is more than 20 points from 50%."],
         ]}
       />
     )
   }
   return (
     <>
-      <BlurField label="Use bar, %" value={String(share)} type="number" saved={saved === "useShare"} disabled={pending} onSave={(value) => save("useShare", value)} />
+      <BlurField label="Use target, %" value={String(share)} type="number" saved={saved === "useShare"} disabled={pending} onSave={(value) => save("useShare", value)} />
       <p className="form-note">Default is 50%. More than 20 points from 50% needs a one-line reason.</p>
       <label className="field">
         <span>Reason</span>
@@ -500,11 +515,11 @@ function OutcomeSetup({
   const baselineWeeks = metric
     ? new Set(study.outcomes.filter((point) => point.metricId === metric.id && isPre(point.period, study.design.rolloutDate)).map((point) => point.period)).size
     : 0
-  const stream = study.baselineFromStream && study.baselineFromStream.metricId === node.metricId ? study.baselineFromStream.streamName : "No matching stream"
+  const stream = study.baselineFromStream && study.baselineFromStream.metricId === node.metricId ? study.baselineFromStream.streamName : "No matching baseline stream yet."
   if (!metric) return <p className="text-sm text-muted">This outcome has no metric.</p>
   return (
     <>
-      {metric.addedAfterGoLive && <p className="text-sm text-muted">Added after go-live. Not used for the verdict.</p>}
+      {metric.addedAfterGoLive && <p className="text-sm text-muted">Added after go-live. Not used for the decision.</p>}
       {locked ? (
         <Facts
           rows={[
@@ -512,8 +527,8 @@ function OutcomeSetup({
             ["Direction", metric.direction === "lower_better" ? "Lower is better" : "Higher is better"],
             ["How it is measured", metric.description || metric.sourceHint],
             ["Primary", node.primary || metric.id === study.primaryMetricId ? "Yes" : "No"],
-            ["Compared on", compared.map((group) => group.title).join(", ") || "None"],
-            ["Baseline weeks on file", String(baselineWeeks)],
+            ["Compared on", compared.map((group) => group.title).join(", ") || "No groups yet. Add a team on the canvas."],
+            ["Baseline weeks recorded", String(baselineWeeks)],
             ["Baseline stream", stream],
           ]}
         />
@@ -566,7 +581,7 @@ function OutcomeSetup({
           </div>
           <Facts
             rows={[
-              ["Baseline weeks on file", String(baselineWeeks)],
+              ["Baseline weeks recorded", String(baselineWeeks)],
               ["Baseline stream", stream],
             ]}
           />
@@ -801,7 +816,7 @@ function VerdictReading({ study, report }: { study: Study; report: Report }) {
       <p className="kicker">Decision</p>
       {report.ownerDecision ? (
         <>
-          <p className="font-semibold">{report.decisionLabel.split(" · ")[0]}</p>
+          <p className="font-semibold">{report.decisionLabel}</p>
           <p className="text-sm">
             {report.ownerDecision.by} on {report.ownerDecision.at.slice(0, 10)}
           </p>
@@ -1049,7 +1064,7 @@ function SourceBlock({
       <label className="field">
         <span className="sr-only">Source</span>
         <select className="input" value={draft ?? savedValue} disabled={pending} onChange={(event) => choose(event.target.value)}>
-          <option value="">No source</option>
+          <option value="">No source yet. Connect one or upload a file.</option>
           {options.map((choice) => (
             <option key={choice.id} value={choice.id}>
               {choice.label}
@@ -1147,9 +1162,9 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
     const rows = study.outcomes.filter((point) => point.metricId === node.metricId).sort((a, b) => a.period.localeCompare(b.period))
     const last = rows[rows.length - 1]
     return {
-      weeks: String(new Set(rows.map((row) => row.period)).size),
-      latest: last && metric ? formatValue(last.value, metric.unit) : "None yet",
-      bar: "No use bar",
+      weeks: String(weeks.post),
+      latest: last && metric ? `${formatValue(last.value, metric.unit)}${metric.unit && metric.unit !== "share" && metric.unit !== "score" && metric.unit !== "dollars" ? ` ${metric.unit}` : ""}` : "No outcome yet. Add it in Outcomes.",
+      bar: `Smallest change worth paying for: ${Math.round(study.design.practicalEffectPct * 100)}%`,
     }
   }
   if (node.kind === "use" || node.kind === "people") {
@@ -1173,8 +1188,8 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
               ? `${lastAgent.units} work items`
               : node.kind === "people"
                 ? `${headcount} people`
-                : "None yet",
-      bar: node.kind === "use" ? `${bar}%` : "No use bar on this group",
+                : "No use yet. Connect a source or upload a file.",
+      bar: node.kind === "use" ? `${bar}% of people in a typical week` : "The use target is on the Use block.",
     }
   }
   if (node.kind === "investment") {
@@ -1189,7 +1204,7 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
         ? formatMoney(lastUsage.seatCost + lastUsage.tokenCost)
         : lastAgent
           ? formatMoney(lastAgent.spend)
-          : "None yet",
+          : "No spend yet. Add it on Investment.",
       bar: annual > 0 ? formatMoney(annual) + " a year" : "No annual contract yet, so spend can't be compared with plan.",
     }
   }
@@ -1198,7 +1213,7 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
     return {
       weeks: String(report.primary?.weeksPost ?? weeks.post),
       latest: rate ? `$${rate.amount} per ${rate.unit}` : node.conversion?.kind === "dollars" ? "Already in dollars" : "Not converted to money",
-      bar: "No bar",
+      bar: "The bar is the smallest change in the main outcome. Set it before go-live.",
     }
   }
   if (node.kind === "condition") {
@@ -1207,7 +1222,7 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
     return {
       weeks: "Not a weekly series",
       latest,
-      bar: "No bar",
+      bar: "Conditions do not have a bar.",
     }
   }
   if (node.kind === "experience") {
@@ -1215,14 +1230,14 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
     const rate = last && last.invited > 0 ? last.responses / last.invited : null
     return {
       weeks: String(study.pulses.length),
-      latest: last ? `${last.responses} of ${last.invited} replies` : "None yet",
+      latest: last ? `${last.responses} of ${last.invited} replies` : "No check-in yet. Add check-in results.",
       bar: rate == null ? "No replies yet" : `${Math.round(rate * 100)}% response`,
     }
   }
   return {
     weeks: String(report.primary?.weeksPost ?? weeks.post),
     latest: report.chain.reason ? report.chain.label : report.title,
-    bar: "No bar",
+    bar: "No bar yet. Set the smallest change worth paying for before go-live.",
   }
 }
 
@@ -1570,7 +1585,7 @@ function ExperienceRun({
         {nextSend(study, node)}
       </p>
       <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => launchPulse(study.id, channel))}>
-        Record a check-in
+        Add check-in results
       </button>
     </section>
   )

@@ -92,10 +92,10 @@ export function KestrelDock({
         inert={!open}
         style={{ width: size.width, height: size.height }}
       >
-          <button type="button" className="kestrel-resize" aria-label="Resize Kestrel" onPointerDown={startResize} />
+          <button type="button" className="kestrel-resize" aria-label="Resize Assistant" onPointerDown={startResize} />
           <div className="row justify-between">
             <h2 id={titleId} className="font-semibold">
-              Kestrel
+              Assistant
             </h2>
             <button type="button" className="icon-btn" aria-label="Close" onClick={() => setOpen(false)}>
               <Icon name="close" size={16} />
@@ -134,7 +134,7 @@ export function KestrelDock({
           </label>
           <div className="row">
             <button type="button" className="btn" disabled={!configured || pending || !draft.trim()} onClick={ask}>
-              {pending ? "Writing the plan" : "Ask Kestrel"}
+              {pending ? "Writing the plan" : "Ask Assistant"}
             </button>
             {ready && plan && (
               <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => confirmKestrel(plan))}>
@@ -148,7 +148,7 @@ export function KestrelDock({
         type="button"
         className="kestrel-fab"
         aria-expanded={open}
-        aria-label={open ? "Close Kestrel" : "Open Kestrel"}
+        aria-label={open ? "Close Assistant" : "Open Assistant"}
         onClick={() => setOpen((value) => !value)}
       >
         <img src="/harrier-emblem.png" alt="" />

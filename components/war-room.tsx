@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { receiveNextDay } from "@/app/actions"
-import { feed, nextArrival } from "@/lib/feed"
+import { arrivalAction, feed, nextArrival } from "@/lib/feed"
 import { formatChange, formatRange, readingClass } from "@/lib/format"
 import { rolloutWindow, weekCounts } from "@/lib/progress"
 import type { Report } from "@/lib/analysis"
@@ -38,7 +38,7 @@ export function WarRoom({ study, report, home = false }: { study: Study; report:
         {study.openWeek && (
           <p className="text-sm text-muted">
             {study.openWeek.day < 2
-              ? `Check-in not sent yet to the ${study.openWeek.invited} people in the first wave.`
+              ? `Check-in not sent yet to the ${study.openWeek.invited} people who get it first.`
               : `Check-in: ${study.openWeek.replies} of ${study.openWeek.invited} replies, still open.`}
           </p>
         )}
@@ -46,7 +46,7 @@ export function WarRoom({ study, report, home = false }: { study: Study; report:
         {arrival && !study.pausedAt && (
           <div className="row">
             <button type="button" className="btn" disabled={pending} onClick={() => run(() => receiveNextDay(study.id))}>
-              {pending ? "Filing" : `File ${arrival}`}
+              {pending ? "Adding" : arrivalAction(arrival)}
             </button>
             {home && (
               <Link href={`/studies/${study.id}`} className="btn btn-ghost">

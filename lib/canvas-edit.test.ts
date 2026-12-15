@@ -1,33 +1,82 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { addAgentNode, addGroup, addNamedTeam, addOutcomeChoice, mergePeople, moveTeamToArm, setOptionalBlock, splitGroup, splitPeople, titleSlots } from "./canvas-edit"
-import { CANVAS_ABOVE_H, CANVAS_H, CANVAS_W, groupEdges, linkEnds, refreshGraph, rememberUnlink } from "./chain"
+import { addAgentNode, addGroup, addNamedTeam, addOutcomeChoice, alignNodes, mergePeople, moveTeamToArm, openGroup, setOptionalBlock, splitGroup, splitPeople, titleSlots } from "./canvas-edit"
+import { CANVAS_MIN_H, CANVAS_W, STACK_GAP, groupEdges, linkEnds, refreshGraph, rememberUnlink, tidyCanvasLayout } from "./chain"
 import { CHAIN_TEMPLATES, TEMPLATE_CATEGORIES, applyChainTemplate, chainTemplate } from "./chain-templates"
 import { canvasSource } from "./node-source"
 import { blankStudy } from "./study"
 import { buildDemos } from "./synthetic"
+import type { Study } from "./types"
 
-function visibleBoxes(study: ReturnType<typeof pilot>) {
-  const grouped = new Set((study.graph.groups ?? []).flatMap((group) => group.childIds))
-  const boxes = (study.graph.groups ?? []).map((group) => ({
-    id: group.id,
-    x: group.x,
-    y: group.y,
-    w: group.width || CANVAS_W,
-    h: group.height || CANVAS_H,
-  }))
+type Box = { id: string; x: number; y: number; w: number; h: number; inside?: string }
+
+function visibleBoxes(study: Study): Box[] {
+  const hidden = new Set<string>()
+  const boxes: Box[] = []
+  for (const group of study.graph.groups ?? []) {
+    boxes.push({
+      id: group.id,
+      x: group.x,
+      y: group.y,
+      w: group.collapsed ? CANVAS_W : group.width || 264,
+      h: group.collapsed ? CANVAS_MIN_H : group.height || CANVAS_MIN_H,
+    })
+    if (group.collapsed) {
+      for (const id of group.childIds) hidden.add(id)
+    }
+  }
   for (const node of study.graph.nodes) {
-    if (grouped.has(node.id)) continue
-    const above = node.kind === "experience" || node.kind === "condition"
+    if (hidden.has(node.id)) continue
+    const parent = (study.graph.groups ?? []).find((group) => !group.collapsed && group.childIds.includes(node.id))
     boxes.push({
       id: node.id,
       x: node.x ?? 0,
       y: node.y ?? 0,
       w: CANVAS_W,
-      h: above ? CANVAS_ABOVE_H : CANVAS_H,
+      h: CANVAS_MIN_H,
+      inside: parent?.id,
     })
   }
   return boxes
+}
+
+function assertLayoutClear(study: Study, label: string) {
+  const boxes = visibleBoxes(study)
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i]
+      const b = boxes[j]
+      if (a.inside === b.id || b.inside === a.id) continue
+      const hit = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+      assert.equal(hit, false, `${label}: ${a.id} overlaps ${b.id}`)
+    }
+  }
+  const column = boxes.filter((box) => !box.inside)
+  const byCol = new Map<number, Box[]>()
+  for (const box of column) {
+    const key = Math.round(box.x / 8) * 8
+    const list = byCol.get(key) ?? []
+    list.push(box)
+    byCol.set(key, list)
+  }
+  for (const [, list] of byCol) {
+    list.sort((a, b) => a.y - b.y)
+    for (let i = 0; i < list.length - 1; i += 1) {
+      const top = list[i]
+      const bottom = list[i + 1]
+      assert.ok(bottom.y >= top.y + top.h + STACK_GAP, `${label}: ${top.id} and ${bottom.id} need ${STACK_GAP}px`)
+    }
+  }
+}
+
+function allStudies(): Study[] {
+  const studies = [...buildDemos()]
+  for (const template of CHAIN_TEMPLATES) {
+    const study = pilot()
+    applyChainTemplate(study, template, { functionId: template.functionId ?? "engineering", tool: "Tool" })
+    studies.push(study)
+  }
+  return studies
 }
 
 function pilot() {
@@ -453,7 +502,8 @@ describe("chain templates", () => {
     assert.equal(outcome?.source?.adapterId, "github")
     assert.ok(study.graph.nodes.some((node) => node.kind === "verdict"))
     assert.ok(study.graph.edges.some((edge) => edge.from === "use-people-team-a"))
-    assert.equal(study.graph.nodes.find((node) => node.kind === "value")?.title, "Cost per outcome")
+    const firstMetric = study.metrics[0]
+    assert.equal(study.graph.nodes.find((node) => node.kind === "value" && node.metricId === firstMetric.id)?.title, firstMetric.name)
   })
 
   it("reads support agent use as a share of eligible tickets", () => {
@@ -477,19 +527,13 @@ describe("chain templates", () => {
     const template = chainTemplate("company-assistant")
     assert.ok(template)
     applyChainTemplate(study, template, { functionId: "sales", tool: "ChatGPT Enterprise" })
+    tidyCanvasLayout(study.graph)
     const groups = study.graph.groups ?? []
     assert.ok((groups.find((group) => group.id === "group-gets-it-first")?.childIds.length ?? 0) > 0)
     assert.ok((groups.find((group) => group.id === "group-use")?.childIds.length ?? 0) > 0)
     assert.ok((groups.find((group) => group.id === "group-outcomes")?.childIds.length ?? 0) > 0)
+    assertLayoutClear(study, study.id)
     const boxes = visibleBoxes(study)
-    for (let i = 0; i < boxes.length; i += 1) {
-      for (let j = i + 1; j < boxes.length; j += 1) {
-        const a = boxes[i]
-        const b = boxes[j]
-        const hit = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
-        assert.equal(hit, false, `${a.id} overlaps ${b.id}`)
-      }
-    }
     const byId = new Map(boxes.map((box) => [box.id, box]))
     const order = ["investment", "group-gets-it-first", "group-use", "group-outcomes", "group-value", "verdict"]
     for (let i = 0; i < order.length - 1; i += 1) {
@@ -503,15 +547,14 @@ describe("chain templates", () => {
     const first = byId.get("group-gets-it-first")
     const conditions = byId.get("group-conditions")
     const waits = byId.get("group-waits")
-    const outcomes = byId.get("group-outcomes")
-    assert.ok(experience && investment && first && conditions && waits && outcomes)
+    assert.ok(experience && investment && first && conditions && waits)
     assert.equal(groups.find((group) => group.id === "group-gets-it-first")?.title, "Gets it first")
     assert.ok(experience.y + experience.h <= investment.y)
     assert.equal(experience.x, investment.x)
     assert.equal(conditions.x, first.x)
     assert.ok(conditions.y + conditions.h <= first.y)
     assert.equal(experience.y, conditions.y)
-    assert.equal(waits.y, first.y + first.h + 32)
+    assert.equal(waits.y, first.y + first.h + STACK_GAP)
     assert.equal(waits.x, first.x)
     for (const box of boxes) {
       assert.equal(box.x % 8, 0, `${box.id} x`)
@@ -519,24 +562,51 @@ describe("chain templates", () => {
     }
   })
 
-  it("keeps sample studies and templates from overlapping", () => {
-    const studies = [...buildDemos()]
-    for (const template of CHAIN_TEMPLATES) {
-      const study = pilot()
-      applyChainTemplate(study, template, { functionId: template.functionId ?? "engineering", tool: "Tool" })
-      studies.push(study)
-    }
-    for (const study of studies) {
-      const boxes = visibleBoxes(study)
-      for (let i = 0; i < boxes.length; i += 1) {
-        for (let j = i + 1; j < boxes.length; j += 1) {
-          const a = boxes[i]
-          const b = boxes[j]
-          const hit = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
-          assert.equal(hit, false, `${study.id} ${a.id} overlaps ${b.id}`)
-        }
+  it("keeps samples and templates clear when collapsed, expanded, or one group open", () => {
+    for (const study of allStudies()) {
+      tidyCanvasLayout(study.graph)
+      for (const group of study.graph.groups ?? []) openGroup(study.graph, group.id, true)
+      assertLayoutClear(study, `${study.id} collapsed`)
+
+      for (const group of study.graph.groups ?? []) openGroup(study.graph, group.id, false)
+      assertLayoutClear(study, `${study.id} expanded`)
+
+      for (const group of study.graph.groups ?? []) openGroup(study.graph, group.id, true)
+      for (const group of study.graph.groups ?? []) {
+        openGroup(study.graph, group.id, false)
+        assertLayoutClear(study, `${study.id} only ${group.id}`)
+        openGroup(study.graph, group.id, true)
       }
     }
+  })
+
+  it("moving a block in a locked study adds no change entry", () => {
+    const study = buildDemos().find((item) => item.design.locked)
+    assert.ok(study)
+    const before = study.postLiveChanges?.length ?? 0
+    const node = study.graph.nodes.find((item) => item.kind === "investment")
+    assert.ok(node)
+    node.x = (node.x ?? 0) + 16
+    node.y = (node.y ?? 0) + 16
+    assert.equal(study.postLiveChanges?.length ?? 0, before)
+  })
+
+  it("align top keeps the blocks side by side", () => {
+    const study = pilot()
+    const nodes = study.graph.nodes.filter((node) => node.kind === "outcome").slice(0, 2)
+    assert.equal(nodes.length, 2)
+    nodes[0].x = 40
+    nodes[0].y = 40
+    nodes[1].x = 48
+    nodes[1].y = 48
+    const next = alignNodes(study.graph.nodes, nodes.map((node) => node.id), "top")
+    const a = next.find((node) => node.id === nodes[0].id)
+    const b = next.find((node) => node.id === nodes[1].id)
+    assert.ok(a && b)
+    assert.equal(a.y, b.y)
+    const left = a.x! <= b.x! ? a : b
+    const right = left === a ? b : a
+    assert.ok(left.x! + CANVAS_W + STACK_GAP <= right.x!)
   })
 
   it("asks training and blank for a function", () => {

@@ -59,7 +59,7 @@ export async function askKestrel(
       signal: AbortSignal.timeout(25_000),
     })
   } catch {
-    return { error: "Kestrel could not reach OpenAI. Try again in a moment.", spent: 0 }
+    return { error: "Assistant could not reach OpenAI. Try again in a moment.", spent: 0 }
   }
 
   const body = (await response.json().catch(() => null)) as {
@@ -73,12 +73,12 @@ export async function askKestrel(
     return { error: message.slice(0, 280), spent }
   }
   const content = body?.choices?.[0]?.message?.content
-  if (!content) return { error: "Kestrel returned an empty reply.", spent }
+  if (!content) return { error: "Assistant returned an empty reply.", spent }
   let parsed: unknown
   try {
     parsed = JSON.parse(stripFence(content))
   } catch {
-    return { error: "Kestrel's reply could not be read. Ask again in one sentence.", spent }
+    return { error: "Assistant's reply could not be read. Ask again in one sentence.", spent }
   }
   const gameplan = readGameplan(parsed)
   if ("error" in gameplan) return { error: gameplan.error, spent }
@@ -89,7 +89,7 @@ export async function askKestrel(
 }
 
 function systemPrompt(): string {
-  return `You are Kestrel, the helper inside HarrierStone. The user is a program manager, not a statistician. Use short sentences and plain words.
+  return `You are Assistant, the helper inside HarrierStone. The user is a program manager, not a statistician. Use short sentences and plain words.
 
 They describe an AI rollout, agent, or training program they want to measure. You write a specific gameplan. You do not create the study yourself. The product creates it after they confirm.
 
@@ -98,13 +98,13 @@ reply, name, functionId, investmentKind, tool, population, owner, rolloutDate, p
 
 functionId is one of engineering, support, hr, sales, finance, marketing.
 investmentKind is one of seats, agent, training, mixed.
-comparison is "comparison" when one group is held back, or "staggered" when a later wave gets it. Never use before_after. If they have no group to hold back, ask who can wait, and put that ask in questions.
+comparison is "comparison" when one group waits, or "staggered" when a later wave gets it. Never use before_after. If they have no group that can wait, ask who can wait, and put that ask in questions.
 primaryMetricId must be an id from this list:
 ${metricCatalog()}
-practicalEffectPct is a whole number from 1 to 80, the size of change that would matter. Leave it out if they did not say.
+practicalEffectPct is a whole number from 1 to 80, the smallest change worth paying for. Leave it out if they did not say.
 rolloutDate is YYYY-MM-DD. Leave it empty if they did not give a date.
 questions is an array of plain questions for anything still missing. Empty when the plan is complete.
-holdBack names the group that stays on the old way of working.
+holdBack names the group that waits.
 fileNeeded names the export or system that already has the metric.
 
 Do not state a return, ROI, payback, or NPV. Do not invent a dollar. Do not choose keep, expand, or cut. Do not invent headcount or an org chart. Do not offer to lower the privacy floor. Groups under five stay out of every result.

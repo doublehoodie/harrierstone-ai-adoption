@@ -172,7 +172,7 @@ const SEGMENT_LABEL: Record<SegmentId, string> = {
 }
 
 function metricLine(effect: Effect | null): string {
-  if (!effect || effect.did == null) return "Not enough on file"
+  if (!effect || effect.did == null) return "Not enough weeks yet"
   return `${effect.name} is ${formatChange(effect.did, effect.unit)}`
 }
 
@@ -304,16 +304,16 @@ export function analyze(study: Study): Report {
   }
   if (treatment.length === 0 || sumHead(treatment) < floor) {
     rules.push("no_treatment")
-    reasons.push(`The rollout group has under ${floor} people assigned`)
+    reasons.push(`Gets it first has under ${floor} people assigned.`)
   }
   if (comparison && (control.length === 0 || sumHead(control) < floor)) {
     rules.push("no_control")
-    reasons.push("There is no comparison group large enough to report.")
+    reasons.push("Waits is not large enough to report.")
   }
   if (study.design.type === "before_after") {
     rules.push("no_comparison")
     reasons.push(
-      "No comparison group, so anything else that changed in those weeks is in the number.",
+      "No group waits, so anything else that changed in those weeks is in the number.",
     )
   }
   if (!primary || primary.did == null || primary.ciLow == null || primary.ciHigh == null) {
@@ -352,7 +352,7 @@ export function analyze(study: Study): Report {
     const posted = weekCounts(study).post
     rules.push("window_open")
     reasons.push(
-      `The plan is ${planned} measurement weeks. ${posted} ${posted === 1 ? "is" : "are"} on file, so this is a reading so far.`,
+      `The plan is ${planned} measurement weeks. ${posted} ${posted === 1 ? "is" : "are"} recorded, so this is a reading so far.`,
     )
   }
 
@@ -386,17 +386,17 @@ export function analyze(study: Study): Report {
   }
   if (spend.activeRate != null && spend.activeRate < 0.5 && spend.seats > 0) {
     warnings.push(
-      `In a typical measurement week, ${formatPct(spend.activeRate)} of rollout seats were used.`,
+      `In a typical measurement week, ${formatPct(spend.activeRate)} of Seats were used.`,
     )
   }
   const baselinePulse = study.pulses.find((wave) => wave.kind === "baseline")
   if (baselinePulse && baselinePulse.invited > 0 && baselinePulse.responses / baselinePulse.invited < 0.4) {
     warnings.push(
-      `Baseline pulse response is ${formatPct(baselinePulse.responses / baselinePulse.invited)}, under 40%, so the experience numbers are thin.`,
+      `Baseline check-in replies are ${formatPct(baselinePulse.responses / baselinePulse.invited)}, under 40%, so the experience numbers are thin.`,
     )
   }
   if (!baselinePulse && !study.pulseSkipped && study.metricsLocked) {
-    warnings.push("There is no baseline pulse, so employee experience is not in this reading.")
+    warnings.push("There is no baseline check-in, so employee experience is not in this reading.")
   }
   if (study.pulses.some((wave) => wave.suppressed.length > 0)) {
     suppressed.push(hiddenLine("A check-in group", floor))
@@ -408,9 +408,7 @@ export function analyze(study: Study): Report {
   const reading = readingFor(study, primary, spend, rules)
   const readingLabel = READING_LABEL[reading]
   const ownerDecision = study.ownerDecision ?? null
-  const decisionLabel = ownerDecision
-    ? `${OWNER_CHOICE_LABEL[ownerDecision.choice]} · ${ownerDecision.by} on ${ownerDecision.at.slice(0, 10)}`
-    : "No decision yet"
+  const decisionLabel = ownerDecision ? OWNER_CHOICE_LABEL[ownerDecision.choice] : "No decision yet"
   const decision = legacyDecision(reading, ownerDecision)
   const goal = goalProgressFor(study, primary)
   const chain = readChain(study, {
@@ -478,7 +476,7 @@ function readChain(
   const value = valueReading(study, input.primary, input.spend, input.costs, input.treatment)
   const links = linkReadings(study, input.primary, useKnown, value)
   const bar = formatPct(threshold.share)
-  const seen = useKnown ? formatPct(Math.min(useRate, 9.99)) : "not on file"
+  const seen = useKnown ? formatPct(Math.min(useRate, 9.99)) : "not recorded yet"
   const useSentence =
     threshold.basis === "work_items"
       ? `Agent handled ${useRate != null && useRate > 1 ? "more than all" : seen} of eligible work items (bar ${bar}).`
@@ -523,9 +521,9 @@ function outcomeGapSentence(primary: Effect | null): string {
     return `${primary.name} moved the other way, and the 95% range does not include zero.`
   }
   if (primary?.rulesOutPractical) {
-    return "A gain of the size that would matter sits outside the 95% range."
+    return "The smallest change worth paying for sits outside the 95% range."
   }
-  return `${primary?.name ?? "The outcome"} did not move in the agreed direction against the comparison group.`
+  return `${primary?.name ?? "The outcome"} did not move in the agreed direction against Waits.`
 }
 
 function workItemRate(study: Study, treatment: Team[]): number | null {
@@ -573,7 +571,7 @@ function valueReading(
   const benefit = dollarBenefit(study, primary, conversion.kind === "rate" ? conversion.amount : 1, treatment)
   const spent = formatMoney(spend.total)
   if (benefit == null) {
-    return { covers: false, line: `The change cannot be turned into dollars yet. Spend on file is ${spent}.` }
+    return { covers: false, line: `The change cannot be turned into dollars yet. Spend recorded is ${spent}.` }
   }
   const money = formatMoney(benefit)
   const covers = benefit + 0.5 >= spend.total
@@ -615,7 +613,7 @@ function linkReadings(
   const outcomeEvidence: ChainLinkReading["evidence"] = !useKnown || primary?.did == null ? "missing" : "measured"
   const conversion = valueNode?.conversion
   let valueEvidence: ChainLinkReading["evidence"] = "missing"
-  let valueNote = "Not on file yet."
+  let valueNote = "Not recorded yet."
   if (conversion?.kind === "rate" && (conversion.isDefault || conversion.approval === "default" || conversion.approval === "approved" || (conversion.source.trim() && conversion.owner.trim()))) {
     valueEvidence = "assumed"
     valueNote = "Agreed rate, not a measured price."
@@ -625,13 +623,13 @@ function linkReadings(
   } else if (!conversion || conversion.kind === "none") {
     const priced = value.line.includes(" per ")
     valueEvidence = priced ? "measured" : "missing"
-    valueNote = priced ? "Cost per outcome from the weeks on file." : "No volume metric, so a non-dollar benefit."
+    valueNote = priced ? "Cost per outcome from the weeks recorded." : "No volume metric, so a non-dollar benefit."
   }
   return [
     {
       title: `${useTitle} → ${outcomeTitle}`,
       evidence: outcomeEvidence,
-      note: outcomeEvidence === "measured" ? "Both on file." : "Not on file yet.",
+      note: outcomeEvidence === "measured" ? "Both measured." : "Not measured yet.",
     },
     {
       title: `${outcomeTitle} → ${valueTitle}`,
@@ -646,15 +644,15 @@ function ledeFor(effect: Effect | null, comparison: boolean): string {
     return "Needs weeks before and after go-live."
   }
   const where = comparison
-    ? "in the rollout group relative to the comparison group"
-    : "in the rollout group, with no comparison group"
+    ? "for Gets it first relative to Waits"
+    : "for Gets it first, with no group that waits"
   const delta = formatDelta(effect.did, effect.unit)
   const shown = effect.unit === "share" || effect.unit === "score" || effect.unit === "dollars" ? delta : `${delta} ${effect.unit}`
   let text = `${effect.name} changed by ${shown} ${where} (95% range ${formatRange(effect.ciLow, effect.ciHigh, effect.unit)}).`
   if (effect.baseline != null && effect.baseline > 0) {
     const start = formatValue(effect.baseline, effect.unit)
     const suffix = effect.unit === "share" || effect.unit === "score" || effect.unit === "dollars" ? "" : ` ${effect.unit}`
-    text += ` The rollout group started at ${start}${suffix}.`
+    text += ` Gets it first started at ${start}${suffix}.`
   }
   return text
 }
@@ -664,20 +662,20 @@ function nextStepFor(rules: string[], owner: OwnerDecision | null): string {
   if (rules.includes("design_unlocked")) return "The groups are not confirmed yet."
   if (rules.includes("no_data")) return "Needs two weeks before and two after go-live on the primary metric."
   if (rules.includes("window_open")) return "This is a reading so far."
-  if (rules.includes("underpowered")) return "The smallest change these groups can see is larger than the gain that was set as mattering."
+  if (rules.includes("underpowered")) return "The smallest change these groups can see is larger than the smallest change worth paying for."
   if (rules.includes("amended") || rules.includes("retrospective")) {
     return "The metric or the groups changed after confirmation, or the groups were confirmed after measurement data was already in."
   }
-  if (!owner) return "Record a decision: Keep, Expand, Cut, Change the rollout, or Extend the study."
+  if (!owner) return "Add a decision: Keep, Expand, Cut, Change the rollout, or Extend the study."
   if (rules.includes("unfavorable")) return "The primary metric moved the other way."
   if (rules.includes("benefit_ruled_out")) {
-    return "A gain that would matter sits outside the 95% range, and tool spend is on file."
+    return "The smallest change worth paying for sits outside the 95% range, and tool spend is recorded."
   }
   if (rules.includes("benefit_ruled_out_free")) {
-    return "A gain that would matter sits outside the 95% range, and no tool spend is on file."
+    return "The smallest change worth paying for sits outside the 95% range, and no tool spend is recorded."
   }
   if (rules.includes("favorable")) return "The primary metric moved in the agreed direction."
-  return "The 95% range includes no change and also includes a gain of the size that was set as mattering."
+  return "The 95% range includes no change and also includes the smallest change worth paying for."
 }
 
 function effectFor(
@@ -711,7 +709,7 @@ function effectFor(
   if (fit.did == null || fit.ciLow == null || fit.ciHigh == null || preT == null) {
     const note =
       comparison && preT != null && postT != null && (preC == null || postC == null || cPre.length < 2 || cPost.length < 2)
-        ? "The comparison group does not have two weeks before and two weeks after."
+        ? "Waits does not have two weeks before and two weeks after."
         : empty.note
     return { ...empty, series, weeksPre: tPre.length, weeksPost: tPost.length, pre: { treatment: preT, control: preC }, post: { treatment: postT, control: postC }, note }
   }
@@ -750,8 +748,8 @@ function effectFor(
     weeksPre: tPre.length,
     weeksPost: tPost.length,
     note: comparison
-      ? "Change in the rollout group minus change in the comparison group. Each week counts equally. Inside a week, each team counts by the number of observations on that row. The range is a 95% interval from week-to-week variation."
-      : "Change from the baseline weeks to the measurement weeks in the rollout group only. Other things that happened in those weeks are still in this number.",
+      ? "Change for Gets it first minus change for Waits. Each week counts equally. Inside a week, each team counts by the number of observations on that row. The range is a 95% interval from week-to-week variation."
+      : "Change from the baseline weeks to the measurement weeks for Gets it first only. Other things that happened in those weeks are still in this number.",
   }
 }
 
@@ -1001,7 +999,7 @@ function costsFor(study: Study, treatment: Team[], _control: Team[]): CostRow[] 
     {
       id: "human",
       label: "People, before",
-      includes: "Loaded pay in the rollout group, divided by weekly volume before the rollout.",
+      includes: "Loaded pay for Gets it first, divided by weekly volume before the rollout.",
       cost: human,
       unit,
     },
@@ -1033,7 +1031,7 @@ function costNotes(study: Study): string[] {
   if (!denominator) return [`Loaded pay is an assumption: ${loaded} per person per week.`, "Add a volume metric to see cost per outcome."]
   return [
     `Loaded pay is an assumption you can edit: ${loaded} per person per week.`,
-    `Cost per ${denominator.costUnit} uses the rollout group's before and after, unadjusted by the comparison group.`,
+    `Cost per ${denominator.costUnit} uses before and after for Gets it first, unadjusted by Waits.`,
     "The agent's own cost, when shown, leaves human pay out and is not comparable to the other rows.",
   ]
 }
@@ -1362,8 +1360,8 @@ export interface Calculation {
 }
 
 function groupLabel(arm: string): string {
-  if (arm === "treatment") return "First wave"
-  if (arm === "control") return "Hold back"
+  if (arm === "treatment") return "Gets it first"
+  if (arm === "control") return "Waits"
   return "Left out"
 }
 

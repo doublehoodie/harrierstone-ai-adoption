@@ -2,7 +2,7 @@
 
 import { shortDate } from "@/lib/dates"
 import { COMPARISON, DOTS, INK, LegendLine } from "@/components/charts"
-import { formatValue } from "@/lib/format"
+import { axisTick } from "@/lib/format"
 
 export type StreamSeriesPoint = {
   period: string
@@ -33,7 +33,7 @@ export function StreamChart({
 
   const width = 720
   const height = 250
-  const pad = { l: 52, r: 12, t: 26, b: 36 }
+  const pad = { l: 88, r: 12, t: 26, b: 36 }
   const values = series.flatMap((point) => point.teams.map((team) => team.value))
   const min = Math.min(...values)
   const max = Math.max(...values)
@@ -55,7 +55,7 @@ export function StreamChart({
           <g key={tick}>
             <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} stroke="#e4e4e4" />
             <text x={pad.l - 8} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="#5f5f5f">
-              {formatValue(tick, unit)}
+              {axisTick(tick, unit)}
             </text>
           </g>
         ))}

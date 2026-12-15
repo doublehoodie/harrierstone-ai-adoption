@@ -5,7 +5,19 @@ import { redirect } from "next/navigation"
 import { proposeArms } from "@/lib/analysis"
 import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
-import { CONDITION_ITEMS, applyConditionMark, forgetUnlink, link, linkEnds, refreshGraph, rememberUnlink, type ConditionId } from "@/lib/chain"
+import {
+  CONDITION_ITEMS,
+  applyConditionMark,
+  forgetUnlink,
+  link,
+  linkEnds,
+  placeWaitsUnderFirst,
+  refreshGraph,
+  rememberUnlink,
+  stackGroupMembers,
+  tidyCanvasLayout,
+  type ConditionId,
+} from "@/lib/chain"
 import { occupation } from "@/lib/ontology"
 import { installOrg } from "@/lib/org"
 import { requiredChecklistGaps } from "@/lib/checklist"
@@ -628,7 +640,7 @@ export async function setJoinsValueTotal(studyId: string, nodeId: string, joins:
     const node = study.graph.nodes.find((item) => item.id === nodeId && item.kind === "value")
     if (!node) return { ok: false, error: "That value node is not on the canvas." }
     if (node.metricId === study.primaryMetricId) {
-      return { ok: false, error: "The primary outcome's value always feeds the verdict. Mark other values as not overlapping to join a total." }
+      return { ok: false, error: "The primary outcome's value always feeds the decision. Mark other values as not overlapping to join a total." }
     }
     node.joinsValueTotal = joins
   })
@@ -699,7 +711,7 @@ export async function generateMeasurement(studyId: string): Promise<ActionResult
     const held = paused(study)
     if (held) return held
     if (!study.design.locked) return { ok: false, error: "Lock the design before generating the measurement window. Otherwise it is too easy to rebuild the chart." }
-    if (!study.teams.some((team) => team.arm === "treatment")) return { ok: false, error: "Assign a rollout group first." }
+    if (!study.teams.some((team) => team.arm === "treatment")) return { ok: false, error: "Assign a group that gets it first." }
     fillMeasurement(study)
     return { ok: true, warnings: ["Measurement weeks, usage, and a follow-up pulse were simulated for the template metrics."] }
   })
@@ -1265,7 +1277,7 @@ function saveUseField(study: Study, node: Study["graph"]["nodes"][number], field
       threshold.confirmed = false
       node.threshold = threshold
       syncUseConfirmation(study)
-      return { ok: true, warnings: ["Give a one-line reason when the use bar is more than 20 points from 50%."] }
+      return { ok: true, warnings: ["Give a one-line reason when the use target is more than 20 points from 50%."] }
     }
     threshold.confirmed = true
     node.threshold = threshold
@@ -1274,7 +1286,7 @@ function saveUseField(study: Study, node: Study["graph"]["nodes"][number], field
   }
   const sharePct = Number(value)
   if (!Number.isFinite(sharePct) || sharePct <= 0 || sharePct > 100) {
-    return { ok: false, error: "The use bar has to be above 0% and no more than 100%." }
+    return { ok: false, error: "The use target has to be above 0% and no more than 100%." }
   }
   if (Math.abs(sharePct - 50) > 20 && (node.thresholdReason ?? "").length < 8) {
     threshold.share = sharePct / 100
@@ -1282,7 +1294,7 @@ function saveUseField(study: Study, node: Study["graph"]["nodes"][number], field
     threshold.confirmed = false
     node.threshold = threshold
     syncUseConfirmation(study)
-    return { ok: true, warnings: ["Give a one-line reason when the use bar is more than 20 points from 50%."] }
+    return { ok: true, warnings: ["Give a one-line reason when the use target is more than 20 points from 50%."] }
   }
   threshold.share = sharePct / 100
   threshold.origin = sharePct === 50 ? "harrierstone_default" : "client"
@@ -1317,7 +1329,7 @@ function saveOutcomeField(study: Study, node: Study["graph"]["nodes"][number], f
   }
   if (field === "primary") {
     if (value === "yes") {
-      if (metric.addedAfterGoLive) return { ok: false, error: "An outcome added after go-live cannot decide the verdict." }
+      if (metric.addedAfterGoLive) return { ok: false, error: "An outcome added after go-live is not used for the decision." }
       study.primaryMetricId = metric.id
       for (const item of study.graph.nodes) {
         if (item.kind === "outcome") item.primary = item.metricId === metric.id
@@ -1505,7 +1517,27 @@ export async function removeCanvasNode(studyId: string, nodeId: string): Promise
 
 export async function restoreCanvas(studyId: string, snapshot: CanvasSnapshot): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (study.design.locked) {
+      if (!study.graph || !snapshot.graph) return
+      for (const node of snapshot.graph.nodes) {
+        const live = study.graph.nodes.find((item) => item.id === node.id)
+        if (live) {
+          live.x = node.x
+          live.y = node.y
+        }
+      }
+      for (const group of snapshot.graph.groups ?? []) {
+        const live = study.graph.groups?.find((item) => item.id === group.id)
+        if (!live) continue
+        live.x = group.x
+        live.y = group.y
+        live.width = group.width
+        live.height = group.height
+        live.collapsed = group.collapsed
+        live.childIds = [...group.childIds]
+      }
+      return
+    }
     study.teams = snapshot.teams
     study.roles = snapshot.roles
     study.metrics = snapshot.metrics
@@ -1566,10 +1598,27 @@ export async function splitCanvasGroup(studyId: string, groupId: string): Promis
 
 export async function placeCanvasNode(studyId: string, nodeId: string, x: number, y: number, groupId: string | null): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
     const node = study.graph.nodes.find((item) => item.id === nodeId)
-    if (node?.kind === "people" && (groupId === "group-waits" || groupId === "group-gets-it-first")) {
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    const currentGroup = (study.graph.groups ?? []).find((group) => group.childIds.includes(nodeId))
+    const currentId = currentGroup?.id ?? null
+    if (study.design.locked) {
+      if (groupId !== currentId) return { ok: false, error: lockedDesignError() }
+      node.x = x
+      node.y = y
+      if (currentGroup && !currentGroup.collapsed) {
+        currentGroup.childIds = [...currentGroup.childIds].sort((a, b) => {
+          const ay = study.graph.nodes.find((item) => item.id === a)?.y ?? 0
+          const by = study.graph.nodes.find((item) => item.id === b)?.y ?? 0
+          return ay - by
+        })
+        stackGroupMembers(study.graph, currentGroup.id)
+        placeWaitsUnderFirst(study.graph)
+      }
+      return
+    }
+    if (node.kind === "people" && (groupId === "group-waits" || groupId === "group-gets-it-first")) {
       const arm = groupId === "group-waits" ? "control" : "treatment"
       if (node.arm !== arm) {
         const moved = moveTeamToArm(study, nodeId, arm)
@@ -1578,6 +1627,25 @@ export async function placeCanvasNode(studyId: string, nodeId: string, x: number
     }
     const placed = placeInGroup(study, nodeId, x, y, groupId)
     if ("error" in placed) return { ok: false, error: placed.error }
+    if (groupId) {
+      const group = study.graph.groups?.find((item) => item.id === groupId)
+      if (group && !group.collapsed) {
+        group.childIds = [...group.childIds].sort((a, b) => {
+          const ay = study.graph.nodes.find((item) => item.id === a)?.y ?? 0
+          const by = study.graph.nodes.find((item) => item.id === b)?.y ?? 0
+          return ay - by
+        })
+        stackGroupMembers(study.graph, group.id)
+        placeWaitsUnderFirst(study.graph)
+      }
+    }
+  })
+}
+
+export async function tidyCanvas(studyId: string): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (!study.graph) refreshGraph(study)
+    tidyCanvasLayout(study.graph)
   })
 }
 
@@ -1587,7 +1655,6 @@ export async function moveCanvasNodes(
   groups: { id: string; x: number; y: number }[] = [],
 ): Promise<ActionResult> {
   return await edit(studyId, (study) => {
-    if (study.design.locked) return { ok: false, error: lockedDesignError() }
     if (!study.graph) refreshGraph(study)
     for (const position of positions) {
       const node = study.graph.nodes.find((item) => item.id === position.id)
@@ -1719,12 +1786,14 @@ export async function setValueConversion(_prev: ActionResult | null, formData: F
     if (!value) return { ok: false, error: "Value is missing from the chain." }
     if (kind === "none") {
       value.conversion = { kind: "none" }
-      value.title = "Not converted to money"
+      const metric = study.metrics.find((item) => item.id === value.metricId)
+      value.title = metric?.name ?? value.title
       return
     }
     if (kind === "dollars") {
       value.conversion = { kind: "dollars" }
-      value.title = "Already in dollars"
+      const metric = study.metrics.find((item) => item.id === value.metricId)
+      value.title = metric?.name ?? value.title
       return
     }
     if (kind === "rate") {
@@ -1848,7 +1917,7 @@ export async function lockAndGoLive(studyId: string): Promise<ActionResult> {
     applyGoLive(study)
     refreshGraph(study)
     if (!already && study.design.retrospective) {
-      return { ok: true, warnings: ["Measurement data was already loaded, so this lock is retrospective. The estimate describes what is on file."] }
+      return { ok: true, warnings: ["Measurement data was already loaded, so this lock is retrospective. The estimate describes what is recorded."] }
     }
   })
 }
@@ -1925,7 +1994,7 @@ export async function setBaselinePlan(_prev: ActionResult | null, formData: Form
   return await edit(id, (study) => {
     if (study.design.locked) return { ok: false, error: lockedDesignError() }
     const mode = text(formData, "baselineMode")
-    if (mode !== "past" && mode !== "forward") return { ok: false, error: "Say whether past weeks are on file, or capture the baseline forward." }
+    if (mode !== "past" && mode !== "forward") return { ok: false, error: "Say whether past weeks are already recorded, or capture the baseline forward." }
     const weeks = Number(text(formData, "plannedBaselineWeeks"))
     if (!Number.isFinite(weeks) || weeks < 2 || weeks > 26) {
       return { ok: false, error: "Plan on 2 to 26 baseline weeks. Four is the usual default." }

@@ -2518,15 +2518,24 @@ fieldset.stack {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  box-sizing: border-box;
   height: 100%;
-  padding: 8px 12px 8px 12px;
+  padding: 12px 12px 12px 16px;
   pointer-events: none;
+  justify-content: flex-start;
 }
 
 .canvas-frame-head {
   display: flex;
-  gap: 4px;
+  gap: 8px;
   align-items: center;
+  flex: none;
+  min-height: 0;
+  height: 20px;
+}
+
+.canvas-frame.is-open .canvas-frame-head {
+  height: 40px;
 }
 
 .canvas-frame-summary {
@@ -2611,7 +2620,36 @@ fieldset.stack {
   font-size: 14px;
   font-weight: 600;
   line-height: 20px;
-  padding-left: 8px;
+  padding: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.canvas-frame-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #1a1a1a;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.canvas-frame-source-line {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: #6a6a6a;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .canvas-frame button {
@@ -2785,7 +2823,7 @@ button.template-card.template-card-new {
   gap: 4px;
   position: relative;
   min-height: 100%;
-  padding-left: 8px;
+  padding: 0;
 }
 
 .studio-node-top {
@@ -2826,15 +2864,15 @@ button.template-card.template-card-new {
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 20px;
-  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .studio-node-meta {
-  font-size: 12px;
-  color: var(--studio-muted);
-}
-
-.studio-node-source {
   font-size: 12px;
   color: var(--studio-muted);
 }
@@ -2962,6 +3000,22 @@ button.template-card.template-card-new {
   font-weight: 400;
   line-height: 16px;
   color: #5f5f5f;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.studio-node-source {
+  margin-top: 0;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: #6a6a6a;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .studio-flow .react-flow__edge-text {
@@ -3113,10 +3167,10 @@ button.template-card.template-card-new {
 .renewal-rail {
   position: relative;
   display: flex;
-  align-items: stretch;
+  align-items: flex-end;
   gap: 12px;
   overflow-x: auto;
-  padding: 0 0 8px;
+  padding: 8px 0;
   scrollbar-width: thin;
 }
 
@@ -3137,12 +3191,26 @@ button.template-card.template-card-new {
   background: #ffffff;
   color: inherit;
   text-decoration: none;
+  transform-origin: left bottom;
+  transition:
+    transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 280ms ease,
+    background 280ms ease,
+    color 280ms ease,
+    border-color 280ms ease;
+}
+
+.renewal-tile:not(.lead) {
+  opacity: 0.72;
+  transform: scale(0.94);
 }
 
 .renewal-tile.lead {
-  background: #ffffff;
-  color: inherit;
-  border-color: #e4e4e4;
+  background: var(--color-ink);
+  color: #ffffff;
+  border-color: var(--color-ink);
+  opacity: 1;
+  transform: scale(1);
 }
 
 .renewal-tile strong {

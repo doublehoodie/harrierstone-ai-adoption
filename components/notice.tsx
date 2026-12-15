@@ -14,8 +14,8 @@ export function NoticeBody({ company, study }: { company: string; study?: Study 
       <ul className="list-disc space-y-1 pl-5">
         <li>Team-level outcomes from systems the company already uses, such as tickets, the CRM, the HR system, or engineering tools.</li>
         <li>Team-level usage of {tool}: how many people on a team used it, how often, and how many kinds of tasks it touched.</li>
-        <li>Seat, token, and agent spend.</li>
-        <li>Short pulse answers, six questions, asked the same way more than once. Answers are stored as a group average.</li>
+        <li>Seats, token, and agent spend.</li>
+        <li>Short check-in answers, six questions, asked the same way more than once. Answers are stored as a group average.</li>
       </ul>
       <h2 className="section-title">What is not collected</h2>
       <ul className="list-disc space-y-1 pl-5">
@@ -26,14 +26,14 @@ export function NoticeBody({ company, study }: { company: string; study?: Study 
       </ul>
       <h2 className="section-title">How small groups are handled</h2>
       <p>
-        Any result with fewer than {floor} people is hidden. That includes a team, a pulse, and an adoption segment. Hiding is the default. It is not something a manager can turn off.
+        Any result with fewer than {floor} people is hidden. That includes a team, a check-in, and an adoption segment. Hiding is the default. It is not something a manager can turn off.
       </p>
       <h2 className="section-title">Who sees it</h2>
       <p>
         The study owner ({owner}) and the people reading {tool}. They see group results and a range, not a point with false certainty, and not a person.
       </p>
       <h2 className="section-title">Questions</h2>
-      <p>Ask {owner}. Participation in the pulse is voluntary. The outcome and usage measures come from systems the company already operates.</p>
+      <p>Ask {owner}. Participation in the check-in is voluntary. The outcome and usage measures come from systems the company already operates.</p>
     </article>
   )
 }

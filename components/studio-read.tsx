@@ -69,7 +69,7 @@ export function StudioRead({
             </div>
             <CompareChart series={report.primary.series} unit={report.primary.unit} rollout={study.design.rolloutDate} />
             <p className="text-sm text-muted">
-              {weeks.post} measurement week{weeks.post === 1 ? "" : "s"} on file
+              {weeks.post} measurement week{weeks.post === 1 ? "" : "s"}
               {study.design.plannedPostWeeks ? ` of ${study.design.plannedPostWeeks} planned` : ""}.
             </p>
           </section>
@@ -123,7 +123,7 @@ function BenchmarkCard({
       <p className="text-sm">
         Your result
         {primary?.did == null
-          ? ": not on file yet"
+          ? ": not recorded yet."
           : ` for ${primary.name}: ${formatChange(primary.did, primary.unit)}${
               primary.ciLow != null && primary.ciHigh != null
                 ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})`

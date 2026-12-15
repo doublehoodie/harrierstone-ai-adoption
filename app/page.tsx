@@ -36,8 +36,8 @@ const TECHNOLOGY: Column[] = [
   {
     icon: "assistant",
     label: "The assistant",
-    title: "Kestrel",
-    text: "Describe your rollout in one sentence and Kestrel drafts the study.",
+    title: "Assistant",
+    text: "Describe your rollout in one sentence and Assistant drafts the study.",
   },
   {
     icon: "ontology",

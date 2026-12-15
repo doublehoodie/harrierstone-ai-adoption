@@ -1,6 +1,5 @@
 import Link from "next/link"
 import { Icon } from "@/components/icon"
-import { InfoButton } from "@/components/info-button"
 import { PortfolioFilters } from "@/components/portfolio-filters"
 import { RenewalRail } from "@/components/renewal-rail"
 import {
@@ -9,7 +8,6 @@ import {
   investmentUse,
   matchingStreamsForTeams,
   renewalDueSoon,
-  USE_WINDOW_WEEKS,
   type InvestmentStudyStatus,
 } from "@/lib/always-on"
 import { shortDate, todayISO } from "@/lib/dates"
@@ -157,35 +155,26 @@ function InvestmentDetail({
 
   return (
     <section className="card stack">
-      <div className="row justify-between">
-        <div className="row">
-          <p className="kicker">{investment.vendor}</p>
-          <span className="pill">{KIND_LABEL[investment.kind]}</span>
-        </div>
-        <InfoButton
-          label="How use is read"
-          lines={[
-            `Use: headcount-weighted average of the last ${USE_WINDOW_WEEKS} weeks on the baseline stream.`,
-            "Use and spend are context. The study decides keep, expand, or cut.",
-          ]}
-        />
+      <div className="row">
+        <p className="kicker">{investment.vendor}</p>
+        <span className="pill">{KIND_LABEL[investment.kind]}</span>
       </div>
       <h2 className="screen-title">{investment.tool}</h2>
       <p className="text-sm text-muted">{investment.name}</p>
       <div className="grid-2">
         {investment.kind === "agent" ? (
-          <Fact label="Seats" value="None" />
+          <Fact label="Seats" value="No seats. This investment is an agent." />
         ) : (
           <>
             <Fact label={training ? "Enrolled" : "Seats"} value={String(investment.seats || use.people)} />
-            <Fact label={training ? "Completed" : "Used"} value={use.used == null ? "Not on file" : String(use.used)} />
+            <Fact label={training ? "Completed" : "Used"} value={use.used == null ? "No use recorded yet." : String(use.used)} />
           </>
         )}
         <Fact label="Annual cost" value={formatMoney(investment.costAnnual)} />
         <Fact label="Spend YTD" value={formatMoney(investment.spendYtd)} />
         <Fact
-          label={training ? "Completed vs bar" : "Use vs bar"}
-          value={use.share == null ? "Not on file" : `${formatPct(use.share)} (bar ${formatPct(investment.useThreshold)})`}
+          label={training ? "Completed vs use target" : "Use vs use target"}
+          value={use.share == null ? "No use recorded yet." : `${formatPct(use.share)} (use target ${formatPct(investment.useThreshold)})`}
         />
         <Fact label="Owner" value={investment.owner} />
         <Fact label="Live since" value={shortDate(investment.goLiveDate)} />
@@ -194,8 +183,8 @@ function InvestmentDetail({
           <Fact label="Trained teams" value={names(investment.rolloutTeamIds)} />
         ) : (
           <>
-            <Fact label="First wave" value={names(investment.rolloutTeamIds)} />
-            <Fact label="Waiting" value={names(investment.waitingTeamIds)} />
+            <Fact label="Gets it first" value={names(investment.rolloutTeamIds)} />
+            <Fact label="Waits" value={names(investment.waitingTeamIds)} />
           </>
         )}
         <Fact
@@ -228,7 +217,7 @@ function InvestmentDetail({
                 {streams.map((item) => item.name).join(", ")}
               </Link>
             ) : (
-              "None yet"
+              "No baseline stream yet. Add one on Baseline."
             )
           }
         />

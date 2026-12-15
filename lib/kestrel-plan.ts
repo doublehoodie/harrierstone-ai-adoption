@@ -38,7 +38,7 @@ export function metricCatalog(): string {
 }
 
 export function readGameplan(value: unknown): { plan: Gameplan } | { error: string } {
-  if (!value || typeof value !== "object") return { error: "Kestrel's reply could not be read." }
+  if (!value || typeof value !== "object") return { error: "Assistant's reply could not be read." }
   const raw = value as Record<string, unknown>
   const functionId = FUNCTIONS.includes(raw.functionId as FunctionId) ? (raw.functionId as FunctionId) : null
   const investmentKind = KINDS.includes(raw.investmentKind as InvestmentKind) ? (raw.investmentKind as InvestmentKind) : null
@@ -65,7 +65,7 @@ export function readGameplan(value: unknown): { plan: Gameplan } | { error: stri
   if (!investmentKind) plan.questions.push("Is this seats, an agent, a training program, or a mix?")
   if (!comparison || raw.comparison === "before_after") {
     plan.comparison = "comparison"
-    plan.questions.push("Who can be held back so the weeks can be compared?")
+    plan.questions.push("Who can wait so the weeks can be compared?")
   }
   if (!plan.name) plan.questions.push("What should the study be called?")
   if (!plan.tool) plan.questions.push("Which tool, agent, or training program is going out?")
@@ -101,7 +101,7 @@ export function studyFromGameplan(plan: Gameplan, company: string, privacyFloor:
     tool: plan.tool,
     population: plan.population,
     owner: plan.owner,
-    summary: `${plan.reply} Hold back: ${plan.holdBack}. File: ${plan.fileNeeded}`,
+    summary: `${plan.reply} Waits: ${plan.holdBack}. File: ${plan.fileNeeded}`,
     rolloutDate: plan.rolloutDate,
   })
   study.privacyFloor = Math.max(5, privacyFloor)

@@ -16,7 +16,7 @@ export function StreamInfo({
     <InfoButton
       label="Stream details"
       lines={[
-        `${weeks} week${weeks === 1 ? "" : "s"} on file`,
+        `${weeks} week${weeks === 1 ? "" : "s"} recorded`,
         `Keep the last ${retention}`,
         updated ? `Updated ${updated}` : null,
         definition,

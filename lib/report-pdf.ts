@@ -16,7 +16,7 @@ const DOWN = rgb(0.616, 0.263, 0.157)
 export async function reportPdf(study: Study): Promise<Uint8Array> {
   const report = analyze(study)
   const doc = await PDFDocument.create()
-  doc.setTitle(`${study.company} — ${study.name}`)
+  doc.setTitle(`${study.company}, ${study.name}`)
   doc.setAuthor("HarrierStone")
   const font = await doc.embedFont(StandardFonts.Helvetica)
   const bold = await doc.embedFont(StandardFonts.HelveticaBold)
@@ -65,7 +65,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
 
   if (study.demo) writer.paragraph("These are sample numbers. Replace them with an admin export or CSV.")
   else if (study.origin.outcomes === "synthetic") writer.paragraph("Some of these numbers are sample data. Replace them with an admin export or CSV.")
-  if (report.exploratory) writer.paragraph("The metric or the groups changed after they were confirmed, or the groups were confirmed after measurement data was already in. The estimate describes what is on file.")
+  if (report.exploratory) writer.paragraph("The metric or the groups changed after they were confirmed, or the groups were confirmed after measurement data was already in. The estimate describes what is recorded.")
   for (const warning of report.warnings) writer.bullet(warning)
 
   const primary = report.primary
@@ -81,7 +81,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   const others = report.effects.filter((effect) => !effect.primary)
   if (others.length > 0) {
     writer.heading("The other metrics", 14)
-    writer.paragraph("The agreed metric is the one in the reading above. These are the other metrics on file.")
+    writer.paragraph("The agreed metric is the one in the reading above. These are the other metrics recorded.")
     for (const effect of others) {
       const change = effect.did == null ? "Not enough weeks" : unitDelta(effect.did, effect.unit)
       const range = effect.ciLow == null || effect.ciHigh == null ? "" : `, range ${formatRange(effect.ciLow, effect.ciHigh, effect.unit)}`
@@ -98,10 +98,10 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   writer.line("Other spend", formatMoney(report.spend.other))
   writer.line("In this window", formatMoney(report.spend.total))
   if (report.spend.activeRate != null) {
-    writer.paragraph(`In a typical measurement week, ${formatPct(report.spend.activeRate)} of the ${plural(report.spend.treatmentHeadcount, "seat")} in the rollout group were used.`)
+    writer.paragraph(`In a typical measurement week, ${formatPct(report.spend.activeRate)} of the ${plural(report.spend.treatmentHeadcount, "Seat")} who get it first were used.`)
   }
   for (const row of report.costs) {
-    const cost = row.cost == null ? "—" : `${formatMoney(row.cost)} per ${row.unit}`
+    const cost = row.cost == null ? "No rate yet. Add it on Value." : `${formatMoney(row.cost)} per ${row.unit}`
     writer.bullet(`${row.label}: ${cost}. ${row.includes}`)
   }
 
@@ -110,15 +110,15 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   if (report.autoMapRate != null) writer.paragraph(`${formatPct(report.autoMapRate)} of job titles were recognized without an edit.`)
   for (const segment of report.segments) {
     if (segment.suppressed) {
-      writer.bullet(`${segment.label}: hidden`)
+      writer.bullet(`${segment.label}: Hidden. Fewer than ${study.privacyFloor} people.`)
       continue
     }
-    const delta = segment.primaryDelta == null || !primary ? "—" : formatDelta(segment.primaryDelta, primary.unit)
+    const delta = segment.primaryDelta == null || !primary ? "No outcome change yet." : formatDelta(segment.primaryDelta, primary.unit)
     writer.bullet(`${segment.label}: ${plural(segment.n, "person")}, ${formatValue(segment.sessionsPerUser, "score")} sessions each, breadth ${formatPct(segment.breadth)}, outcome change ${delta}`)
   }
   if (report.pulseResponseRate != null) {
     const invited = study.pulses.find((wave) => wave.kind === "baseline")?.invited ?? 0
-    writer.paragraph(`Baseline response ${formatPct(report.pulseResponseRate)} of ${plural(invited, "person")} invited.`)
+    writer.paragraph(`Baseline check-in replies ${formatPct(report.pulseResponseRate)} of ${plural(invited, "person")} invited.`)
   }
 
   writer.heading("Reading", 14)
@@ -126,14 +126,14 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
 
   writer.heading("Who was in it", 14)
   for (const team of study.teams) {
-    const group = team.arm === "treatment" ? "First wave" : team.arm === "control" ? "Hold back" : "Left out"
-    const people = team.headcount < study.privacyFloor ? "Hidden" : plural(team.headcount, "person")
+    const group = team.arm === "treatment" ? "Gets it first" : team.arm === "control" ? "Waits" : "Left out"
+    const people = team.headcount < study.privacyFloor ? `Hidden. Fewer than ${study.privacyFloor} people.` : plural(team.headcount, "person")
     writer.bullet(`${team.name}: ${group}, ${people}`)
   }
 
   writer.heading("How this was calculated", 14)
-  writer.paragraph("The number is the first wave's change minus the held-back group's change over the same weeks. Each week counts equally. Inside a week, each team counts by the number of observations on that row. A row under the privacy floor is left out, and a week is left out when the included observations add up to less than the floor. The range is how much those weekly results bounced. It is not proof the tool caused the change.")
-  writer.paragraph(`The reading stays a description when the metric or the groups were changed after they were confirmed, when everyone got it at once, when the range still includes both no change and an improvement that would matter, or when the groups are too small to see that improvement. Groups under ${study.privacyFloor} are hidden before any of this runs.`)
+  writer.paragraph("The number is the change for Gets it first minus the change for Waits over the same weeks. Each week counts equally. Inside a week, each team counts by the number of observations on that row. A row under the privacy floor is left out, and a week is left out when the included observations add up to less than the floor. The range is how much those weekly results bounced. It is not proof the tool caused the change.")
+  writer.paragraph(`The reading stays a description when the metric or the groups were changed after they were confirmed, when everyone got it at once, when the range still includes both no change and the smallest change worth paying for, or when the groups are too small to see that change. Groups under ${study.privacyFloor} are hidden before any of this runs.`)
   if (report.power) writer.paragraph(report.power.note)
   writer.paragraph("The calculations workbook repeats every row. On its Estimate sheet, column B is a formula and column C is the number in this report. They should match.")
 

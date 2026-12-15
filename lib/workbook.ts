@@ -20,7 +20,7 @@ export async function workbookBuffer(study: Study): Promise<Uint8Array> {
     ["Privacy floor", `A team under ${calc.floor} people is left out. An outcome row with n under ${calc.floor} is left out. A week whose included n sums to under ${calc.floor} is left out.`],
     ["Inside a week", "The week mean is the sum of value × n, divided by the sum of n, for included rows in that group."],
     ["Across weeks", "Each included week counts equally. The before number is the average of the before week means. The after number is the average of the after week means."],
-    ["The change", "First wave after, minus first wave before, minus the same change in the held-back group. If everyone got it at once, only the first wave's change is shown, and it cannot be separated from other changes in the same weeks."],
+    ["The change", "Gets it first after, minus Gets it first before, minus the same change for Waits. If everyone got it at once, only the change for Gets it first is shown, and it cannot be separated from other changes in the same weeks."],
     ["The range", "A 95% interval. The spread is the sample variance of the week means (divide by weeks minus 1), combined across the four blocks of weeks. The multiplier is the t value on the Estimate sheet, from the same table the product uses. Excel's T.INV may differ by a small amount. The product uses the table."],
     ["What is not in the change", "Spend, adoption, and the short check-in do not enter the change. They are on their own sheets so a reviewer can see them."],
     ["Sheets", "Groups, Rows, Weeks, Estimate, Checks, Usage. Weeks column D and F are formulas over Rows. Estimate column B is formulas over Weeks. Estimate column C is the number the product published."],
@@ -45,7 +45,7 @@ export async function workbookBuffer(study: Study): Promise<Uint8Array> {
   rows.getColumn(8).numFmt = "0"
 
   const weeks = book.addWorksheet("Weeks")
-  weeks.addRow(["Period", "Phase", "Metric id", "First wave mean", "First wave n", "Hold back mean", "Hold back n", "Product first wave", "Product hold back"])
+  weeks.addRow(["Period", "Phase", "Metric id", "Gets it first mean", "Gets it first n", "Waits mean", "Waits n", "Product gets it first", "Product waits"])
   const ordered = [...calc.weeks].sort((a, b) => a.metricId.localeCompare(b.metricId) || a.phase.localeCompare(b.phase) || a.period.localeCompare(b.period))
   ordered.forEach((week, index) => {
     const excelRow = index + 2
@@ -54,16 +54,16 @@ export async function workbookBuffer(study: Study): Promise<Uint8Array> {
     weeks.getCell(`B${excelRow}`).value = phase
     weeks.getCell(`C${excelRow}`).value = week.metricId
     weeks.getCell(`E${excelRow}`).value = {
-      formula: `SUMPRODUCT((Rows!$A$2:$A$${LAST}=A${excelRow})*(Rows!$D$2:$D$${LAST}=C${excelRow})*(Rows!$C$2:$C$${LAST}="First wave")*(Rows!$H$2:$H$${LAST}=1)*(Rows!$G$2:$G$${LAST}))`,
+      formula: `SUMPRODUCT((Rows!$A$2:$A$${LAST}=A${excelRow})*(Rows!$D$2:$D$${LAST}=C${excelRow})*(Rows!$C$2:$C$${LAST}="Gets it first")*(Rows!$H$2:$H$${LAST}=1)*(Rows!$G$2:$G$${LAST}))`,
     }
     weeks.getCell(`D${excelRow}`).value = {
-      formula: `IF(E${excelRow}<Study!$B$7,"",IFERROR(SUMPRODUCT((Rows!$A$2:$A$${LAST}=A${excelRow})*(Rows!$D$2:$D$${LAST}=C${excelRow})*(Rows!$C$2:$C$${LAST}="First wave")*(Rows!$H$2:$H$${LAST}=1)*(Rows!$F$2:$F$${LAST})*(Rows!$G$2:$G$${LAST}))/E${excelRow},""))`,
+      formula: `IF(E${excelRow}<Study!$B$7,"",IFERROR(SUMPRODUCT((Rows!$A$2:$A$${LAST}=A${excelRow})*(Rows!$D$2:$D$${LAST}=C${excelRow})*(Rows!$C$2:$C$${LAST}="Gets it first")*(Rows!$H$2:$H$${LAST}=1)*(Rows!$F$2:$F$${LAST})*(Rows!$G$2:$G$${LAST}))/E${excelRow},""))`,
     }
     weeks.getCell(`G${excelRow}`).value = {
-      formula: `SUMPRODUCT((Rows!$A$2:$A$${LAST}=A${excelRow})*(Rows!$D$2:$D$${LAST}=C${excelRow})*(Rows!$C$2:$C$${LAST}="Hold back")*(Rows!$H$2:$H$${LAST}=1)*(Rows!$G$2:$G$${LAST}))`,
+      formula: `SUMPRODUCT((Rows!$A$2:$A$${LAST}=A${excelRow})*(Rows!$D$2:$D$${LAST}=C${excelRow})*(Rows!$C$2:$C$${LAST}="Waits")*(Rows!$H$2:$H$${LAST}=1)*(Rows!$G$2:$G$${LAST}))`,
     }
     weeks.getCell(`F${excelRow}`).value = {
-      formula: `IF(G${excelRow}<Study!$B$7,"",IFERROR(SUMPRODUCT((Rows!$A$2:$A$${LAST}=A${excelRow})*(Rows!$D$2:$D$${LAST}=C${excelRow})*(Rows!$C$2:$C$${LAST}="Hold back")*(Rows!$H$2:$H$${LAST}=1)*(Rows!$F$2:$F$${LAST})*(Rows!$G$2:$G$${LAST}))/G${excelRow},""))`,
+      formula: `IF(G${excelRow}<Study!$B$7,"",IFERROR(SUMPRODUCT((Rows!$A$2:$A$${LAST}=A${excelRow})*(Rows!$D$2:$D$${LAST}=C${excelRow})*(Rows!$C$2:$C$${LAST}="Waits")*(Rows!$H$2:$H$${LAST}=1)*(Rows!$F$2:$F$${LAST})*(Rows!$G$2:$G$${LAST}))/G${excelRow},""))`,
     }
     weeks.getCell(`H${excelRow}`).value = week.treatment
     weeks.getCell(`I${excelRow}`).value = week.control
@@ -85,21 +85,21 @@ export async function workbookBuffer(study: Study): Promise<Uint8Array> {
     const fit = primary.fit
     const spec: [string, string, number | string | null, string][] = [
       ["Metric", `"${primary.name}"`, primary.name, "The metric the recommendation uses."],
-      ["First wave, before", avg(blocks.beforeTreat, "D"), fit.preT, "Average of the before week means. Each week counts once."],
-      ["First wave, after", avg(blocks.afterTreat, "D"), fit.postT, "Average of the after week means."],
-      ["Hold back, before", avg(blocks.beforeHold, "F"), fit.preC, "Blank when everyone got it at once."],
-      ["Hold back, after", avg(blocks.afterHold, "F"), fit.postC, "Blank when everyone got it at once."],
+      ["Gets it first, before", avg(blocks.beforeTreat, "D"), fit.preT, "Average of the before week means. Each week counts once."],
+      ["Gets it first, after", avg(blocks.afterTreat, "D"), fit.postT, "Average of the after week means."],
+      ["Waits, before", avg(blocks.beforeHold, "F"), fit.preC, "Blank when everyone got it at once."],
+      ["Waits, after", avg(blocks.afterHold, "F"), fit.postC, "Blank when everyone got it at once."],
       [
         "Change",
         calc.comparison ? `(B4-B3)-(B6-B5)` : `B4-B3`,
         fit.did,
-        "First-wave change, minus the held-back change when there is one.",
+        "Change for Gets it first, minus the change for Waits when there is one.",
       ],
-      ["Weeks, first wave before", count(blocks.beforeTreat), fit.nPreT, "Count of included before weeks."],
-      ["Variance, first wave before", variance(blocks.beforeTreat, "D"), fit.varPreT, "Sample variance of those week means."],
-      ["Variance, first wave after", variance(blocks.afterTreat, "D"), fit.varPostT, ""],
-      ["Variance, hold back before", variance(blocks.beforeHold, "F"), fit.varPreC, ""],
-      ["Variance, hold back after", variance(blocks.afterHold, "F"), fit.varPostC, ""],
+      ["Weeks, Gets it first before", count(blocks.beforeTreat), fit.nPreT, "Count of included before weeks."],
+      ["Variance, Gets it first before", variance(blocks.beforeTreat, "D"), fit.varPreT, "Sample variance of those week means."],
+      ["Variance, Gets it first after", variance(blocks.afterTreat, "D"), fit.varPostT, ""],
+      ["Variance, Waits before", variance(blocks.beforeHold, "F"), fit.varPreC, ""],
+      ["Variance, Waits after", variance(blocks.afterHold, "F"), fit.varPostC, ""],
       [
         "Standard error",
         calc.comparison
@@ -165,8 +165,8 @@ export async function workbookBuffer(study: Study): Promise<Uint8Array> {
     ["Owner", study.owner],
     ["Rollout date", calc.rolloutDate],
     ["Privacy floor", calc.floor],
-    ["Improvement that would matter", calc.practicalEffectPct],
-    ["Held-back group", calc.comparison ? "Yes" : "No"],
+    ["Bar: smallest change worth paying for (%)", calc.practicalEffectPct],
+    ["Waits", calc.comparison ? "Yes" : "No"],
     ["Metrics agreed", study.metricsLocked ? study.registeredAt ?? "Yes" : "No"],
     ["Groups confirmed", study.design.locked ? study.design.lockedAt ?? "Yes" : "No"],
     ["Sample data", study.demo ? "Yes" : study.origin.outcomes === "synthetic" ? "Some outcome rows" : "No"],

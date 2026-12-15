@@ -2,7 +2,7 @@ import type { Effect, Report } from "@/lib/analysis"
 import { ChainView } from "@/components/chain-view"
 import { ChartLegend, CompareChart } from "@/components/charts"
 import { InfoButton } from "@/components/info-button"
-import { longDate } from "@/lib/dates"
+import { shortDate } from "@/lib/dates"
 import { formatChange, formatDelta, formatMoney, formatPct, formatRange, formatValue, plural, readingClass } from "@/lib/format"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Study } from "@/lib/types"
@@ -20,10 +20,10 @@ export function DecisionBanner({ report, study }: { report: Report; study: Study
           </div>
           <div className="stack" style={{ gap: "0.35rem", minWidth: "12rem" }}>
             <p className="text-sm text-muted">Decision</p>
-            <h2 className={decided ? undefined : "text-muted"}>{report.ownerDecision ? report.decisionLabel.split(" · ")[0] : "No decision yet"}</h2>
+            <h2 className={decided ? undefined : "text-muted"}>{report.ownerDecision ? report.decisionLabel : "No decision yet"}</h2>
             {report.ownerDecision && (
               <p className="text-sm text-muted">
-                {report.ownerDecision.by} on {report.ownerDecision.at.slice(0, 10)}
+                {report.ownerDecision.by} on {shortDate(report.ownerDecision.at)}
               </p>
             )}
             {report.ownerDecision?.reason && <p className="text-sm">{report.ownerDecision.reason}</p>}
@@ -123,7 +123,7 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
           </p>
           {report.spend.activeRate != null && (
             <p className="text-sm">
-              In a typical measurement week, {formatPct(report.spend.activeRate)} of the {plural(report.spend.treatmentHeadcount, "seat")} in the rollout group were used.
+              In a typical measurement week, {formatPct(report.spend.activeRate)} of the {plural(report.spend.treatmentHeadcount, "Seat")} who get it first were used.
             </p>
           )}
           {report.costs.length > 0 && (
@@ -139,7 +139,7 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
                 {report.costs.map((row) => (
                   <tr key={row.id}>
                     <td>{row.label}</td>
-                    <td className="num">{row.cost == null ? "—" : `${formatMoney(row.cost)} per ${row.unit}`}</td>
+                    <td className="num">{row.cost == null ? "No rate yet. Add it on Value." : `${formatMoney(row.cost)} per ${row.unit}`}</td>
                     <td className="text-muted">{row.includes}</td>
                   </tr>
                 ))}
@@ -185,13 +185,15 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
                 {report.segments.map((segment) => (
                   <tr key={segment.id}>
                     <td>{segment.label}</td>
-                    <td className="num">{segment.suppressed ? "Hidden" : segment.n}</td>
-                    <td className="num">{segment.suppressed ? "—" : formatValue(segment.sessionsPerUser, "score")}</td>
-                    <td className="num">{segment.suppressed ? "—" : formatPct(segment.breadth)}</td>
+                    <td className="num">{segment.suppressed ? "Hidden. Fewer than 5 people." : segment.n}</td>
+                    <td className="num">{segment.suppressed ? "Hidden. Fewer than 5 people." : formatValue(segment.sessionsPerUser, "score")}</td>
+                    <td className="num">{segment.suppressed ? "Hidden. Fewer than 5 people." : formatPct(segment.breadth)}</td>
                     <td className="num">
-                      {segment.suppressed || segment.primaryDelta == null || !primary
-                        ? "—"
-                        : formatDelta(segment.primaryDelta, primary.unit)}
+                      {segment.suppressed
+                        ? "Hidden. Fewer than 5 people."
+                        : segment.primaryDelta == null || !primary
+                          ? "No outcome change yet."
+                          : formatDelta(segment.primaryDelta, primary.unit)}
                     </td>
                   </tr>
                 ))}
@@ -201,7 +203,7 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
           <PulseTable report={report} />
           {report.pulseResponseRate != null && (
             <p className="text-sm text-muted">
-              Baseline response {formatPct(report.pulseResponseRate)} of {plural(study.pulses.find((wave) => wave.kind === "baseline")?.invited ?? 0, "person")} invited.
+              Baseline check-in replies {formatPct(report.pulseResponseRate)} of {plural(study.pulses.find((wave) => wave.kind === "baseline")?.invited ?? 0, "person")} invited.
             </p>
           )}
         </div>
@@ -246,7 +248,7 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
                 {study.teams.map((team) => (
                   <tr key={team.id}>
                     <td>{team.name}</td>
-                    <td>{team.arm === "treatment" ? "First wave" : team.arm === "control" ? "Hold back" : "Left out"}</td>
+                    <td>{team.arm === "treatment" ? "Gets it first" : team.arm === "control" ? "Waits" : "Left out"}</td>
                     <td className="num">{team.headcount < study.privacyFloor ? "Hidden" : team.headcount}</td>
                   </tr>
                 ))}
@@ -269,7 +271,7 @@ export function AfterGoLive({ report }: { report: Report }) {
       <ul className="list-disc space-y-1 pl-5 text-sm">
         {changes.map((change) => (
           <li key={`${change.at}-${change.text}`}>
-            {change.text.startsWith("Rate added") ? change.text : `${longDate(change.at)}. ${change.text}`}
+            {change.text.startsWith("Rate added") ? change.text : `${shortDate(change.at)}. ${change.text}`}
           </li>
         ))}
       </ul>
@@ -295,8 +297,8 @@ function EffectTable({ effects, mark }: { effects: Effect[]; mark: boolean }) {
               {effect.name}
               {effect.primary && <span className="pill pill-strong ml-2">Primary</span>}
             </td>
-            <td className={`num ${readingClass(effect, mark)}`}>{effect.did == null ? "—" : formatChange(effect.did, effect.unit)}</td>
-            <td className="num">{effect.ciLow == null || effect.ciHigh == null ? "—" : formatRange(effect.ciLow, effect.ciHigh, effect.unit)}</td>
+            <td className={`num ${readingClass(effect, mark)}`}>{effect.did == null ? "Not measured yet." : formatChange(effect.did, effect.unit)}</td>
+            <td className="num">{effect.ciLow == null || effect.ciHigh == null ? "No range yet." : formatRange(effect.ciLow, effect.ciHigh, effect.unit)}</td>
             <td>{readEffect(effect, mark)}</td>
           </tr>
         ))}
@@ -345,8 +347,8 @@ function PulseTable({ report }: { report: Report }) {
           <tr key={`${row.arm}-${row.construct}`}>
             <td>{row.construct}</td>
             <td>{row.arm === "treatment" ? "Rollout" : "Comparison"}</td>
-            <td className="num">{row.baseline == null ? "—" : row.baseline.toFixed(2)}</td>
-            <td className="num">{row.followup == null ? "—" : row.followup.toFixed(2)}</td>
+            <td className="num">{row.baseline == null ? "No baseline score yet." : row.baseline.toFixed(2)}</td>
+            <td className="num">{row.followup == null ? "No follow-up score yet." : row.followup.toFixed(2)}</td>
             <td className="num">{row.n}</td>
           </tr>
         ))}

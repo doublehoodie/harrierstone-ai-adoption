@@ -36,7 +36,7 @@ export function statusDetail(study: Study): string | null {
   if (week && status === "live") return week
   if (status === "ended") {
     const weeks = weekCounts(study)
-    return `${weeks.post} measurement weeks on file`
+    return `${weeks.post} measurement weeks recorded`
   }
   if (status === "ready") return "Required checklist steps are clear"
   return null

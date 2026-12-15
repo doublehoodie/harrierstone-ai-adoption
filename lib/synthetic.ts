@@ -300,7 +300,7 @@ export function fileNextDay(study: Study): string {
     writePulse(study, "followup", addDays(open.period, 1), open.replies / open.invited)
   }
   if (open.day === 1) return "Monday's seat file is in."
-  if (open.day === 2) return "The check-in went out to the first wave."
+  if (open.day === 2) return "The check-in went out to the people who get it first."
   if (open.day === 3) return "More check-in replies came in."
   return "Replies are still arriving. The outcome file has not closed the week."
 }
@@ -675,7 +675,7 @@ export function buildDemos(): Study[] {
       functionId: "engineering",
       investmentKind: "seats",
       tool: "Cursor",
-      summary: "Platform, product, and data engineering are in the first wave. Mobile, security, and reliability are held back. Ten weeks were planned. This week is still being filed.",
+      summary: "Platform, product, and data engineering get it first. Mobile, security, and reliability wait. Ten weeks were planned. This week is still being filed.",
       population: "Platform engineering",
       owner: "VP Engineering",
       rolloutDate: addDays(liveMonday, -4 * 7),
@@ -717,7 +717,7 @@ export function buildDemos(): Study[] {
       },
       ownerDecision: {
         choice: "expand",
-        reason: "Cycle time cleared the bar — expand into the waiting teams.",
+        reason: "Cycle time cleared the bar. Expand into the waiting teams.",
       },
     }),
     buildDemo({
@@ -744,7 +744,7 @@ export function buildDemos(): Study[] {
       },
       ownerDecision: {
         choice: "keep",
-        reason: "Keep running while we fix handoff quality — use never cleared the bar.",
+        reason: "Keep running while we fix handoff quality. Use never cleared the bar.",
       },
       goal: { label: "Cover agent cost within two quarters", value: 96_000 },
     }),
@@ -755,7 +755,7 @@ export function buildDemos(): Study[] {
       functionId: "hr",
       investmentKind: "seats",
       tool: "ChatGPT Enterprise",
-      summary: "A small pilot for recruiting and total rewards. People ops and learning are the comparison. The groups are small and the outcome is noisy.",
+      summary: "A small pilot for recruiting and total rewards. People ops and learning wait. The groups are small and the outcome is noisy.",
       population: "People team",
       owner: "CHRO",
       rolloutDate: endedRollout,
@@ -773,7 +773,7 @@ export function buildDemos(): Study[] {
       },
       ownerDecision: {
         choice: "extend",
-        reason: "Sample is too thin to judge — extend measurement another quarter.",
+        reason: "Sample is too thin to judge. Extend measurement another quarter.",
       },
       goal: { label: "Show time saved covers seat cost", value: 12_240 },
     }),
@@ -784,7 +784,7 @@ export function buildDemos(): Study[] {
       functionId: "sales",
       investmentKind: "seats",
       tool: "Sales writing assistant",
-      summary: "A writing assistant for East and West. Central and public sector are the comparison. The question was whether win rate moved.",
+      summary: "A writing assistant for East and West. Central and public sector wait. The question was whether win rate moved.",
       population: "Quota-carrying sales",
       owner: "VP Sales",
       rolloutDate: endedRollout,
@@ -802,7 +802,7 @@ export function buildDemos(): Study[] {
       },
       ownerDecision: {
         choice: "cut",
-        reason: "Sellers used it, but win rate never cleared the bar — cut the rollout.",
+        reason: "Sellers used it, but win rate never cleared the bar. Cut the rollout.",
       },
       goal: { label: "Lift win rate enough to cover seat cost", value: 42_120 },
     }),

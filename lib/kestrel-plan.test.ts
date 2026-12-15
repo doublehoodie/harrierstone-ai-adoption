@@ -35,5 +35,5 @@ test("a before-and-after plan stays a question", () => {
   const parsed = readGameplan({ ...COMPLETE, comparison: "before_after", questions: [] })
   assert.ok("plan" in parsed)
   assert.equal(gameplanReady(parsed.plan), false)
-  assert.match(parsed.plan.questions.join(" "), /held back/)
+  assert.match(parsed.plan.questions.join(" "), /who can wait/i)
 })

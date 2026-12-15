@@ -92,18 +92,18 @@ export function baselineGap(study: Study): string | null {
   if (baselineMode(study) === "forward") {
     if (weeks.pre >= planned) return null
     const left = planned - weeks.pre
-    return `${weeks.pre} of ${planned} baseline weeks on file, ${left} more before go-live`
+    return `${weeks.pre} of ${planned} baseline weeks recorded, ${left} more before go-live`
   }
   if (weeks.pre >= MIN_BASELINE_WEEKS) return null
-  if (weeks.pre === 0) return "No baseline weeks yet"
-  return `${weeks.pre} of ${MIN_BASELINE_WEEKS} baseline weeks on file`
+  if (weeks.pre === 0) return "No baseline weeks yet. Add them before go-live."
+  return `${weeks.pre} of ${MIN_BASELINE_WEEKS} baseline weeks recorded`
 }
 
 /** Short status for the Metrics panel when waiting on a forward baseline. */
 export function baselineCountdown(study: Study): string | null {
   if (baselineMode(study) !== "forward") return null
   const gap = baselineGap(study)
-  if (!gap) return `Baseline ready with ${weekCounts(study).pre} weeks on file`
+  if (!gap) return `Baseline ready with ${weekCounts(study).pre} weeks recorded`
   return gap
 }
 
@@ -140,7 +140,7 @@ export function rolloutWindow(study: Study): string | null {
 }
 
 function spanThroughWeek(start: string, end: string): string {
-  return `${shortDate(start)} – ${shortDate(addDays(end, 6))}`
+  return `${shortDate(start)} to ${shortDate(addDays(end, 6))}`
 }
 
 /** @deprecated Sidebar steps retired. Canvas modes replace them. Kept for any deep links. */

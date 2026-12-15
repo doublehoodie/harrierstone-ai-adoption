@@ -14,6 +14,13 @@ export function formatNumber(n: number, digits?: number): string {
   })
 }
 
+/** Axis label: the number plus its unit, except shares, scores, and dollars, which already carry one. */
+export function axisTick(n: number, unit: string): string {
+  const value = formatValue(n, unit)
+  if (!unit || unit === "share" || unit === "score" || unit === "dollars") return value
+  return `${value} ${unit}`
+}
+
 export function formatValue(n: number, unit: string): string {
   if (!Number.isFinite(n)) return "—"
   if (unit === "share") return `${(n * 100).toFixed(1)}%`

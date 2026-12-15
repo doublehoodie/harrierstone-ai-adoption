@@ -34,7 +34,7 @@ export default async function CanvasPage({
   const control = armBaseline(study, "control")
   let balance: string | null = null
   if (metric && treat != null && control != null) {
-    balance = `Before the rollout, the first wave was at ${formatValue(treat, metric.unit)} ${metric.unit === "share" ? "" : metric.unit} and the held-back group at ${formatValue(control, metric.unit)} ${metric.unit === "share" ? "" : metric.unit}.`
+    balance = `Before the rollout, Gets it first was at ${formatValue(treat, metric.unit)} ${metric.unit === "share" ? "" : metric.unit} and Waits at ${formatValue(control, metric.unit)} ${metric.unit === "share" ? "" : metric.unit}.`
   }
   const workspace = await getWorkspace()
   return (

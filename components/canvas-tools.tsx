@@ -3,8 +3,9 @@
 import { Handle, Position } from "@xyflow/react"
 import { useEffect, useRef, useState } from "react"
 import { saveInspector } from "@/app/actions"
+import { Icon } from "@/components/icon"
 import { titleSlots } from "@/lib/canvas-edit"
-import { layerLabel } from "@/lib/chain"
+import { CANVAS_MIN_H, layerLabel } from "@/lib/chain"
 import { sourceChoices, sourceValue } from "@/lib/node-source"
 import { teamSlots } from "@/lib/org"
 import type { CanvasGroup, ChainNode, Study } from "@/lib/types"
@@ -80,11 +81,13 @@ export function GroupInspector({
   group,
   pending,
   onSplit,
+  onAdd,
 }: {
   study: Study
   group: CanvasGroup
   pending: boolean
   onSplit: () => void
+  onAdd?: () => void
 }) {
   const [note, setNote] = useState<string | null>(null)
   const members = group.childIds.flatMap((id) => {
@@ -92,6 +95,7 @@ export function GroupInspector({
     return node ? [node] : []
   })
   const locked = study.design.locked
+  const addLabel = groupAddLabel(study, group.id)
 
   async function save(nodeId: string, field: string, value: string) {
     const result = await saveInspector(study.id, nodeId, field, value)
@@ -105,6 +109,11 @@ export function GroupInspector({
         <p className="font-semibold">{group.title}</p>
         <p className="text-sm text-muted">{members.length === 1 ? "1 block" : `${members.length} blocks`}</p>
       </header>
+      {addLabel && onAdd && (
+        <button type="button" className="btn" disabled={pending} onClick={onAdd}>
+          {addLabel}
+        </button>
+      )}
       {members.length >= 2 && !locked && (
         <button type="button" className="btn btn-ghost" disabled={pending} onClick={onSplit}>
           Split
@@ -232,8 +241,8 @@ export function groupAddLabel(study: Study, groupId: string): string | null {
   return null
 }
 
-export function collapsedGroupHeight(_study: Study, groupId: string): number {
-  return groupId === "group-conditions" ? 64 : 80
+export function collapsedGroupHeight(_study: Study, _groupId: string): number {
+  return CANVAS_MIN_H
 }
 
 export function GroupFrame({
@@ -244,23 +253,24 @@ export function GroupFrame({
     summary: string
     collapsed: boolean
     builtin: boolean
-    addLabel: string | null
     source: { filled: boolean; label: string } | null
     pending: boolean
     onRename: (title: string) => void
     onToggle: () => void
     onUngroup: () => void
-    onAdd: () => void
   }
 }) {
   const [title, setTitle] = useState(data.title)
+  const sourceLine =
+    !data.source || !data.source.label || data.source.label === "Connect" ? "Connect a source" : `Source: ${data.source.label}`
   return (
-    <div className="canvas-frame">
+    <div className={data.collapsed ? "canvas-frame" : "canvas-frame is-open"}>
       <Handle type="target" position={Position.Left} className="studio-handle" isConnectable={false} />
       <div className="canvas-frame-head">
         <input
           className="canvas-frame-name"
           aria-label="Group name"
+          title={data.title}
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           onBlur={() => {
@@ -271,8 +281,14 @@ export function GroupFrame({
           }}
           onPointerDown={(event) => event.stopPropagation()}
         />
-        <button type="button" aria-label={data.collapsed ? "Expand" : "Collapse"} onClick={data.onToggle}>
-          {data.collapsed ? "Expand" : "Collapse"}
+        <button
+          type="button"
+          className="canvas-frame-chevron"
+          aria-label={data.collapsed ? "Expand" : "Collapse"}
+          title={data.collapsed ? "Expand" : "Collapse"}
+          onClick={data.onToggle}
+        >
+          <Icon name={data.collapsed ? "chevron-down" : "chevron-up"} size={16} />
         </button>
         {!data.builtin && (
           <button type="button" onClick={data.onUngroup}>
@@ -282,15 +298,8 @@ export function GroupFrame({
       </div>
       <p className="canvas-frame-summary">
         <span className="canvas-frame-summary-text">{data.summary}</span>
-        {data.source?.label && <span className="canvas-frame-source-name">{data.source.label}</span>}
       </p>
-      {data.addLabel && (
-        <div className="canvas-add">
-          <button type="button" disabled={data.pending} onClick={data.onAdd}>
-            {data.addLabel}
-          </button>
-        </div>
-      )}
+      <p className="canvas-frame-source-line">{sourceLine}</p>
       <Handle type="source" position={Position.Right} className="studio-handle" isConnectable={false} />
     </div>
   )

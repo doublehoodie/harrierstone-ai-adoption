@@ -12,11 +12,11 @@ function evidenceWord(evidence: Report["chain"]["links"][number]["evidence"]): s
 function methodLines(study: Study): string[] {
   const threshold = Math.round((study.useThreshold?.share ?? 0.5) * 100)
   return [
-    `Use: who used the tool, against the pre-registered bar (${threshold}%, ${study.useThreshold?.confirmed ? "confirmed" : "not yet confirmed"}).`,
-    "Outcomes: work metrics locked before go-live, read against a comparison group when one exists.",
+    `Use: who used the tool, against the use target (${threshold}%, ${study.useThreshold?.confirmed ? "confirmed" : "not yet confirmed"}).`,
+    "Outcomes: work metrics locked before go-live, read against the group that waits when one exists.",
     "Value: already in dollars, converted with a named rate, or left as cost per outcome.",
     "Conditions and Experience explain the result. Outcomes decide it.",
-    "The verdict names where the chain broke: a use gap, an outcome gap, or a value gap. Otherwise the chain holds.",
+    "The decision names where the chain broke: a use gap, an outcome gap, or a value gap. Otherwise the chain holds.",
     "The PDF and the calculations workbook repeat the same estimate. On the Estimate sheet, column B is a formula and column C is the published number.",
   ]
 }
@@ -53,7 +53,7 @@ export function ChainView({ study, report }: { study: Study; report: Report }) {
           <span className="font-semibold">{report.chain.label}.</span> {report.chain.detail}
         </p>
       ) : (
-        <p className="text-sm text-muted">No verdict yet</p>
+        <p className="text-sm text-muted">No decision yet. It appears when the chain is in place.</p>
       )}
       {report.chain.valueLine && <p className="text-sm">{report.chain.valueLine}</p>}
       {report.chain.links.length > 0 && (

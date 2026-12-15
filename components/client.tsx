@@ -228,7 +228,7 @@ const ROLLOUT_LABEL = {
   before_after: "Everyone at once",
 } as const
 
-const ARM_LABEL = { treatment: "First wave", control: "Hold back", unassigned: "Left out" } as const
+const ARM_LABEL = { treatment: "Gets it first", control: "Waits", unassigned: "Left out" } as const
 
 export function SetupForm({ study }: { study: Study }) {
   const [state, action, pending] = useActionState(updateSetup, empty)
@@ -244,7 +244,7 @@ export function SetupForm({ study }: { study: Study }) {
           { label: "Function", value: FUNCTION_LABEL[study.functionId] },
           { label: "Investment", value: study.investmentKind },
           { label: "Question", value: questionLabel(study.question) },
-          { label: "What is being rolled out", value: study.summary || "Not set" },
+          { label: "What is being rolled out", value: study.summary || "No description yet. Add it in study settings." },
           { label: "Privacy floor", value: String(study.privacyFloor) },
         ]}
       />
@@ -340,7 +340,7 @@ function StudyFields({
       </div>
       <label className="field">
         <span>What is being rolled out</span>
-        <textarea className="input" name="summary" defaultValue={study?.summary ?? ""} placeholder="Who gets it, who is held back, and which number this study will read." />
+        <textarea className="input" name="summary" defaultValue={study?.summary ?? ""} placeholder="Who gets it first, who waits, and which number this study will read." />
       </label>
     </>
   )
@@ -353,7 +353,7 @@ export function RolesPanel({ study, occupations }: { study: Study; occupations: 
   if (study.design.locked) {
     return (
       <div className="stack">
-        {roles.length === 0 && <p className="text-sm text-muted">No roles on file</p>}
+        {roles.length === 0 && <p className="text-sm text-muted">No roles yet. Add titles on the group.</p>}
         {roles.map((role) => (
           <p key={role.id}>
             <strong>{role.title}</strong>
@@ -489,7 +489,7 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
       ))}
       <div className="card stack">
             <h3 className="font-semibold">{locked ? "Add an outcome" : "Add a template metric"}</h3>
-            {locked && <p className="text-sm text-muted">Added after go-live. Not used for the verdict.</p>}
+            {locked && <p className="text-sm text-muted">Added after go-live. Not used for the decision.</p>}
             {templates.map((template) => {
               const available = template.metrics.filter((metric) => !selected.has(metric.id))
               if (available.length === 0) return null
@@ -536,7 +536,7 @@ export function OutcomesPanel({ study, templates }: { study: Study; templates: T
               Add metric
             </button>
           </form>
-          {!locked && <p className="form-note">The verdict reads the primary metric on this list.</p>}
+          {!locked && <p className="form-note">The decision reads the primary metric on this list.</p>}
       <Status error={error} warnings={warnings} />
     </div>
   )
@@ -557,9 +557,9 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
           <h3 className="font-semibold">Baseline</h3>
           <FactList
             rows={[
-              { label: "Plan", value: mode === "forward" ? "Capture weeks forward before go-live" : "Past weeks on file" },
+              { label: "Plan", value: mode === "forward" ? "Capture weeks forward before go-live" : "Past weeks already recorded" },
               { label: "Baseline weeks", value: String(planned) },
-              { label: "Weeks on file", value: String(weeks.pre) },
+              { label: "Measurement weeks", value: String(weeks.post) },
             ]}
           />
         </div>
@@ -573,13 +573,13 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
               `Default: ${DEFAULT_BASELINE_WEEKS} weeks.`,
               `Minimum: ${MIN_BASELINE_WEEKS}, because the estimate needs ${MIN_BASELINE_WEEKS} weeks.`,
               `Under ${DEFAULT_BASELINE_WEEKS} is allowed and flagged on the checklist and in the power check.`,
-              "Forward capture: go-live waits until the planned weeks are on file.",
+              "Forward capture: go-live waits until the planned weeks are recorded.",
             ]}
           />
         </div>
         <input type="hidden" name="id" value={study.id} />
         <label className="field">
-          <span>Are past weeks on file?</span>
+          <span>Are past weeks already recorded?</span>
           <select className="input" name="baselineMode" defaultValue={mode} disabled={study.design.locked}>
             <option value="past">Yes, upload or connect history</option>
             <option value="forward">No, capture weeks forward before go-live</option>
@@ -600,7 +600,7 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
         {countdown && mode === "forward" && <p className="text-sm">{countdown}</p>}
         {mode === "past" && (
           <p className="text-sm text-muted">
-            {weeks.pre > 0 ? `${weeks.pre} weeks before ${shortDate(study.design.rolloutDate)} on file` : "No baseline weeks yet"}
+            {weeks.pre > 0 ? `${weeks.pre} weeks before ${shortDate(study.design.rolloutDate)} are recorded` : "No baseline weeks yet. Add them before go-live."}
           </p>
         )}
         {shortFlag && <p className="text-sm">{shortFlag}</p>}
@@ -643,7 +643,7 @@ export function BaselinePanel({ study, connections }: { study: Study; connection
             label="Check-in items"
             lines={[
               "Six fixed items: quality, effectiveness, cognitive load, autonomy, usefulness, and confidence.",
-              "Experience explains the verdict. Outcomes decide it.",
+              "Experience explains the decision. Outcomes decide it.",
             ]}
           />
         </div>
@@ -706,10 +706,10 @@ export function DesignPanel({
             { label: "How it rolls out", value: ROLLOUT_LABEL[study.design.type] },
             { label: "Go-live date", value: shortDate(study.design.rolloutDate) },
             { label: "Planned measurement weeks", value: String(study.design.plannedPostWeeks) },
-            { label: "Use bar", value: `${Math.round(study.useThreshold.share * 100)}%` },
+            { label: "Use target", value: `${Math.round(study.useThreshold.share * 100)}%` },
             {
               label: "Groups",
-              value: study.teams.map((team) => `${team.name} (${ARM_LABEL[team.arm]}, ${team.headcount})`).join(", ") || "None",
+              value: study.teams.map((team) => `${team.name} (${ARM_LABEL[team.arm]}, ${team.headcount})`).join(", ") || "No groups yet. Add a team on the canvas.",
             },
           ]}
         />
@@ -740,15 +740,15 @@ export function DesignPanel({
           </div>
           <label className="row text-sm">
             <input type="checkbox" name="expandIntoControl" defaultChecked={study.design.expandIntoControl} />
-            The held-back group can receive this later.
+            The group that waits can get it later.
           </label>
           <div className="row" style={{ alignItems: "center", flexWrap: "nowrap" }}>
             <label className="field" style={{ flex: 1 }}>
-              <span>Use threshold, %</span>
+              <span>Use target, %</span>
               <input className="input" name="useShare" type="number" min={1} max={100} step={1} defaultValue={Math.round(study.useThreshold.share * 100)} />
             </label>
             <InfoButton
-              label="Use threshold"
+              label="Use target"
               lines={[
                 "HarrierStone default is 50%: at least half of the people who got the tool use it in a typical week.",
                 "For an agent: the agent handles at least half of the eligible work items.",
@@ -769,9 +769,9 @@ export function DesignPanel({
           </label>
           <label className="row text-sm">
             <input type="checkbox" name="useConfirmed" defaultChecked={study.useThreshold.confirmed} />
-            I confirm this use threshold.
+            I confirm this use target.
           </label>
-          {!study.useThreshold.confirmed && <p className="text-sm">Not confirmed</p>}
+          {!study.useThreshold.confirmed && <p className="text-sm">Not confirmed yet. Confirm the use target before go-live.</p>}
           {state && !state.ok && <p className="form-error">{state.error}</p>}
           <button className="btn btn-ghost" disabled={formPending} type="submit">
             Save
@@ -827,7 +827,7 @@ function ArmButton({
   disabled: boolean
   run: (work: () => Promise<ActionResult | void>) => void
 }) {
-  const label = arm === "treatment" ? "First wave" : arm === "control" ? "Hold back" : "Leave out"
+  const label = arm === "treatment" ? "Gets it first" : arm === "control" ? "Waits" : "Leave out"
   const on = current === arm
   return (
     <button type="button" className={on ? "btn" : "btn btn-ghost"} disabled={disabled} aria-pressed={on} onClick={() => run(() => setArm(studyId, teamId, arm))}>
@@ -958,7 +958,7 @@ export function ConditionsPanel({ study }: { study: Study }) {
             <div className="row">
               {(["yes", "no", "unset"] as const).map((value) => {
                 const active = value === "yes" ? met === true : value === "no" ? met === false : met == null
-                const label = value === "yes" ? "In place" : value === "no" ? "Missing" : "Not set"
+                const label = value === "yes" ? "In place" : value === "no" ? "Missing" : "No answer yet. Choose yes or no."
                 return (
                   <button
                     key={value}

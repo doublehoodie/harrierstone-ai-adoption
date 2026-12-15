@@ -40,18 +40,18 @@ export default async function NewStudyPage({ searchParams }: { searchParams: Pro
               </div>
             ) : null}
             <div>
-              <dt>First wave</dt>
-              <dd>{firstNames.join(", ") || "None"}</dd>
+              <dt>Gets it first</dt>
+              <dd>{firstNames.join(", ") || "No groups yet. Add a team on the canvas."}</dd>
             </div>
             <div>
-              <dt>Held back</dt>
-              <dd>{waitingNames.join(", ") || "None"}</dd>
+              <dt>Waits</dt>
+              <dd>{waitingNames.join(", ") || "No one waits. Everyone gets it at once."}</dd>
             </div>
           </dl>
           <p className="text-sm text-muted">
             {streams.length > 0
               ? `Baseline stream: ${streams.map((item) => item.name).join(", ")}. Matching weeks attach for both groups.`
-              : "Baseline stream: none yet"}
+              : "No baseline stream yet. Add one on Baseline."}
           </p>
         </div>
       )}

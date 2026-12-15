@@ -268,17 +268,17 @@ function WorkspaceInner({
                 <div>
                   <p className="kicker">What locks</p>
                   <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-                    <li>Groups and who waits: {study.teams.map((team) => `${team.name} (${team.arm === "treatment" ? "first wave" : team.arm === "control" ? "waits" : "left out"})`).join(", ") || "none"}</li>
+                    <li>Groups and who waits: {study.teams.map((team) => `${team.name} (${team.arm === "treatment" ? "gets it first" : team.arm === "control" ? "waits" : "left out"})`).join(", ") || "No groups yet. Add a team on the canvas."}</li>
                     <li>
                       Agreed metrics and the primary metric:{" "}
                       {study.metrics.filter((metric) => !metric.addedAfterGoLive).map((metric) => (metric.id === study.primaryMetricId ? `${metric.name} (primary)` : metric.name)).join(", ") || "none"}
                     </li>
                     <li>
-                      Each use bar:{" "}
+                      Each use target:{" "}
                       {study.graph.nodes.filter((node) => node.kind === "use").map((node) => `${node.title} ${Math.round((node.threshold?.share ?? study.useThreshold.share) * 100)}%`).join(", ") || `${Math.round(study.useThreshold.share * 100)}%`}
                     </li>
                     <li>
-                      The baseline window: {study.design.baselineMode === "forward" ? "capture forward" : "past weeks on file"}, {study.design.plannedBaselineWeeks} weeks
+                      The baseline window: {study.design.baselineMode === "forward" ? "capture forward" : "past weeks already recorded"}, {study.design.plannedBaselineWeeks} weeks
                     </li>
                     <li>The go-live date: {longDate(study.design.rolloutDate)}</li>
                     <li>The links: {study.graph.edges.length} on the chain</li>
@@ -292,7 +292,7 @@ function WorkspaceInner({
                     <li>Condition answers</li>
                     <li>Value rates</li>
                     <li>Employee check-in sends</li>
-                    <li>New outcomes, labeled Added after go-live, not used for the verdict</li>
+                    <li>New outcomes, labeled Added after go-live, not used for the decision</li>
                   </ul>
                 </div>
                 {error && <p className="form-error">{error}</p>}

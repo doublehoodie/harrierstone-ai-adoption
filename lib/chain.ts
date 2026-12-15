@@ -2,11 +2,11 @@ import { rateBlocksChain } from "./cost-value"
 import type { ChainEdge, ChainNode, InvestmentKind, Study, StudyGraph, UseThreshold } from "./types"
 
 /** Lowercase lead for mid-sentence use. Prefer modelHeading() when it starts a sentence or heading. */
-export const MODEL_NAME = "the HarrierStone model"
+export const MODEL_NAME = "the Quarry model"
 
 /** Capitalized for the start of a sentence or heading. */
 export function modelHeading(): string {
-  return "The HarrierStone model"
+  return "The Quarry model"
 }
 
 /** How a use node reads in a sentence. Node titles name the team only; the agent node names itself. */
@@ -82,28 +82,28 @@ const KIND_NAME: Record<ChainNode["kind"], string> = {
   comparison: "a comparison",
 }
 
-/** Card sizes the canvas draws. Every x, y, width, and height is a multiple of 8. */
-export const CANVAS_W = 112
-export const CANVAS_H = 80
-export const CANVAS_ABOVE_H = 64
-const NODE_W = CANVAS_W
-const NODE_H = CANVAS_H
-const EXP_H = CANVAS_ABOVE_H
-const GROUP_W = CANVAS_W
-const GROUP_MAIN_H = CANVAS_H
-const COL = NODE_W + 32
+/** Card sizes the canvas draws. Columns are 264px frames plus a 120px connector gap. */
+export const CANVAS_W = 240
+/** Title, status, and source fit inside the padding. */
+export const CANVAS_MIN_H = 88
+export const CANVAS_H = CANVAS_MIN_H
+export const CANVAS_ABOVE_H = CANVAS_MIN_H
+export const FRAME_W = 264
+export const FRAME_PAD = 12
+export const FRAME_HEADER = 40
+export const CHILD_GAP = 12
+export const STACK_GAP = 48
+const COL = FRAME_W + 120
 const X0 = 16
-const ROW = 112
-const TOP = 40
-const ABOVE_GAP = 32
-const WAITS_GAP = 32
+const ROW = CANVAS_MIN_H + STACK_GAP
 
-/** Experience and Conditions share the row above. Waits sits 32px under Gets it first. */
-const ABOVE_TOP = TOP
-const MAIN_TOP = ABOVE_TOP + CANVAS_ABOVE_H + ABOVE_GAP
-const WAITS_TOP = MAIN_TOP + GROUP_MAIN_H + WAITS_GAP
+/** Experience over Investment, Conditions over People. Main row at y 200. */
+export const ABOVE_TOP = 0
+export const MAIN_TOP = 200
+/** Default Waits y when Gets it first is collapsed at MAIN_TOP. */
+export const WAITS_TOP = MAIN_TOP + CANVAS_MIN_H + STACK_GAP
 
-/** Columns left to right: Investment, Gets it first, Use, Outcomes, Value, Decision. */
+/** Columns left to right: Investment, People, Use, Outcomes, Value, Decision. */
 export const LAYER_X: Record<ChainNode["kind"], number> = {
   investment: X0,
   people: X0 + COL,
@@ -116,10 +116,51 @@ export const LAYER_X: Record<ChainNode["kind"], number> = {
   comparison: X0,
 }
 
+export function collapsedBlockHeight(): number {
+  return CANVAS_MIN_H
+}
+
+export function expandedGroupSize(memberCount: number): { width: number; height: number } {
+  const n = Math.max(0, memberCount)
+  const body = n === 0 ? 0 : n * CANVAS_MIN_H + Math.max(0, n - 1) * CHILD_GAP
+  const summary = 16 + 4 + 16
+  return {
+    width: FRAME_W,
+    height: FRAME_PAD + FRAME_HEADER + summary + (n > 0 ? CHILD_GAP : 0) + body + FRAME_PAD,
+  }
+}
+
+function shiftGroup(graph: StudyGraph, groupId: string, dy: number): void {
+  if (dy === 0) return
+  const group = graph.groups?.find((item) => item.id === groupId)
+  if (!group) return
+  group.y += dy
+  for (const id of group.childIds) {
+    const node = graph.nodes.find((item) => item.id === id)
+    if (node?.y != null) node.y += dy
+  }
+}
+
+/** Keep the people column stacked: Conditions, Gets it first, then Waits. */
+export function placeWaitsUnderFirst(graph: StudyGraph): void {
+  const conditions = graph.groups?.find((group) => group.id === "group-conditions")
+  const first = graph.groups?.find((group) => group.id === "group-gets-it-first")
+  const waits = graph.groups?.find((group) => group.id === "group-waits")
+  if (conditions && first) {
+    const conditionsH = conditions.collapsed ? CANVAS_MIN_H : conditions.height
+    const nextFirst = Math.max(MAIN_TOP, conditions.y + conditionsH + STACK_GAP)
+    shiftGroup(graph, first.id, nextFirst - first.y)
+  }
+  if (!first || !waits) return
+  const firstH = first.collapsed ? CANVAS_MIN_H : first.height
+  const nextWaits = first.y + firstH + STACK_GAP
+  shiftGroup(graph, waits.id, nextWaits - waits.y)
+}
+
 export function layerLabel(kind: ChainNode["kind"]): string {
   if (kind === "outcome") return "Outcomes"
   if (kind === "condition") return "Condition"
-  if (kind === "comparison") return "Comparison"
+  if (kind === "comparison") return "Waits"
   return KIND_NAME[kind]
 }
 
@@ -159,17 +200,17 @@ export function link(
   }
   if (from.kind === "investment" && to.kind === "people") {
     if (to.arm === "unassigned") {
-      return { error: "Assign this group to the first wave or the hold-back before linking it to the investment." }
+      return { error: "Assign this group to Gets it first or Waits before linking it to the investment." }
     }
     if (to.arm === "control" && to.worker !== "agent") {
-      return { error: "Held-back groups connect to the outcomes they are compared on, not to the investment. In a staggered design, link them when their later date arrives." }
+      return { error: "Groups that wait connect to the outcomes they are compared on, not to the investment. In a staggered design, link them when their later date arrives." }
     }
   }
   if (from.kind === "people" && to.kind === "use" && from.arm === "control" && from.worker !== "agent") {
-    return { error: "Held-back groups do not have a use of the tool. Link them to the outcomes they are compared on." }
+    return { error: "Groups that wait do not have a use of the tool. Link them to the outcomes they are compared on." }
   }
   if (from.kind === "people" && to.kind === "outcome" && (from.arm === "treatment" || from.worker === "agent")) {
-    return { error: "Rollout groups connect through Use, not straight to Outcomes." }
+    return { error: "Groups that get it first connect through Use, not straight to Outcomes." }
   }
   if (graph.edges.some((edge) => edge.from === fromId && edge.to === toId)) {
     return { error: "That link is already on the chain." }
@@ -223,7 +264,7 @@ export function layoutGraph(nodes: ChainNode[]): ChainNode[] {
   }
   treatment.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: MAIN_TOP + index * ROW }))
   control.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: WAITS_TOP + index * ROW }))
-  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: WAITS_TOP + 160 + index * ROW }))
+  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: WAITS_TOP + ROW + index * ROW }))
   uses.forEach((item, index) => placed.set(item.id, { x: LAYER_X.use, y: MAIN_TOP + index * ROW }))
   outcomes.forEach((item, index) => placed.set(item.id, { x: LAYER_X.outcome, y: MAIN_TOP + index * ROW }))
   values.forEach((item, index) => placed.set(item.id, { x: LAYER_X.value, y: MAIN_TOP + index * ROW }))
@@ -231,10 +272,10 @@ export function layoutGraph(nodes: ChainNode[]): ChainNode[] {
     placed.set(item.id, { x: LAYER_X.verdict, y: MAIN_TOP })
   }
   conditions.forEach((item, index) => placed.set(item.id, { x: LAYER_X.condition, y: ABOVE_TOP + index * ROW }))
-  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience, y: ABOVE_TOP + index * (EXP_H + 16) }))
+  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience, y: ABOVE_TOP + index * ROW }))
 
   return nodes.map((item) => {
-    const spot = placed.get(item.id) ?? { x: LAYER_X[item.kind], y: 180 }
+    const spot = placed.get(item.id) ?? { x: LAYER_X[item.kind], y: MAIN_TOP }
     return { ...item, x: item.x ?? spot.x, y: item.y ?? spot.y }
   })
 }
@@ -242,6 +283,129 @@ export function layoutGraph(nodes: ChainNode[]): ChainNode[] {
 /** Force positions into lanes (Tidy up). */
 export function tidyLayout(nodes: ChainNode[]): ChainNode[] {
   return layoutGraph(nodes.map((item) => ({ ...item, x: undefined, y: undefined })))
+}
+
+/** Restore template places. Keeps which groups are expanded. Blocks do not overlap. */
+export function tidyCanvasLayout(graph: StudyGraph): void {
+  const groups = [...(graph.groups ?? [])]
+  for (const group of groups) {
+    if (!isBuiltinGroup(group)) group.childIds = []
+  }
+  for (const spec of DEFAULT_GROUPS) {
+    const group = groups.find((item) => item.id === spec.id)
+    if (!group) continue
+    const collapsed = group.collapsed !== false
+    group.childIds = graph.nodes.filter((node) => slotFor(node) === spec.id).map((node) => node.id)
+    group.x = spec.x
+    group.y = spec.y
+    group.builtin = true
+    group.kind = spec.kind
+    group.title = spec.title
+    group.collapsed = collapsed
+    group.width = collapsed ? CANVAS_W : FRAME_W
+    group.height = collapsed ? CANVAS_MIN_H : expandedGroupSize(group.childIds.length).height
+  }
+  graph.groups = groups.filter((group) => isBuiltinGroup(group) || group.childIds.length > 0)
+  for (const node of graph.nodes) {
+    node.x = undefined
+    node.y = undefined
+  }
+  graph.nodes = layoutGraph(graph.nodes)
+  for (const group of graph.groups ?? []) {
+    if (group.collapsed) {
+      group.width = CANVAS_W
+      group.height = CANVAS_MIN_H
+      continue
+    }
+    stackGroupMembers(graph, group.id)
+  }
+  placeWaitsUnderFirst(graph)
+  separateOverlaps(graph)
+}
+
+/** Push blocks in the same column down until none overlap and the gap is 48px. */
+export function separateOverlaps(graph: StudyGraph): void {
+  const hidden = new Set<string>()
+  const inside = new Set<string>()
+  for (const group of graph.groups ?? []) {
+    for (const id of group.childIds) {
+      if (group.collapsed) hidden.add(id)
+      else inside.add(id)
+    }
+  }
+  for (let pass = 0; pass < 24; pass += 1) {
+    const boxes = topBoxes(graph, hidden, inside)
+    boxes.sort((a, b) => a.y - b.y || a.x - b.x)
+    let moved = false
+    for (let i = 0; i < boxes.length && !moved; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i]
+        const b = boxes[j]
+        if (a.x >= b.x + b.w || a.x + a.w <= b.x) continue
+        const gap = b.y - (a.y + a.h)
+        if (gap >= STACK_GAP) continue
+        shiftBox(graph, b.id, b.kind, STACK_GAP - gap)
+        moved = true
+        break
+      }
+    }
+    if (!moved) break
+  }
+}
+
+function topBoxes(graph: StudyGraph, hidden: Set<string>, inside: Set<string>): { id: string; kind: "group" | "node"; x: number; y: number; w: number; h: number }[] {
+  const boxes = (graph.groups ?? []).map((group) => ({
+    id: group.id,
+    kind: "group" as const,
+    x: group.x,
+    y: group.y,
+    w: group.collapsed ? CANVAS_W : group.width || FRAME_W,
+    h: group.collapsed ? CANVAS_MIN_H : group.height || CANVAS_MIN_H,
+  }))
+  for (const node of graph.nodes) {
+    if (hidden.has(node.id) || inside.has(node.id)) continue
+    boxes.push({
+      id: node.id,
+      kind: "node",
+      x: node.x ?? 0,
+      y: node.y ?? 0,
+      w: CANVAS_W,
+      h: CANVAS_MIN_H,
+    })
+  }
+  return boxes
+}
+
+function shiftBox(graph: StudyGraph, id: string, kind: "group" | "node", dy: number): void {
+  if (kind === "node") {
+    const node = graph.nodes.find((item) => item.id === id)
+    if (node) node.y = (node.y ?? 0) + dy
+    return
+  }
+  const group = graph.groups?.find((item) => item.id === id)
+  if (!group) return
+  group.y += dy
+  for (const childId of group.childIds) {
+    const node = graph.nodes.find((item) => item.id === childId)
+    if (node?.y != null) node.y += dy
+  }
+}
+
+/** Place members inside an open group frame. Clears any free-canvas positions. */
+export function stackGroupMembers(graph: StudyGraph, groupId: string): void {
+  const group = graph.groups?.find((item) => item.id === groupId)
+  if (!group || group.collapsed) return
+  const members = group.childIds.flatMap((id) => {
+    const node = graph.nodes.find((item) => item.id === id)
+    return node ? [node] : []
+  })
+  const size = expandedGroupSize(members.length)
+  group.width = size.width
+  group.height = size.height
+  members.forEach((node, index) => {
+    node.x = group.x + FRAME_PAD
+    node.y = group.y + FRAME_PAD + FRAME_HEADER + index * (CANVAS_MIN_H + CHILD_GAP)
+  })
 }
 
 export function graphForStudy(study: Study): StudyGraph {
@@ -328,7 +492,7 @@ export function graphForStudy(study: Study): StudyGraph {
       node({
         id: `value-${metric.id}`,
         kind: "value",
-        title: "Not converted to money",
+        title: metric.name,
         metricId: metric.id,
         conversion: { kind: "none" },
         joinsValueTotal: false,
@@ -406,10 +570,10 @@ export function refreshGraph(study: Study): void {
         if (item.kind === "value" && oldValue && item.metricId === study.primaryMetricId) {
           return {
             ...item,
-            x: item.x,
-            y: item.y,
+            x: oldValue.x ?? item.x,
+            y: oldValue.y ?? item.y,
             conversion: oldValue.conversion ?? item.conversion,
-            title: oldValue.conversion ? oldValue.title : item.title,
+            title: oldValue.conversion && oldValue.conversion.kind !== "none" ? oldValue.title : item.title,
             joinsValueTotal: oldValue.joinsValueTotal ?? false,
           }
         }
@@ -417,8 +581,8 @@ export function refreshGraph(study: Study): void {
       }
       return {
         ...item,
-        x: item.x,
-        y: item.y,
+        x: was.x ?? item.x,
+        y: was.y ?? item.y,
         met: item.kind === "condition" ? (was.met ?? item.met) : item.met,
         marks: item.kind === "condition" ? (was.marks ?? item.marks) : item.marks,
         ratings: item.kind === "condition" ? (was.ratings ?? item.ratings) : item.ratings,
@@ -437,7 +601,12 @@ export function refreshGraph(study: Study): void {
         costLines: was.costLines ?? item.costLines,
         channel: was.channel ?? item.channel,
         conversion: item.kind === "value" ? (was.conversion ?? item.conversion) : item.conversion,
-        title: item.kind === "value" && was.conversion ? was.title : item.title,
+        title:
+          item.kind === "value"
+            ? was.conversion && was.conversion.kind !== "none"
+              ? was.title
+              : item.title
+            : item.title,
         threshold:
           item.kind === "use"
             ? was.threshold &&
@@ -457,6 +626,8 @@ export function refreshGraph(study: Study): void {
   if (study.showConditions === false) {
     next.groups = (next.groups ?? []).filter((group) => group.id !== "group-conditions")
   }
+  const fresh = !previous || previous.nodes.length === 0
+  if (fresh) tidyCanvasLayout(next)
   dropRemovedLinks(study, next)
   study.graph = next
 }
@@ -489,16 +660,16 @@ export function validateChain(
   if (!graph?.nodes) return ["Build the chain on the canvas."]
   const missing: string[] = []
   const uses = graph.nodes.filter((item) => item.kind === "use")
-  if (uses.length === 0) missing.push("Add Use for each rollout group.")
+  if (uses.length === 0) missing.push("Add Use for each group that gets it first.")
   for (const use of uses) {
     if (!use.threshold) {
-      missing.push(`Set a use threshold on ${use.title}.`)
+      missing.push(`Set a use target on ${use.title}.`)
     } else if (!use.threshold.confirmed) {
-      missing.push(`Confirm the use threshold on ${use.title}.`)
+      missing.push(`Confirm the use target on ${use.title}.`)
     } else if (use.threshold.share <= 0 || use.threshold.share > 1) {
-      missing.push(`The use threshold on ${use.title} has to be above 0% and no more than 100%.`)
+      missing.push(`The use target on ${use.title} has to be above 0% and no more than 100%.`)
     } else if (Math.abs(use.threshold.share - 0.5) > 0.2 && !use.thresholdReason?.trim()) {
-      missing.push(`Give a one-line reason for the use threshold on ${use.title}.`)
+      missing.push(`Give a one-line reason for the use target on ${use.title}.`)
     }
   }
 
@@ -552,13 +723,13 @@ export function validateChain(
   return missing
 }
 
-const DEFAULT_GROUPS: { id: string; title: string; kind: ChainNode["kind"]; x: number; y: number; height: number }[] = [
-  { id: "group-gets-it-first", title: "Gets it first", kind: "people", x: LAYER_X.people, y: MAIN_TOP, height: GROUP_MAIN_H },
-  { id: "group-waits", title: "Waits", kind: "people", x: LAYER_X.people, y: WAITS_TOP, height: GROUP_MAIN_H },
-  { id: "group-use", title: "Use", kind: "use", x: LAYER_X.use, y: MAIN_TOP, height: GROUP_MAIN_H },
-  { id: "group-outcomes", title: "Outcomes", kind: "outcome", x: LAYER_X.outcome, y: MAIN_TOP, height: GROUP_MAIN_H },
-  { id: "group-value", title: "Value", kind: "value", x: LAYER_X.value, y: MAIN_TOP, height: GROUP_MAIN_H },
-  { id: "group-conditions", title: "Conditions", kind: "condition", x: LAYER_X.condition, y: ABOVE_TOP, height: CANVAS_ABOVE_H },
+const DEFAULT_GROUPS: { id: string; title: string; kind: ChainNode["kind"]; x: number; y: number }[] = [
+  { id: "group-gets-it-first", title: "Gets it first", kind: "people", x: LAYER_X.people, y: MAIN_TOP },
+  { id: "group-waits", title: "Waits", kind: "people", x: LAYER_X.people, y: WAITS_TOP },
+  { id: "group-use", title: "Use", kind: "use", x: LAYER_X.use, y: MAIN_TOP },
+  { id: "group-outcomes", title: "Outcomes", kind: "outcome", x: LAYER_X.outcome, y: MAIN_TOP },
+  { id: "group-value", title: "Value", kind: "value", x: LAYER_X.value, y: MAIN_TOP },
+  { id: "group-conditions", title: "Conditions", kind: "condition", x: LAYER_X.condition, y: ABOVE_TOP },
 ]
 
 const DEFAULT_IDS = new Set(DEFAULT_GROUPS.map((group) => group.id))
@@ -594,8 +765,8 @@ export function ensureDefaultGroups(graph: StudyGraph, knownIds?: Set<string>): 
       collapsed: true,
       x: spec.x,
       y: spec.y,
-      width: GROUP_W,
-      height: spec.height,
+      width: CANVAS_W,
+      height: CANVAS_MIN_H,
       childIds: [],
       kind: spec.kind,
       builtin: true,
@@ -617,10 +788,12 @@ export function ensureDefaultGroups(graph: StudyGraph, knownIds?: Set<string>): 
     group.builtin = true
     group.kind = spec.kind
     group.title = spec.title
-    group.x = spec.x
-    group.y = spec.y
-    group.width = GROUP_W
-    group.height = spec.height
+    if (group.x == null || group.y == null) {
+      group.x = spec.x
+      group.y = spec.y
+    }
+    if (!group.width) group.width = group.collapsed ? CANVAS_W : FRAME_W
+    if (!group.height) group.height = group.collapsed ? CANVAS_MIN_H : expandedGroupSize(group.childIds.length).height
     const kept = group.childIds.filter((id) => {
       if (!live.has(id) || claimed.has(id)) return false
       const node = graph.nodes.find((item) => item.id === id)
@@ -647,28 +820,28 @@ export function groupSummary(study: Study, group: { kind?: ChainNode["kind"]; ch
   const count = nodes.length
   if (group.kind === "people") {
     const people = nodes.filter((node) => node.worker !== "agent")
-    if (people.length === 0) return "No teams yet"
+    if (people.length === 0) return "No teams yet. Add a team in Details."
     const head = people.reduce((sum, node) => sum + (node.headcount ?? 0), 0)
     return `${people.length} ${people.length === 1 ? "team" : "teams"}, ${head} people`
   }
   if (group.kind === "outcome") {
-    if (count === 0) return "No outcomes yet"
+    if (count === 0) return "No outcomes yet. Add one in Details."
     const main = nodes.filter((node) => node.primary || node.metricId === study.primaryMetricId).length
     return `${count} ${count === 1 ? "outcome" : "outcomes"}, ${main} main`
   }
   if (group.kind === "use") {
-    if (count === 0) return "No teams yet"
+    if (count === 0) return "No teams yet. Add a team in Details."
     return `${count} ${count === 1 ? "team" : "teams"}`
   }
   if (group.kind === "value") {
-    if (count === 0) return "No values yet"
+    if (count === 0) return "No values yet. Add an outcome in Details."
     return `${count} ${count === 1 ? "value" : "values"}`
   }
   if (group.kind === "condition") {
-    if (count === 0) return "No checks yet"
+    if (count === 0) return "No checks yet. Turn Conditions on in study settings."
     return `${count} ${count === 1 ? "check" : "checks"}`
   }
-  if (count === 0) return "Empty"
+  if (count === 0) return "Nothing in this group yet."
   return `${count} ${count === 1 ? "block" : "blocks"}`
 }
 
@@ -787,9 +960,9 @@ export type CanvasFace = "start" | "people" | "metrics" | "results"
 
 export const CANVAS_FACES: { face: CanvasFace; label: string; hint: string }[] = [
   { face: "start", label: "Investment", hint: "Tool, cost, and how it rolls out" },
-  { face: "people", label: "People", hint: "Groups and the use bar" },
+  { face: "people", label: "People", hint: "Groups and the use target" },
   { face: "metrics", label: "Outcomes", hint: "What number this rollout should move" },
-  { face: "results", label: "Value", hint: "Value and the verdict" },
+  { face: "results", label: "Value", hint: "Value and the decision" },
 ]
 
 export function faceOf(kind: ChainNode["kind"]): CanvasFace | null {

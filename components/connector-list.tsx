@@ -135,7 +135,7 @@ export function ConnectorList({
                       <div className="connector-detail">
                         <p>{source.access}</p>
                         <p>Stored as {source.writes}</p>
-                        {connection?.address && <p>Server address on file: {connection.address}</p>}
+                        {connection?.address && <p>Server address recorded: {connection.address}</p>}
                         {source.id === "mcp" && !connected && <McpAddress disabled={pending} onConnect={(address) => run(() => setConnection("mcp", true, address))} />}
                         {source.id !== "mcp" && !connected && (
                           <button type="button" className="btn" disabled={pending} onClick={() => run(() => setConnection(source.id, true))}>

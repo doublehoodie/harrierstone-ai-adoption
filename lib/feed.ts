@@ -12,6 +12,17 @@ export interface FeedEntry {
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
 
+export function arrivalWaiting(name: string | null): string {
+  if (name === "Thursday's replies") return "Thursday's check-in replies haven't arrived yet."
+  if (!name) return "Nothing is waiting."
+  return `${name} hasn't arrived yet.`
+}
+
+export function arrivalAction(name: string): string {
+  if (name === "Thursday's replies") return "Add Thursday's replies"
+  return `Add ${name}`
+}
+
 export function nextArrival(study: Study): string | null {
   const open = study.openWeek
   if (!open) return null
@@ -26,12 +37,12 @@ export function feed(study: Study): FeedEntry[] {
   if (open) {
     for (let day = open.day; day >= 1; day -= 1) {
       const at = addDays(open.period, day - 1)
-      entries.push({ at, when: `${WEEKDAYS[day - 1]} ${shortDate(at)}`, text: dayLine(study, day, open.invited, open.index) })
+      entries.push({ at, when: `${WEEKDAYS[day - 1].slice(0, 3)}, ${shortDate(at)}`, text: dayLine(study, day, open.invited, open.index) })
     }
     entries.unshift({
       at: addDays(open.period, Math.min(open.day, 4)),
       when: "Waiting",
-      text: `${nextArrival(study)} has not arrived.`,
+      text: arrivalWaiting(nextArrival(study)),
     })
   }
 
@@ -105,9 +116,9 @@ function dayLine(study: Study, day: number, invited: number, index: number): str
   if (day === 1) {
     const seats = seatSnapshot(study, index)
     if (!seats) return "Monday's usage file is in."
-    return `Seat file is in. ${seats.active} of ${plural(seats.seats, "seat")} were used.`
+    return `Seat file is in. ${seats.active} of ${plural(seats.seats, "Seat")} were used.`
   }
-  if (day === 2) return `Check-in sent to ${plural(invited, "person")} in the first wave.`
+  if (day === 2) return `Check-in sent to ${plural(invited, "person")} who get it first.`
   const replies = repliesFor(day, invited)
   if (day === 3) return `${replies} check-in replies so far.`
   return `${replies} of ${plural(invited, "person")} replied so far.`

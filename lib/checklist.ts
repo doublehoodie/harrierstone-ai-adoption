@@ -55,10 +55,10 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       kind: "required",
       label: "Name the investment",
       detail: !study.tool
-        ? "Needs tool and date"
+        ? "No tool or date yet. Add both on Investment."
         : study.design.rolloutDate
           ? `${study.tool} rolls out ${shortDate(study.design.rolloutDate)}`
-          : "Needs a rollout date",
+          : "No go-live date yet. Add it on Investment.",
       done: Boolean(study.tool && study.design.rolloutDate),
       face: "start",
     },
@@ -68,10 +68,10 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       label: "Add the people groups",
       detail:
         study.teams.length === 0
-          ? "No teams yet"
+          ? "No teams yet. Add a team on the canvas."
           : treatment >= study.privacyFloor
             ? `${study.teams.length} teams`
-            : `First wave is under ${study.privacyFloor} people`,
+            : `Gets it first is under ${study.privacyFloor} people`,
       done: study.teams.length > 0 && treatment >= study.privacyFloor,
       face: "people",
     },
@@ -81,7 +81,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       label: "Confirm the use target",
       detail: useConfirmed
         ? uses.map((node) => `${node.title} ${Math.round((node.threshold?.share ?? study.useThreshold.share) * 100)}%`).join(", ")
-        : "Not confirmed yet",
+        : "Not confirmed yet. Confirm the use target before go-live.",
       done: useConfirmed,
       face: "people",
       nodeId: uses.find((node) => !node.threshold?.confirmed)?.id,
@@ -92,7 +92,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       label: "Confirm the bar",
       detail: study.design.barConfirmed
         ? `Smallest change worth paying for: ${Math.round(study.design.practicalEffectPct * 100)}%`
-        : "Not confirmed yet",
+        : "Not confirmed yet. Confirm the bar before go-live.",
       done: Boolean(study.design.barConfirmed),
       face: "start",
       nodeId: study.graph?.nodes.find((node) => node.kind === "investment")?.id,
@@ -101,7 +101,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "cost",
       kind: "required",
       label: "Confirm the cost comparison",
-      detail: study.design.costComparisonConfirmed ? "Licenses, usage, and training are set" : "Not confirmed yet",
+      detail: study.design.costComparisonConfirmed ? "Licenses, usage, and training are set" : "Not confirmed yet. Confirm the cost comparison on Investment.",
       done: Boolean(study.design.costComparisonConfirmed),
       face: "start",
       nodeId: study.graph?.nodes.find((node) => node.kind === "investment")?.id,
@@ -110,7 +110,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       id: "metrics",
       kind: "required",
       label: "Choose the primary metric",
-      detail: primaryName(study) ?? "Not chosen",
+      detail: primaryName(study) ?? "No primary metric yet. Set it before go-live.",
       done: Boolean(study.primaryMetricId && study.metrics.some((metric) => metric.id === study.primaryMetricId)),
       face: "metrics",
     },
@@ -119,28 +119,28 @@ export function studyChecklist(study: Study): ChecklistItem[] {
       kind: "required",
       label: "Finish the baseline",
       detail: baselineReady(study)
-        ? `${weeks.pre} weeks on file`
-        : (baselineGap(study) ?? "Baseline not finished"),
+        ? `${weeks.pre} weeks recorded before go-live`
+        : (baselineGap(study) ?? "Baseline is not finished yet. Add weeks before go-live."),
       done: baselineReady(study),
       face: "metrics",
     },
     {
       id: "comparison",
       kind: "recommended",
-      label: "Set the comparison",
+      label: "Set who waits",
       detail:
         control === 0
           ? "Everyone at once"
           : control >= study.privacyFloor
-            ? "Held-back group linked"
-            : `Held-back group is under ${study.privacyFloor} people`,
+            ? "Waits is linked"
+            : `Waits is under ${study.privacyFloor} people`,
       done: study.design.type === "before_after" || control >= study.privacyFloor,
       face: "start",
     },
     {
       id: "chain",
       kind: "required",
-      label: "Link Investment → People → Use → Outcomes → Value → Decision",
+      label: "Link Investment, People, Use, Outcomes, Value, and Decision",
       detail: missing.length === 0 ? "Complete" : missing[0],
       done: missing.length === 0,
       face: "start",

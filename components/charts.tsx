@@ -1,5 +1,5 @@
 import { shortDate } from "@/lib/dates"
-import { formatValue } from "@/lib/format"
+import { axisTick } from "@/lib/format"
 import type { WeekPoint } from "@/lib/analysis"
 
 export function CompareChart({
@@ -14,7 +14,7 @@ export function CompareChart({
   if (series.length < 2) return null
   const width = 720
   const height = 250
-  const pad = { l: 48, r: 12, t: 16, b: 32 }
+  const pad = { l: 88, r: 12, t: 16, b: 32 }
   const values = series.flatMap((point) => [point.treatment, point.control].filter((value): value is number => value != null))
   const min = Math.min(...values)
   const max = Math.max(...values)
@@ -29,12 +29,12 @@ export function CompareChart({
   const control = linePath(series, "control", x, y)
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Weekly results for the rollout and comparison groups" className="w-full">
+    <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Weekly results for Gets it first and Waits" className="w-full">
       {ticks.map((tick) => (
         <g key={tick}>
           <line x1={pad.l} x2={width - pad.r} y1={y(tick)} y2={y(tick)} stroke="#e4e4e4" />
           <text x={pad.l - 8} y={y(tick) + 4} textAnchor="end" fontSize="11" fill="#5f5f5f">
-            {formatValue(tick, unit)}
+            {axisTick(tick, unit)}
           </text>
         </g>
       ))}
@@ -113,11 +113,11 @@ export function ChartLegend({ comparison }: { comparison: boolean }) {
   return (
     <div className="row text-sm text-muted">
       <span className="inline-flex items-center gap-2">
-        <LegendLine dotted={false} /> Rollout
+        <LegendLine dotted={false} /> Gets it first
       </span>
       {comparison && (
         <span className="inline-flex items-center gap-2">
-          <LegendLine dotted /> Comparison
+          <LegendLine dotted /> Waits
         </span>
       )}
     </div>

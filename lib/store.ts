@@ -12,7 +12,7 @@ import { buildAppDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 17
+const VERSION = 19
 const DEMO_ORDER = ["meridian", "brightline", "halcyon", "lumen"]
 /** Leftover non-sample studies deleted in the Pass 1 sample-data reset (UI_STANDARD). */
 const DROP_STUDY_IDS = new Set([

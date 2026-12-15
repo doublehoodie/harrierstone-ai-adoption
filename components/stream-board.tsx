@@ -72,7 +72,7 @@ export function StreamBoard({
                     {row.waiting ? (
                       <span className="pill">Waiting</span>
                     ) : row.useShare == null ? (
-                      <span className="text-muted">Not on file</span>
+                      <span className="text-muted">No use yet for this week.</span>
                     ) : (
                       <div className="stream-use-cell">
                         <span className="num">{formatPct(row.useShare)}</span>
@@ -82,7 +82,7 @@ export function StreamBoard({
                       </div>
                     )}
                   </td>
-                  <td className="num">{row.value == null ? "—" : `${formatValue(row.value, unit)}${unit ? ` ${unit}` : ""}`}</td>
+                  <td className="num">{row.value == null ? "No outcome yet for this week." : `${formatValue(row.value, unit)}${unit && unit !== "share" && unit !== "score" && unit !== "dollars" ? ` ${unit}` : ""}`}</td>
                 </tr>
               )
             })}

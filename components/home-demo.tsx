@@ -168,7 +168,7 @@ export function HomeDemo() {
           </button>
         )}
       </div>
-      <div className="home-demo-tabs" role="tablist" aria-label="Demo">
+      <div className="home-demo-tabs" role="tablist" aria-label="Sample data">
         {CLIPS.map((item, i) => (
           <button
             key={item.src}

@@ -32,9 +32,10 @@ describe("starters", () => {
       owner: "VP Engineering",
     })
     applyStarter(study, "financial_return")
-    const value = study.graph.nodes.find((node) => node.kind === "value")
+    const value = study.graph.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId)
     assert.ok(value)
     assert.equal(value.conversion?.kind, "none")
-    assert.match(value.title, /rate/i)
+    const metric = study.metrics.find((item) => item.id === value.metricId)
+    assert.equal(value.title, metric?.name)
   })
 })

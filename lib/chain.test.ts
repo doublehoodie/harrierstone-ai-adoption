@@ -81,7 +81,7 @@ describe("validateChain", () => {
     study.teams = [{ id: "t1", name: "Platform", roleId: "r1", headcount: 12, arm: "treatment" }]
     refreshGraph(study)
     const missing = validateChain(study.graph, study.privacyFloor, study.design.type)
-    assert.ok(missing.some((item) => item.toLowerCase().includes("confirm the use threshold")))
+    assert.ok(missing.some((item) => item.toLowerCase().includes("confirm the use target")))
     assert.equal(study.useThreshold.share, 0.5)
     assert.equal(study.useThreshold.origin, "harrierstone_default")
     assert.equal(study.useThreshold.confirmed, false)

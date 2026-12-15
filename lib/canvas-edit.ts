@@ -1,4 +1,4 @@
-import { refreshGraph } from "./chain"
+import { CANVAS_MIN_H, CANVAS_W, placeWaitsUnderFirst, refreshGraph, stackGroupMembers } from "./chain"
 import { markAddedOutcome } from "./lifecycle"
 import { primaryRoleId, roleFromTitle, teamSlots } from "./org"
 import { slug } from "./study"
@@ -27,20 +27,20 @@ export function takeSnapshot(study: Study): CanvasSnapshot {
   }))
 }
 
-const NODE_WIDTH = 268
-const NODE_HEIGHT = 92
+const NODE_WIDTH = CANVAS_W
+const NODE_HEIGHT = CANVAS_MIN_H
 
 export function groupBounds(nodes: ChainNode[], ids: string[]): { x: number; y: number; width: number; height: number } | null {
   const picked = nodes.filter((node) => ids.includes(node.id))
   if (picked.length < 2) return null
-  const padX = 24
-  const padTop = 42
-  const padBottom = 20
+  const padX = 12
+  const padTop = 40
+  const padBottom = 12
   const minX = Math.min(...picked.map((node) => node.x ?? 0)) - padX
   const minY = Math.min(...picked.map((node) => node.y ?? 0)) - padTop
   const maxX = Math.max(...picked.map((node) => (node.x ?? 0) + NODE_WIDTH)) + padX
   const maxY = Math.max(...picked.map((node) => (node.y ?? 0) + NODE_HEIGHT)) + padBottom
-  return { x: minX, y: minY, width: Math.max(220, maxX - minX), height: Math.max(120, maxY - minY) }
+  return { x: minX, y: minY, width: Math.max(CANVAS_W, maxX - minX), height: Math.max(CANVAS_MIN_H, maxY - minY) }
 }
 
 /** Wrap nodes of one kind in a visual container. Edges are left alone. */
@@ -126,35 +126,51 @@ export function openGroup(graph: Study["graph"], groupId: string, collapsed: boo
   const group = graph.groups?.find((item) => item.id === groupId)
   if (!group) return
   group.collapsed = collapsed
-  if (collapsed) return
-  const members = group.childIds.flatMap((id) => {
-    const node = graph.nodes.find((item) => item.id === id)
-    return node ? [node] : []
-  })
-  members.forEach((node, index) => {
-    node.x = group.x + 20
-    node.y = group.y + 56 + index * 108
-  })
-  group.width = 308
-  group.height = Math.max(120, 56 + members.length * 108 + 16)
+  if (collapsed) {
+    group.width = CANVAS_W
+    group.height = CANVAS_MIN_H
+  } else {
+    stackGroupMembers(graph, groupId)
+  }
+  placeWaitsUnderFirst(graph)
 }
 
 export function alignNodes(nodes: ChainNode[], ids: string[], mode: "left" | "top" | "distribute"): ChainNode[] {
   const picked = nodes.filter((node) => ids.includes(node.id) && node.x != null && node.y != null)
   if (picked.length < 2) return nodes
+  const gap = 48
   if (mode === "left") {
     const x = Math.min(...picked.map((node) => node.x ?? 0))
-    return nodes.map((node) => (ids.includes(node.id) ? { ...node, x } : node))
+    const sorted = [...picked].sort((a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0))
+    let nextY = sorted[0].y ?? 0
+    const place = new Map<string, number>()
+    for (const node of sorted) {
+      const y = Math.max(node.y ?? 0, nextY)
+      place.set(node.id, y)
+      nextY = y + CANVAS_MIN_H + gap
+    }
+    return nodes.map((node) => (place.has(node.id) ? { ...node, x, y: place.get(node.id) } : node))
   }
   if (mode === "top") {
     const y = Math.min(...picked.map((node) => node.y ?? 0))
-    return nodes.map((node) => (ids.includes(node.id) ? { ...node, y } : node))
+    const sorted = [...picked].sort((a, b) => (a.x ?? 0) - (b.x ?? 0) || (a.y ?? 0) - (b.y ?? 0))
+    let nextX = sorted[0].x ?? 0
+    const place = new Map<string, number>()
+    for (const node of sorted) {
+      const x = Math.max(node.x ?? 0, nextX)
+      place.set(node.id, x)
+      nextX = x + CANVAS_W + gap
+    }
+    return nodes.map((node) => (place.has(node.id) ? { ...node, x: place.get(node.id), y } : node))
   }
   const sorted = [...picked].sort((a, b) => (a.x ?? 0) - (b.x ?? 0))
-  const first = sorted[0].x ?? 0
-  const last = sorted[sorted.length - 1].x ?? first
-  const step = sorted.length === 1 ? 0 : (last - first) / (sorted.length - 1)
-  const place = new Map(sorted.map((node, index) => [node.id, first + step * index]))
+  let nextX = sorted[0].x ?? 0
+  const place = new Map<string, number>()
+  for (const node of sorted) {
+    const x = Math.max(node.x ?? 0, nextX)
+    place.set(node.id, x)
+    nextX = x + CANVAS_W + gap
+  }
   return nodes.map((node) => (place.has(node.id) ? { ...node, x: place.get(node.id) } : node))
 }
 
