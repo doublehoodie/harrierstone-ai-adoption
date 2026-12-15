@@ -555,6 +555,7 @@ const KEY_HINT: Record<string, string> = {
   netsuite: "NetSuite, an integration role with read-only access.",
   sap: "SAP, an integration role with read-only access.",
   "workday-financials": "Workday, an integration role with read-only access.",
+  billing: "Connect your read-only access to invoices for seats and tokens",
 }
 
 function attachMethod(source: Omit<SourceAdapter, "method" | "provider" | "adminRole" | "keyHint">): SourceAdapter {

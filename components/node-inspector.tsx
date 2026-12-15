@@ -1308,8 +1308,7 @@ function ConnectDialog({
         )}
         {method === "admin-key" && (
           <>
-            <p className="text-sm">Where to find it: {source?.keyHint}</p>
-            <p className="text-sm">Read-only. The key cannot change data.</p>
+            <p className="text-sm">{source?.keyHint?.startsWith("Connect your") ? source.keyHint : `Where to find it: ${source?.keyHint}`}</p>
             <label className="field">
               <span>Key</span>
               <input className="input" type="password" value={credential} disabled={pending} autoComplete="off" onChange={(event) => setCredential(event.target.value)} />
