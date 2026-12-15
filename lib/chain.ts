@@ -354,7 +354,7 @@ export function separateOverlaps(graph: StudyGraph): void {
 }
 
 function topBoxes(graph: StudyGraph, hidden: Set<string>, inside: Set<string>): { id: string; kind: "group" | "node"; x: number; y: number; w: number; h: number }[] {
-  const boxes = (graph.groups ?? []).map((group) => ({
+  const boxes: { id: string; kind: "group" | "node"; x: number; y: number; w: number; h: number }[] = (graph.groups ?? []).map((group) => ({
     id: group.id,
     kind: "group" as const,
     x: group.x,

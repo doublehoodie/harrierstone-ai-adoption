@@ -255,9 +255,10 @@ describe("demo studies", () => {
     const study = buildDemos().find((demo) => demo.id === "halcyon")
     assert.ok(study)
     const report = analyze(study)
+    const settled = report.reading === "cleared_bar" || report.reading === "below_bar"
     assert.equal(report.reading, "cant_tell")
     assert.equal(report.readingLabel, "Can't tell yet")
-    assert.equal(readingClass(report.primary, report.reading === "cleared_bar" || report.reading === "below_bar"), "")
+    assert.equal(readingClass(report.primary, settled), "")
   })
 
   it("keeps a closed week's check-in on file", () => {

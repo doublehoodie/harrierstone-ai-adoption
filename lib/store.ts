@@ -61,7 +61,7 @@ function writeDb(db: DB): void {
   const file = writableFile()
   if (!file) return
   try {
-    fs.writeFileSync(file, JSON.stringify(db))
+    fs.writeFileSync(/*turbopackIgnore: true*/ file, JSON.stringify(db))
   } catch {
     chosenFile = null
   }
@@ -74,7 +74,7 @@ export function readDb(): DB {
   const file = writableFile()
   try {
     if (!file) throw new Error("No writable store")
-    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as DB
+    const parsed = JSON.parse(fs.readFileSync(/*turbopackIgnore: true*/ file, "utf8")) as DB
     if (!parsed || parsed.version !== VERSION || !Array.isArray(parsed.studies)) {
       const user = Array.isArray(parsed?.studies)
         ? parsed.studies.filter((study) => !study.demo && !DROP_STUDY_IDS.has(study.id))
