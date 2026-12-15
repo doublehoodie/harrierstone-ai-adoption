@@ -34,6 +34,7 @@ export function StudyWorkspace({
   onSelectNode,
   detail,
   detailOpen = false,
+  readOnly = false,
 }: {
   study: Study
   report: Report
@@ -41,10 +42,11 @@ export function StudyWorkspace({
   onSelectNode?: (nodeId: string | undefined, face: string) => void
   detail?: ReactNode
   detailOpen?: boolean
+  readOnly?: boolean
 }) {
   return (
     <Suspense fallback={<div className="studio-loading">Loading the study…</div>}>
-      <WorkspaceInner study={study} report={report} onSelectNode={onSelectNode} detail={detail} detailOpen={detailOpen}>
+      <WorkspaceInner study={study} report={report} onSelectNode={onSelectNode} detail={detail} detailOpen={detailOpen} readOnly={readOnly}>
         {children}
       </WorkspaceInner>
     </Suspense>
@@ -58,6 +60,7 @@ function WorkspaceInner({
   onSelectNode,
   detail,
   detailOpen,
+  readOnly,
 }: {
   study: Study
   report: Report
@@ -65,6 +68,7 @@ function WorkspaceInner({
   onSelectNode?: (nodeId: string | undefined, face: string) => void
   detail?: ReactNode
   detailOpen: boolean
+  readOnly: boolean
 }) {
   const router = useRouter()
   const search = useSearchParams()
@@ -220,6 +224,12 @@ function WorkspaceInner({
             </div>
           </form>
         </div>
+      )}
+
+      {readOnly && (
+        <p className="studio-banner no-print" role="note">
+          Sample data is read-only. Changes here are not saved.
+        </p>
       )}
 
       {readOnlyDesign && (

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { addAgentNode, addGroup, addNamedTeam, addOutcomeChoice, alignNodes, mergePeople, moveTeamToArm, openGroup, setOptionalBlock, splitGroup, splitPeople, titleSlots } from "./canvas-edit"
+import { addAgentNode, addGroup, addNamedTeam, addOutcomeChoice, alignNodes, mergePeople, moveTeamToArm, openGroup, setOptionalBlock, splitGroup, splitPeople, titleSlots, viewGroups } from "./canvas-edit"
 import { CANVAS_MIN_H, CANVAS_W, STACK_GAP, groupEdges, linkEnds, refreshGraph, rememberUnlink, tidyCanvasLayout } from "./chain"
 import { CHAIN_TEMPLATES, TEMPLATE_CATEGORIES, applyChainTemplate, chainTemplate } from "./chain-templates"
 import { canvasSource } from "./node-source"
@@ -578,6 +578,22 @@ describe("chain templates", () => {
         openGroup(study.graph, group.id, true)
       }
     }
+  })
+
+  it("opens a group for viewing without changing the saved graph", () => {
+    const study = buildDemos()[0]
+    tidyCanvasLayout(study.graph)
+    const group = (study.graph.groups ?? [])[0]
+    assert.ok(group)
+    assert.equal(group.collapsed, true)
+    const before = JSON.stringify(study.graph)
+    assert.equal(viewGroups(study.graph, {}), study.graph)
+    assert.equal(viewGroups(study.graph, { [group.id]: false }), study.graph)
+    const view = viewGroups(study.graph, { [group.id]: true })
+    const opened = view.groups?.find((item) => item.id === group.id)
+    assert.equal(opened?.collapsed, false)
+    assert.ok((opened?.height ?? 0) > CANVAS_MIN_H)
+    assert.equal(JSON.stringify(study.graph), before)
   })
 
   it("moving a block in a locked study adds no change entry", () => {

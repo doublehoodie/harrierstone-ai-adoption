@@ -34,7 +34,7 @@ import { askKestrel, GUEST_KESTREL_CAP, kestrelTokenCap, type KestrelMessage } f
 import { currentSession } from "@/lib/session"
 import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@/lib/kestrel-plan"
 import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
-import { getStudy, getWorkspace, removeStudy, resetDemos, saveStudy, saveWorkspace } from "@/lib/store"
+import { getStudy, getWorkspace, isReadOnlySample, removeStudy, resetDemos, SAMPLE_READ_ONLY, saveStudy, saveWorkspace } from "@/lib/store"
 import { connectableSources, sourceAdapter } from "@/lib/connectors"
 import { applyContractRenewal, attachCostSource, contractAnnual, dealRevenue, defaultRate, ticketCost, upsertCostLine, validEmail } from "@/lib/cost-value"
 import { connectSpec, sourceFromChoice, sourceOptionLabel } from "@/lib/node-source"
@@ -57,6 +57,7 @@ function refresh(id?: string) {
 async function edit(id: string, change: (study: Study) => ActionResult | void): Promise<ActionResult> {
   const study = await getStudy(id)
   if (!study) return { ok: false, error: "That study is no longer here." }
+  if (await isReadOnlySample(study)) return { ok: false, error: SAMPLE_READ_ONLY }
   const result = change(study) ?? { ok: true }
   if (!result.ok) return result
   await saveStudy(study)
@@ -1959,6 +1960,7 @@ export async function confirmStudyBar(studyId: string, field: "bar" | "cost", on
 export async function startFollowUp(studyId: string): Promise<ActionResult> {
   const source = await getStudy(studyId)
   if (!source) return { ok: false, error: "That study is no longer here." }
+  if (await isReadOnlySample(source)) return { ok: false, error: SAMPLE_READ_ONLY }
   if (source.followUpStudyId) return { ok: true, nodeId: source.followUpStudyId }
   if (!source.design.locked && !source.wentLiveAt) {
     return { ok: false, error: "Lock and go live before starting a follow-up." }

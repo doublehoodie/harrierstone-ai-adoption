@@ -42,7 +42,7 @@ import {
   uploadOrg,
 } from "@/app/actions"
 import { AddOutcomeDialog, AddTeamDialog, CanvasToolbar, collapsedGroupHeight, GroupFrame, GroupInspector, groupAddLabel, sameArmAndRole } from "@/components/canvas-tools"
-import { takeSnapshot, type CanvasSnapshot } from "@/lib/canvas-edit"
+import { takeSnapshot, viewGroups, type CanvasSnapshot } from "@/lib/canvas-edit"
 import { LinkInspector, NodeInspector } from "@/components/node-inspector"
 import { Icon } from "@/components/icon"
 import { StudioRead } from "@/components/studio-read"
@@ -146,7 +146,6 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
       status,
       mark: kindTone(node.kind).mark,
     },
-    draggable: true,
     connectable: true,
     initialWidth: CANVAS_W,
     initialHeight: CANVAS_MIN_H,
@@ -222,6 +221,7 @@ function CanvasBoard({
   postAlreadyIn,
   peers = [],
   privacyFloor = 5,
+  readOnly = false,
 }: {
   study: Study
   report: Report
@@ -232,8 +232,21 @@ function CanvasBoard({
   postAlreadyIn: boolean
   peers?: BenchmarkPeer[]
   privacyFloor?: number
+  readOnly?: boolean
 }) {
-  const graph = study.graph
+  // A read-only sample cannot save which groups are open, so that choice stays in this browser.
+  const viewKey = `canvas-open:${study.id}`
+  const [openView, setOpenView] = useState<Record<string, boolean>>({})
+  useEffect(() => {
+    if (!readOnly) return
+    try {
+      const saved: unknown = JSON.parse(window.localStorage.getItem(viewKey) ?? "{}")
+      if (saved && typeof saved === "object") setOpenView(saved as Record<string, boolean>)
+    } catch {
+      /* Ignore a bad saved value. */
+    }
+  }, [readOnly, viewKey])
+  const graph = useMemo(() => (readOnly ? viewGroups(study.graph, openView) : study.graph), [readOnly, study.graph, openView])
   const locked = Boolean(study.design.locked)
   const search = useSearchParams()
   const faceParam = search.get("face") as CanvasFace | null
@@ -386,7 +399,6 @@ function CanvasBoard({
         type: "frame" as const,
         position: live?.get(group.id) ?? { x: group.x, y: group.y },
         selected: selectedIdRef.current === group.id,
-        draggable: true,
         selectable: true,
         connectable: false,
         zIndex: 0,
@@ -410,6 +422,18 @@ function CanvasBoard({
             void commit(() => renameCanvasGroup(study.id, group.id, title))
           },
           onToggle: () => {
+            if (readOnly) {
+              setOpenView((current) => {
+                const next = { ...current, [group.id]: group.collapsed }
+                try {
+                  window.localStorage.setItem(viewKey, JSON.stringify(next))
+                } catch {
+                  /* Storage can be full or blocked. The group still opens. */
+                }
+                return next
+              })
+              return
+            }
             void commit(() => toggleCanvasGroup(study.id, group.id, !group.collapsed))
           },
           onUngroup: () => {
@@ -688,7 +712,7 @@ function CanvasBoard({
 
   if (mode === "report") {
     return (
-      <StudyWorkspace study={study} report={report} detailOpen={false}>
+      <StudyWorkspace study={study} report={report} detailOpen={false} readOnly={readOnly}>
         <StudioRead study={study} report={report} peers={peers} privacyFloor={privacyFloor} />
       </StudyWorkspace>
     )
@@ -698,6 +722,7 @@ function CanvasBoard({
     <StudyWorkspace
       study={study}
       report={report}
+      readOnly={readOnly}
       onSelectNode={selectNode}
       detail={detail}
       detailOpen={Boolean(selected || selectedGroup || selectedEdgeId)}
@@ -784,7 +809,7 @@ function CanvasBoard({
           panOnScroll
           minZoom={0.4}
           maxZoom={1.4}
-          nodesDraggable={true}
+          nodesDraggable={!readOnly}
           nodesConnectable={!locked}
           edgesReconnectable={!locked}
           snapToGrid
@@ -868,6 +893,7 @@ export function StudyCanvas(props: {
   postAlreadyIn: boolean
   peers?: BenchmarkPeer[]
   privacyFloor?: number
+  readOnly?: boolean
 }) {
   return (
     <ReactFlowProvider>

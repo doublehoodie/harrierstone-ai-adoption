@@ -168,24 +168,26 @@ export async function getStudy(id: string): Promise<Study | null> {
   return normalizeStudy(study, company)
 }
 
+export const SAMPLE_READ_ONLY = "Sample data is read-only. Changes here are not saved."
+
+/** Sample studies are read-only, except in a guest's private copy of the sample. */
+export async function isReadOnlySample(study: Study): Promise<boolean> {
+  if (!study.demo) return false
+  try {
+    const session = await currentSession()
+    return session?.role !== "guest"
+  } catch {
+    return true
+  }
+}
+
 export async function saveStudy(study: Study): Promise<void> {
-  if (study.demo) {
-    try {
-      const session = await currentSession()
-      if (session?.role !== "guest") {
-        const { db } = await open()
-        const fresh = buildAppDemos().find((item) => item.id === study.id)
-        const index = db.studies.findIndex((item) => item.id === study.id)
-        if (fresh && index >= 0) db.studies[index] = fresh
-        return
-      }
-    } catch {
-      const { db } = await open()
-      const fresh = buildAppDemos().find((item) => item.id === study.id)
-      const index = db.studies.findIndex((item) => item.id === study.id)
-      if (fresh && index >= 0) db.studies[index] = fresh
-      return
-    }
+  if (await isReadOnlySample(study)) {
+    const { db } = await open()
+    const fresh = buildAppDemos().find((item) => item.id === study.id)
+    const index = db.studies.findIndex((item) => item.id === study.id)
+    if (fresh && index >= 0) db.studies[index] = fresh
+    return
   }
   const { db, save } = await open()
   const index = db.studies.findIndex((item) => item.id === study.id)

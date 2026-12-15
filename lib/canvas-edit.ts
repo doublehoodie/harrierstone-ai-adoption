@@ -135,6 +135,15 @@ export function openGroup(graph: Study["graph"], groupId: string, collapsed: boo
   placeWaitsUnderFirst(graph)
 }
 
+/** A copy of the graph with groups opened or closed for viewing only. The saved graph is not changed. */
+export function viewGroups(graph: Study["graph"], open: Record<string, boolean>): Study["graph"] {
+  const changes = (graph.groups ?? []).filter((group) => group.id in open && open[group.id] === group.collapsed)
+  if (changes.length === 0) return graph
+  const copy = structuredClone(graph)
+  for (const group of changes) openGroup(copy, group.id, !open[group.id])
+  return copy
+}
+
 export function alignNodes(nodes: ChainNode[], ids: string[], mode: "left" | "top" | "distribute"): ChainNode[] {
   const picked = nodes.filter((node) => ids.includes(node.id) && node.x != null && node.y != null)
   if (picked.length < 2) return nodes
