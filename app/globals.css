@@ -2870,6 +2870,11 @@ button.template-card.template-card-new {
   animation: link-note-fade 4.4s linear forwards;
 }
 
+.link-note.line-tip {
+  animation: none;
+  white-space: nowrap;
+}
+
 @keyframes link-note-fade {
   0%,
   91% {

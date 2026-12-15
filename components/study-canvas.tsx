@@ -48,6 +48,7 @@ import { Icon } from "@/components/icon"
 import { StudioRead } from "@/components/studio-read"
 import { StudyWorkspace } from "@/components/study-workspace"
 import { Status, useRunner } from "@/components/use-runner"
+import { LINE_HINT, lineEvidence } from "@/lib/line-evidence"
 import { canvasSource, groupSourceFace } from "@/lib/node-source"
 import {
   CONDITION_ITEMS,
@@ -197,16 +198,18 @@ function LayerNode({ data }: { data: LayerNodeData }) {
 const nodeTypes = { layer: LayerNode, frame: GroupFrame }
 const MemoNodeInspector = memo(NodeInspector)
 
-function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number]): Edge {
+function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number], study: Study, report: Report): Edge {
+  const evidence = lineEvidence(study, report, edge.underlying)
   return {
     id: edge.id,
     source: edge.from,
     target: edge.to,
-    animated: edge.evidence === "missing",
+    animated: evidence === "missing",
+    data: { hint: LINE_HINT[evidence ?? "plain"] },
     style: {
-      stroke: edge.evidence === "broken" ? "#9d4328" : "#8a8a8a",
+      stroke: evidence === "broken" ? "#9d4328" : "#8a8a8a",
       strokeWidth: 1.75,
-      strokeDasharray: edge.evidence === "assumed" ? "6 4" : undefined,
+      strokeDasharray: evidence === "assumed" ? "6 4" : undefined,
     },
   }
 }
@@ -364,7 +367,7 @@ function CanvasBoard({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once
     [],
   )
-  const initialEdges = useMemo(() => canvasEdges(graph).map((edge) => toFlowEdge(edge)), [])
+  const initialEdges = useMemo(() => canvasEdges(graph).map((edge) => toFlowEdge(edge, study, report)), [])
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>(initialNodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges)
   nodesRef.current = nodes
@@ -443,7 +446,7 @@ function CanvasBoard({
       }
     })
     setNodes([...frames, ...visible] as Node[])
-    setEdges(groupEdges(graph).map((edge) => toFlowEdge(edge)))
+    setEdges(groupEdges(graph).map((edge) => toFlowEdge(edge, study, report)))
   }, [graph, mode, study, report, setNodes, setEdges])
 
   useEffect(() => {
@@ -612,6 +615,19 @@ function CanvasBoard({
     setSelectedEdgeId(edge.id)
     setSelectedId(null)
   }, [])
+
+  const [lineTip, setLineTip] = useState<{ text: string; x: number; y: number; left: boolean; up: boolean } | null>(null)
+  const showLineTip = useCallback((event: React.MouseEvent, edge: Edge) => {
+    const host = flowRef.current
+    const text = (edge.data as { hint?: string } | undefined)?.hint
+    if (!host || !text) return
+    const box = host.getBoundingClientRect()
+    const x = event.clientX - box.left
+    const y = event.clientY - box.top
+    // Flip toward the middle near the right or bottom edge, so the message stays on screen.
+    setLineTip({ text, x, y, left: x > box.width - 240, up: y > box.height - 60 })
+  }, [])
+  const hideLineTip = useCallback(() => setLineTip(null), [])
 
   const onPaneClick = useCallback(() => {
     setSelectedId(null)
@@ -782,6 +798,19 @@ function CanvasBoard({
             {linkNote.text}
           </p>
         )}
+        {lineTip && !linkNote && (
+          <p
+            className="link-note line-tip"
+            role="tooltip"
+            style={{
+              left: lineTip.left ? lineTip.x - 12 : lineTip.x + 12,
+              top: lineTip.up ? lineTip.y - 12 : lineTip.y + 12,
+              transform: `translate(${lineTip.left ? "-100%" : "0"}, ${lineTip.up ? "-100%" : "0"})`,
+            }}
+          >
+            {lineTip.text}
+          </p>
+        )}
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -794,6 +823,9 @@ function CanvasBoard({
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
           onEdgeClick={onEdgeClick}
+          onEdgeMouseEnter={showLineTip}
+          onEdgeMouseMove={showLineTip}
+          onEdgeMouseLeave={hideLineTip}
           onEdgeDoubleClick={onEdgeDoubleClick}
           onPaneClick={onPaneClick}
           onSelectionChange={onSelectionChange}
