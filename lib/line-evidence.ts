@@ -9,9 +9,9 @@ const RANK: Record<LineEvidence | "plain", number> = { broken: 0, missing: 1, as
 /** Hover message per line. Plain structural lines have none. */
 export const LINE_HINT: Record<LineEvidence, string> = {
   measured: "Measured",
-  missing: "Not measured yet.",
+  missing: "Not measured yet",
   assumed: "Assumed",
-  broken: "Broken link.",
+  broken: "Broken link",
 }
 
 /**
