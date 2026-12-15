@@ -10,6 +10,21 @@ export function todayISO(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
+/** Calendar date in a company time zone. Renewal dates stay plain dates and do not shift. */
+export function todayInZone(timeZone: string, now = new Date()): string {
+  const zone = validTimeZone(timeZone) ? timeZone : "America/New_York"
+  return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now)
+}
+
+export function validTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + days)
@@ -46,6 +61,52 @@ export function shortDate(iso: string): string {
 
 export function longDate(iso: string): string {
   return shortDate(iso)
+}
+
+export type MonthDay = { iso: string; inMonth: boolean }
+
+/** `YYYY-MM`, or null when the value is not a real month. */
+export function parseMonth(value: string | undefined): { year: number; month: number } | null {
+  if (!value || !/^\d{4}-\d{2}$/.test(value)) return null
+  const year = Number(value.slice(0, 4))
+  const month = Number(value.slice(5, 7))
+  if (!Number.isInteger(year) || month < 1 || month > 12) return null
+  return { year, month }
+}
+
+export function monthKey(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, "0")}`
+}
+
+export function shiftMonth(year: number, month: number, delta: number): { year: number; month: number } {
+  const shifted = new Date(Date.UTC(year, month - 1 + delta, 1))
+  return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1 }
+}
+
+export function monthTitle(year: number, month: number): string {
+  return new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  })
+}
+
+/** Weeks for a month, Sunday through Saturday. Days outside the month stay in the grid. */
+export function monthWeeks(year: number, month: number): MonthDay[][] {
+  const key = monthKey(year, month)
+  const firstDow = new Date(`${key}-01T00:00:00Z`).getUTCDay()
+  let cursor = addDays(`${key}-01`, -firstDow)
+  const weeks: MonthDay[][] = []
+  while (weeks.length < 6) {
+    const week: MonthDay[] = []
+    for (let day = 0; day < 7; day += 1) {
+      week.push({ iso: cursor, inMonth: cursor.slice(0, 7) === key })
+      cursor = addDays(cursor, 1)
+    }
+    if (weeks.length > 0 && week.every((item) => !item.inMonth)) break
+    weeks.push(week)
+  }
+  return weeks
 }
 
 export function isPre(period: string, rollout: string): boolean {

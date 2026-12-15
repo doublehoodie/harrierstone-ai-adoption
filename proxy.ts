@@ -20,6 +20,8 @@ export const config = {
     "/rollouts/:path*",
     "/baseline",
     "/baseline/:path*",
+    "/renewals",
+    "/renewals/:path*",
     "/settings",
     "/settings/:path*",
     "/notice",

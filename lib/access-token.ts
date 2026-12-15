@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "crypto"
 
 export const SESSION_COOKIE = "hs_session"
 
-const PRODUCT_PREFIXES = ["/studies", "/rollouts", "/baseline", "/settings", "/notice", "/samples"]
+const PRODUCT_PREFIXES = ["/studies", "/rollouts", "/baseline", "/renewals", "/settings", "/notice", "/samples"]
 
 export type Session = {
   role: "founder" | "guest"

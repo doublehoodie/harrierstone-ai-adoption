@@ -75,6 +75,12 @@ describe("investment cost", () => {
           useThreshold: 0.5,
           spendYtd: 0,
           studyId: null,
+          billing: { amount: 0, basis: "total", period: "year" },
+          renewsEveryMonths: 12,
+          endsOn: null,
+          noticeDays: null,
+          autoRenews: true,
+          archived: false,
         },
       ],
     }

@@ -582,6 +582,32 @@ export const SOURCE_GROUPS: { id: SourceCategory; label: string }[] = [
   { id: "mcp", label: "Custom server" },
 ]
 
+const TOOL_VENDOR: Record<string, string> = {
+  chatgpt: "OpenAI",
+  claude: "Anthropic",
+  "copilot-m365": "Microsoft",
+  gemini: "Google",
+  "github-copilot": "GitHub",
+  cursor: "Anysphere",
+  "claude-code": "Anthropic",
+  "workday-learning": "Workday",
+  cornerstone: "Cornerstone",
+  docebo: "Docebo",
+}
+
+/** Tool names a company can add, with the vendor filled in when we know it. */
+export function toolSuggestions(): { name: string; vendor: string }[] {
+  const seen = new Set<string>()
+  const rows: { name: string; vendor: string }[] = []
+  for (const source of SOURCES) {
+    if (source.category !== "usage" || source.mode !== "unconfigured") continue
+    if (seen.has(source.name)) continue
+    seen.add(source.name)
+    rows.push({ name: source.name, vendor: TOOL_VENDOR[source.id] ?? "" })
+  }
+  return rows
+}
+
 export function connectableSources(): SourceAdapter[] {
   return SOURCES.filter((source) => source.mode === "unconfigured" && source.button && source.access && source.writes)
 }

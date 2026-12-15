@@ -8,6 +8,11 @@ import { currentSession } from "@/lib/session"
 import { getWorkspace } from "@/lib/store"
 import { connectedCount } from "@/lib/workspace"
 
+function timeZones(current: string): string[] {
+  const zones = Intl.supportedValuesOf("timeZone")
+  return zones.includes(current) ? zones : [current, ...zones]
+}
+
 const SECTIONS: { id: string; label: string; icon: IconName }[] = [
   { id: "general", label: "General", icon: "general" },
   { id: "connectors", label: "Connectors", icon: "connectors" },
@@ -43,7 +48,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {current === "general" && (
             <section className="card stack">
               <h2 className="font-semibold">General</h2>
-              <SettingsForm workspace={workspace} mode="general" />
+              <SettingsForm workspace={workspace} mode="general" zones={timeZones(workspace.timeZone)} />
               {founder && (
                 <div className="stack" style={{ marginTop: 24 }}>
                   <h3 className="font-semibold">Sample data</h3>
@@ -55,7 +60,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {current === "privacy" && (
             <section className="card stack">
               <h2 className="font-semibold">Privacy</h2>
-              <SettingsForm workspace={workspace} mode="privacy" />
+              <SettingsForm workspace={workspace} mode="privacy" zones={[]} />
             </section>
           )}
           {current === "connectors" && (

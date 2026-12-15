@@ -1,4 +1,5 @@
 import { addDays, mondayOf, todayISO } from "./dates"
+import { nextRenewal } from "./renewals"
 import { rolloutFinished } from "./progress"
 import type { Direction, OutcomePoint, Study, UsagePoint } from "./types"
 import {
@@ -23,7 +24,9 @@ export function investmentStudyStatus(investment: PortfolioInvestment, study: St
 }
 
 export function renewalDueSoon(investment: PortfolioInvestment, leadDays: number, today = todayISO()): boolean {
-  const days = daysUntil(today, investment.renewalDate)
+  const next = nextRenewal(investment, today)
+  if (!next) return false
+  const days = daysUntil(today, next)
   return days >= 0 && days <= leadDays
 }
 

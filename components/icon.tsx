@@ -39,6 +39,8 @@ export type IconName =
   | "close"
   | "chevron-down"
   | "chevron-up"
+  | "chevron-left"
+  | "chevron-right"
   | "undo"
 
 const PATHS: Record<IconName, string> = {
@@ -82,6 +84,8 @@ const PATHS: Record<IconName, string> = {
   close: "M6 6l12 12 M18 6L6 18",
   "chevron-down": "M6 9l6 6 6-6",
   "chevron-up": "M6 15l6-6 6 6",
+  "chevron-left": "M15 6l-6 6 6 6",
+  "chevron-right": "M9 6l6 6-6 6",
   undo: "M9 14 4 9l5-5 M4 9h10a6 6 0 1 1 0 12h-1",
 }
 

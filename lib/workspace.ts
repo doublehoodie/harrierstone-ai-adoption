@@ -1,8 +1,11 @@
 import type { ChainNodeKind, Direction, FunctionId, InvestmentKind, Metric, StudyQuestion, UseThreshold } from "./types"
+import { validTimeZone } from "./dates"
+import { annualCost } from "./renewals"
 
 export const DEFAULT_COMPANY = "My company"
 export const DEFAULT_RENEWAL_LEAD_DAYS = 90
 export const DEFAULT_STREAM_RETENTION_WEEKS = 52
+export const DEFAULT_TIME_ZONE = "America/New_York"
 export const BENCHMARK_MIN_COMPANIES = 5
 
 export interface SeatContract {
@@ -82,6 +85,16 @@ export interface BaselineStream {
   retentionWeeks: number
 }
 
+export type BillingBasis = "seat" | "total"
+export type BillingPeriod = "month" | "year" | "once"
+
+/** What the contract charges. Annual cost is computed from this and the seat count. */
+export interface ToolBilling {
+  amount: number
+  basis: BillingBasis
+  period: BillingPeriod
+}
+
 export interface PortfolioInvestment {
   id: string
   name: string
@@ -90,9 +103,20 @@ export interface PortfolioInvestment {
   kind: InvestmentKind
   functionId: FunctionId
   seats: number
-  /** Annual contract cost in dollars. */
+  /** Annual contract cost in dollars, computed from billing and seats. */
   costAnnual: number
+  billing: ToolBilling
+  /** First known renewal date. Later dates are counted from this day of the month. */
   renewalDate: string
+  /** Months between renewals. Null when the contract does not repeat. */
+  renewsEveryMonths: number | null
+  /** No renewals after this date. Set when the tool is cancelled. */
+  endsOn: string | null
+  /** Days before renewal to cancel. Null when no notice period is set. */
+  noticeDays: number | null
+  autoRenews: boolean
+  /** Hidden from the portfolio and the calendar. A linked study stays. */
+  archived: boolean
   owner: string
   goLiveDate: string
   /** Teams that got the tool first. Training: the teams that were trained. */
@@ -135,6 +159,10 @@ export interface Workspace {
   kestrelTokensUsed: number
   /** Days before renewal to flag an investment. */
   renewalLeadDays: number
+  /** Company time zone for "today" on renewals. Dates themselves stay calendar dates. */
+  timeZone: string
+  /** Private calendar feed. Null until an owner turns it on. Not shared with guests. */
+  calendarToken: string | null
   teams: WorkspaceTeam[]
   streams: BaselineStream[]
   investments: PortfolioInvestment[]
@@ -198,6 +226,8 @@ export function defaultWorkspace(): Workspace {
     connections: {},
     kestrelTokensUsed: 0,
     renewalLeadDays: DEFAULT_RENEWAL_LEAD_DAYS,
+    timeZone: DEFAULT_TIME_ZONE,
+    calendarToken: null,
     teams: [],
     streams: [],
     investments: [],
@@ -207,6 +237,41 @@ export function defaultWorkspace(): Workspace {
     templateCategories: [],
     customTemplates: [],
     templateLabels: {},
+  }
+}
+
+function normalizeBilling(value: unknown, costAnnual: number): ToolBilling {
+  const row = value && typeof value === "object" ? (value as Partial<ToolBilling>) : null
+  const basis = row?.basis === "seat" || row?.basis === "total" ? row.basis : "total"
+  const period = row?.period === "month" || row?.period === "year" || row?.period === "once" ? row.period : "year"
+  const amount = Number(row?.amount)
+  const fallback = Number.isFinite(costAnnual) ? Math.max(0, costAnnual) : 0
+  return { basis, period, amount: Number.isFinite(amount) && amount >= 0 ? amount : fallback }
+}
+
+function normalizeInvestment(value: PortfolioInvestment): PortfolioInvestment {
+  const renews = value.renewsEveryMonths
+  const renewsEveryMonths =
+    renews === null ? null : Number.isInteger(Number(renews)) && Number(renews) >= 1 ? Math.round(Number(renews)) : 12
+  const notice = value.noticeDays
+  const noticeDays =
+    notice == null ? null : Number.isInteger(Number(notice)) && Number(notice) >= 0 ? Math.round(Number(notice)) : null
+  const endsOn = typeof value.endsOn === "string" && /^\d{4}-\d{2}-\d{2}/.test(value.endsOn) ? value.endsOn.slice(0, 10) : null
+  const seats = Math.max(0, Math.round(Number(value.seats) || 0))
+  const billing = normalizeBilling(value.billing, Number(value.costAnnual))
+  return {
+    ...value,
+    seats,
+    billing,
+    costAnnual: annualCost(billing, seats),
+    renewalDate: typeof value.renewalDate === "string" ? value.renewalDate.slice(0, 10) : "",
+    renewsEveryMonths,
+    endsOn,
+    noticeDays,
+    autoRenews: typeof value.autoRenews === "boolean" ? value.autoRenews : true,
+    archived: value.archived === true,
+    rolloutTeamIds: Array.isArray(value.rolloutTeamIds) ? value.rolloutTeamIds : [],
+    waitingTeamIds: Array.isArray(value.waitingTeamIds) ? value.waitingTeamIds : [],
   }
 }
 
@@ -254,6 +319,8 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
     connections,
     kestrelTokensUsed: Number.isFinite(Number(value?.kestrelTokensUsed)) ? Math.max(0, Math.round(Number(value?.kestrelTokensUsed))) : 0,
     renewalLeadDays: Number.isFinite(lead) ? Math.min(365, Math.max(14, Math.round(lead))) : base.renewalLeadDays,
+    timeZone: typeof value?.timeZone === "string" && validTimeZone(value.timeZone) ? value.timeZone : base.timeZone,
+    calendarToken: typeof value?.calendarToken === "string" && value.calendarToken.length >= 32 ? value.calendarToken : null,
     teams: Array.isArray(value?.teams) ? value.teams : base.teams,
     streams: Array.isArray(value?.streams)
       ? value.streams.map((stream) => ({
@@ -262,7 +329,7 @@ export function normalizeWorkspace(value: Partial<Workspace> | undefined): Works
           retentionWeeks: stream.retentionWeeks || DEFAULT_STREAM_RETENTION_WEEKS,
         }))
       : base.streams,
-    investments: Array.isArray(value?.investments) ? value.investments : base.investments,
+    investments: Array.isArray(value?.investments) ? value.investments.map(normalizeInvestment) : base.investments,
     benchmarkPeers: Array.isArray(value?.benchmarkPeers) ? value.benchmarkPeers : base.benchmarkPeers,
     contributeBenchmarks: value?.contributeBenchmarks !== false,
     templates: Array.isArray(value?.templates) ? value.templates.filter((item) => item && typeof item.id === "string" && typeof item.name === "string") : [],

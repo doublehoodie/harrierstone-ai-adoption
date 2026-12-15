@@ -230,3 +230,10 @@ export async function saveWorkspace(workspace: Workspace): Promise<void> {
   db.workspace = workspace
   save(db)
 }
+
+/** The company feed. Guest sessions are not searched, so a guest link cannot be minted here. */
+export function workspaceForCalendarToken(token: string): Workspace | null {
+  if (token.length < 32) return null
+  const workspace = normalizeWorkspace(readDb().workspace)
+  return workspace.calendarToken === token ? workspace : null
+}

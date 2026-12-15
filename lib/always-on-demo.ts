@@ -72,6 +72,20 @@ function samplePeers(): BenchmarkPeer[] {
   }))
 }
 
+function withRenewal(
+  row: Omit<PortfolioInvestment, "billing" | "renewsEveryMonths" | "endsOn" | "noticeDays" | "autoRenews" | "archived">,
+): PortfolioInvestment {
+  return {
+    ...row,
+    billing: { amount: row.costAnnual, basis: "total", period: "year" },
+    renewsEveryMonths: 12,
+    endsOn: null,
+    noticeDays: null,
+    autoRenews: true,
+    archived: false,
+  }
+}
+
 function investments(today: string, lastWeek: string, studies: Study[]): PortfolioInvestment[] {
   const live = (studyId: string, fallback: string) => studies.find((study) => study.id === studyId)?.design.rolloutDate ?? fallback
   const ids = (...names: string[]) => names.map(teamId)
@@ -202,7 +216,9 @@ function investments(today: string, lastWeek: string, studies: Study[]): Portfol
       spendYtd: 16_500,
       studyId: null,
     },
-  ]
+  ].map((row) =>
+    withRenewal(row as Omit<PortfolioInvestment, "billing" | "renewsEveryMonths" | "endsOn" | "noticeDays" | "autoRenews" | "archived">),
+  )
 }
 
 function seeded(text: string): number {
@@ -326,6 +342,8 @@ export function buildDemoWorkspace(existing?: Partial<Workspace>, studies: Study
     company: keptCompany(existing?.company),
     sample: true,
     renewalLeadDays: existing?.renewalLeadDays ?? DEFAULT_RENEWAL_LEAD_DAYS,
+    timeZone: existing?.timeZone && existing.timeZone.length > 0 ? existing.timeZone : base.timeZone,
+    calendarToken: existing?.calendarToken ?? null,
     teams: roster,
     investments: portfolio,
     benchmarkPeers: samplePeers(),

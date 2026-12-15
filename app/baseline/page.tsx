@@ -2,7 +2,8 @@ import Link from "next/link"
 import { StreamBoard } from "@/components/stream-board"
 import { StreamInfo } from "@/components/stream-info"
 import { matchingStreamsForTeams, teamUse } from "@/lib/always-on"
-import { shortDate } from "@/lib/dates"
+import { shortDate, todayInZone } from "@/lib/dates"
+import { nextRenewal } from "@/lib/renewals"
 import { getWorkspace } from "@/lib/store"
 import { FUNCTION_LABEL, getTemplate } from "@/lib/templates"
 import { investmentTeamIds, type BaselineStream, type PortfolioInvestment, type Workspace } from "@/lib/workspace"
@@ -10,8 +11,10 @@ import { investmentTeamIds, type BaselineStream, type PortfolioInvestment, type 
 export default async function BaselinePage({ searchParams }: { searchParams: Promise<{ investment?: string }> }) {
   const { investment: investmentId } = await searchParams
   const workspace = await getWorkspace()
-  const focus = workspace.investments.find((item) => item.id === investmentId) ?? null
-  const shown = focus ? [focus] : workspace.investments
+  const today = todayInZone(workspace.timeZone)
+  const visible = workspace.investments.filter((item) => !item.archived)
+  const focus = visible.find((item) => item.id === investmentId) ?? null
+  const shown = focus ? [focus] : visible
 
   return (
     <div className="study-frame">
@@ -37,7 +40,7 @@ export default async function BaselinePage({ searchParams }: { searchParams: Pro
               )
             }
             return streams.map((stream) => (
-              <ToolStreamCard key={`${investment.id}:${stream.id}`} workspace={workspace} investment={investment} stream={stream} />
+              <ToolStreamCard key={`${investment.id}:${stream.id}`} workspace={workspace} investment={investment} stream={stream} today={today} />
             ))
           })}
         </div>
@@ -50,10 +53,12 @@ function ToolStreamCard({
   workspace,
   investment,
   stream,
+  today,
 }: {
   workspace: Workspace
   investment: PortfolioInvestment
   stream: BaselineStream
+  today: string
 }) {
   const primary = getTemplate(stream.functionId).primaryMetricId
   const metricId = stream.metricIds.includes(primary) ? primary : stream.metricIds[0]
@@ -89,6 +94,7 @@ function ToolStreamCard({
   const summary = lastWeek
     ? `${metricName} by team, ${weeks.length} weeks through ${shortDate(lastWeek)}`
     : `${metricName} by team, no weeks yet`
+  const next = nextRenewal(investment, today)
 
   return (
     <section className="card stack">
@@ -99,6 +105,7 @@ function ToolStreamCard({
             <span className="pill">{FUNCTION_LABEL[stream.functionId]}</span>
           </div>
           <p className="text-sm text-muted">{summary}</p>
+          <p className="text-sm text-muted">{next ? `Renews ${shortDate(next)}` : "No renewal scheduled"}</p>
         </div>
         <StreamInfo
           weeks={weeks.length}

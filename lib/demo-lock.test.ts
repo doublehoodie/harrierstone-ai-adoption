@@ -30,6 +30,8 @@ describe("private access", () => {
     process.env.SESSION_SECRET = "test-secret"
     assert.equal(productGate("/studies/meridian/canvas", undefined, "production"), "/contact")
     assert.equal(productGate("/rollouts", undefined, "production"), "/contact")
+    assert.equal(productGate("/renewals", undefined, "production"), "/contact")
+    assert.equal(productGate("/calendar/abc", undefined, "production"), null)
     assert.equal(productGate("/samples/roles", undefined, "production"), "/contact")
     assert.equal(productGate("/", undefined, "production"), null)
     assert.equal(productGate("/contact", undefined, "production"), null)

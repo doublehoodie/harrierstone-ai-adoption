@@ -285,6 +285,15 @@ table.work a:hover {
   color: var(--color-muted);
 }
 
+a.kicker {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+a.kicker:hover {
+  color: var(--color-ink);
+}
+
 .card {
   background: var(--color-card);
   border: 1px solid var(--color-line);
@@ -3164,6 +3173,26 @@ button.template-card.template-card-new {
   margin-bottom: 16px;
 }
 
+.renewal-calendar-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.renewal-calendar-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--color-muted);
+  text-decoration: none;
+}
+
+.renewal-calendar-add:hover {
+  color: var(--color-ink);
+}
+
 .renewal-rail {
   position: relative;
   display: flex;
@@ -3225,11 +3254,247 @@ button.template-card.template-card-new {
   opacity: 0.92;
 }
 
+.renewal-month-bar {
+  display: grid;
+  grid-template-columns: 32px 1fr 32px;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.renewal-month-picks {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.renewal-pick {
+  height: 32px;
+  padding: 0 28px 0 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background-color: transparent;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%230a0a0a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  appearance: none;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.renewal-pick:hover,
+.renewal-pick:focus {
+  border-color: var(--color-line);
+  background-color: #ffffff;
+  outline: none;
+}
+
+.renewal-month {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin-bottom: 16px;
+}
+
+.renewal-month th {
+  padding: 8px;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--color-muted);
+}
+
+.renewal-month td {
+  height: auto;
+  min-height: 112px;
+  padding: 8px;
+  border: 1px solid var(--color-line);
+  vertical-align: top;
+}
+
+.baseline-scroll.renewals-fit {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.renewals-fit .renewal-month-bar,
+.renewals-fit > form,
+.renewals-fit > .stack,
+.renewals-fit > p {
+  flex: none;
+}
+
+.renewal-grid {
+  flex: 1;
+  min-height: 0;
+}
+
+.renewal-grid .renewal-month {
+  height: 100%;
+  margin-bottom: 0;
+}
+
+.renewal-grid .renewal-month td {
+  position: relative;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+}
+
+.renewal-day {
+  position: absolute;
+  inset: 0;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.renewal-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.day-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--color-ink);
+  opacity: 0;
+}
+
+.renewal-month td:hover .day-add,
+.renewal-month td:focus-within .day-add,
+.day-add:focus {
+  opacity: 1;
+}
+
+.day-add:hover {
+  background: var(--color-paper-deep);
+}
+
+.renewal-month td.is-out {
+  background: var(--color-paper-deep);
+  color: var(--color-muted);
+}
+
+.renewal-month .day-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  font-size: 14px;
+}
+
+.renewal-month .day-num.is-today {
+  border-radius: 999px;
+  background: var(--color-ink);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.renewal-event {
+  display: block;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--color-ink);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.renewal-event:hover {
+  text-decoration: underline;
+}
+
+.renewal-event.is-cancel {
+  background: transparent;
+  color: var(--color-muted);
+  border: 1px solid var(--color-line);
+  font-weight: 400;
+}
+
+.tool-panel-root {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.tool-panel-backdrop {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+}
+
+.tool-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(420px, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border-left: 1px solid var(--color-line);
+}
+
+.tool-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.tool-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+.renewal-pop {
+  position: fixed;
+  z-index: 50;
+  right: 24px;
+  bottom: 24px;
+  width: min(360px, calc(100vw - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  background: #ffffff;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+}
+
 .baseline-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
   padding-bottom: 32px;
+}
+
+.baseline-scroll > .stack,
+.baseline-scroll > form {
+  margin-bottom: 16px;
 }
 
 .stream-info {

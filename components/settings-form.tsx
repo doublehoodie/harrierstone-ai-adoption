@@ -8,7 +8,7 @@ import type { Workspace } from "@/lib/workspace"
 
 const empty: ActionResult | null = null
 
-export function SettingsForm({ workspace, mode }: { workspace: Workspace; mode: "general" | "privacy" }) {
+export function SettingsForm({ workspace, mode, zones }: { workspace: Workspace; mode: "general" | "privacy"; zones: string[] }) {
   const [state, action, pending] = useActionState(updateWorkspace, empty)
   return (
     <form action={action} className="stack">
@@ -25,7 +25,18 @@ export function SettingsForm({ workspace, mode }: { workspace: Workspace; mode: 
             <span>Bar: smallest change worth paying for (%)</span>
             <input className="input" name="practicalEffectPct" type="number" min={1} max={80} step={1} defaultValue={workspace.practicalEffectPct} required />
           </label>
-          <p className="form-note">New studies copy this. Existing studies keep theirs.</p>
+          <label className="field">
+            <span>Company time zone</span>
+            <select className="input" name="timeZone" defaultValue={workspace.timeZone}>
+              {zones.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="form-note">Renewals use this time zone for today. A renewal date stays the same calendar day everywhere.</p>
+          <p className="form-note">New studies copy the bar above. Existing studies keep theirs.</p>
         </>
       ) : (
         <>

@@ -758,6 +758,7 @@ export async function updateWorkspace(_prev: ActionResult | null, formData: Form
     company: text(formData, "company") || current.company,
     privacyFloor: Number(text(formData, "privacyFloor") || current.privacyFloor),
     practicalEffectPct: Number(text(formData, "practicalEffectPct") || current.practicalEffectPct),
+    timeZone: text(formData, "timeZone") || current.timeZone,
   })
   await saveWorkspace(next)
   refreshSettings()

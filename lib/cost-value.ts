@@ -1,5 +1,6 @@
 import { sourceAdapter } from "./connectors"
 import type { ChainNode, FunctionId, InvestmentCostLine, Study, ValueConversion } from "./types"
+import { annualCost } from "./renewals"
 import type { PortfolioInvestment, Workspace } from "./workspace"
 
 const LICENSE_SOURCES = new Set(["zylo", "productiv", "netsuite", "sap", "workday-financials", "billing", "csv-spend"])
@@ -68,8 +69,11 @@ export function applyContractRenewal(workspace: Workspace, study: Study, renewal
     : workspace.investments.find((item) => item.tool === study.tool) ?? null
   if (!investment || !renewalDate) return null
   investment.renewalDate = renewalDate
-  if (annual > 0) investment.costAnnual = annual
   if (seats > 0) investment.seats = seats
+  if (annual > 0) {
+    investment.billing = { amount: annual, basis: "total", period: "year" }
+    investment.costAnnual = annualCost(investment.billing, investment.seats)
+  }
   return investment
 }
 

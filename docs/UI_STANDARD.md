@@ -111,7 +111,7 @@ The goal is that any two edges that look like they should meet do meet, to the p
 - **Secondary:** white with a 1-pixel line border.
 - **Text:** no border, underlined on hover.
 
-They come in two heights: 32 pixels in bars and panels, 40 in forms. Labels are 14 pixels, weight 500, sentence case, and start with a verb ("Save template", "Start follow-up study"). Icon-only buttons are only for close, settings, zoom, fit and the floating assistant button, and each has a tooltip. Full-width black buttons appear only on sign-in.
+They come in two heights: 32 pixels in bars and panels, 40 in forms. Labels are 14 pixels, weight 500, sentence case, and start with a verb ("Save template", "Start follow-up study"). Icon-only buttons are only for close, settings, zoom, fit, the floating assistant button, the add-a-renewal button on a calendar day, and the add-tool plus next to Renewal calendar, and each has a tooltip. Full-width black buttons appear only on sign-in.
 
 **Chips.** Only for status ("Live", "Ended") and one category per item. At most two chips on any card, and never inside a sentence. "Sample data" stays in the header only.
 

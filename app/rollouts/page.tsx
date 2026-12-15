@@ -2,6 +2,7 @@ import Link from "next/link"
 import { Icon } from "@/components/icon"
 import { PortfolioFilters } from "@/components/portfolio-filters"
 import { RenewalRail } from "@/components/renewal-rail"
+import { ToolForm } from "@/components/tool-form"
 import {
   daysUntil,
   investmentStudyStatus,
@@ -10,7 +11,8 @@ import {
   renewalDueSoon,
   type InvestmentStudyStatus,
 } from "@/lib/always-on"
-import { shortDate, todayISO } from "@/lib/dates"
+import { shortDate, todayInZone } from "@/lib/dates"
+import { cancelBy, nextRenewal } from "@/lib/renewals"
 import { statusLabel as studyStatusLabel, studyStatus } from "@/lib/status"
 import { formatMoney, formatPct } from "@/lib/format"
 import { getStudy, getWorkspace, listStudies } from "@/lib/store"
@@ -21,16 +23,17 @@ import { investmentTeamIds, type PortfolioInvestment, type Workspace } from "@/l
 export default async function PortfolioPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string; investment?: string }>
+  searchParams: Promise<{ filter?: string; investment?: string; add?: string; edit?: string }>
 }) {
-  const { filter: rawFilter, investment: requested } = await searchParams
+  const { filter: rawFilter, investment: requested, add, edit } = await searchParams
   const filter = parseFilter(rawFilter)
-  const workspace = await getWorkspace()
-  const studies = await listStudies()
+  const [workspace, studies] = await Promise.all([getWorkspace(), listStudies()])
+  const today = todayInZone(workspace.timeZone)
   const studyById = new Map(studies.map((study) => [study.id, study]))
+  const activeInvestments = workspace.investments.filter((investment) => !investment.archived)
 
   const listed = []
-  for (const investment of workspace.investments) {
+  for (const investment of activeInvestments) {
     const study = investment.studyId ? studyById.get(investment.studyId) ?? (await getStudy(investment.studyId)) : null
     const linked = studies
       .filter((item) => item.portfolioInvestmentId === investment.id || item.id === investment.studyId)
@@ -42,11 +45,15 @@ export default async function PortfolioPage({
 
   const selected =
     rows.find((row) => row.investment.id === requested) ??
-    rows.find((row) => renewalDueSoon(row.investment, workspace.renewalLeadDays)) ??
+    rows.find((row) => renewalDueSoon(row.investment, workspace.renewalLeadDays, today)) ??
     rows[0]
 
-  const timeline = [...workspace.investments].sort((a, b) => a.renewalDate.localeCompare(b.renewalDate))
-  const today = todayISO()
+  const timeline = activeInvestments
+    .map((investment) => ({ investment, next: nextRenewal(investment, today) }))
+    .filter((row): row is { investment: PortfolioInvestment; next: string } => row.next != null)
+    .sort((a, b) => a.next.localeCompare(b.next))
+  const editing = edit ? activeInvestments.find((investment) => investment.id === edit) ?? null : null
+  const closeHref = portfolioHref(filter, selected?.investment.id)
 
   return (
     <div className="portfolio-page">
@@ -59,29 +66,41 @@ export default async function PortfolioPage({
             <Link href="/baseline" className="btn btn-ghost btn-icon" aria-label="Baseline streams" title="Baseline streams">
               <Icon name="status" size={16} />
             </Link>
-            <Link href="/studies/new" className="btn btn-icon" aria-label="New study" title="New study">
-              <Icon name="plus" size={16} />
+            <Link href="/studies/new" className="btn btn-ghost">
+              New study
             </Link>
           </div>
         </div>
 
-        {timeline.length > 0 && (
-          <section className="renewal-calendar" aria-label="Renewal calendar">
-            <p className="kicker">Renewal calendar</p>
+        <section className="renewal-calendar" aria-label="Renewal calendar">
+          <div className="renewal-calendar-head">
+            <Link href="/renewals" className="kicker">
+              Renewal calendar
+            </Link>
+            <Link
+              href={portfolioHref(filter, selected?.investment.id, { add: "1" })}
+              className="renewal-calendar-add"
+              aria-label="Add tool"
+              title="Add tool"
+            >
+              <Icon name="plus" size={14} />
+            </Link>
+          </div>
+          {timeline.length > 0 && (
             <RenewalRail
-              tiles={timeline.map((investment) => {
-                const days = daysUntil(today, investment.renewalDate)
+              tiles={timeline.map(({ investment, next }) => {
+                const days = daysUntil(today, next)
                 return {
                   id: investment.id,
                   href: `/baseline?investment=${investment.id}`,
-                  when: shortDate(investment.renewalDate),
+                  when: shortDate(next),
                   tool: investment.tool,
-                  meta: days < 0 ? `${Math.abs(days)} days past` : days === 0 ? "Today" : `${days} days`,
+                  meta: days === 0 ? "Today" : `${days} days`,
                 }
               })}
             />
-          </section>
-        )}
+          )}
+        </section>
 
         <div className="study-shell">
           <nav className="study-nav" aria-label="AI investments">
@@ -104,8 +123,8 @@ export default async function PortfolioPage({
                     <span className="pill">{FUNCTION_LABEL[investment.functionId]}</span>
                   </span>
                   <span className="study-pick-meta">{investment.vendor}</span>
-                  <span className="study-pick-meta">Renews {shortDate(investment.renewalDate)}</span>
-                  {renewalDueSoon(investment, workspace.renewalLeadDays) && (
+                  <span className="study-pick-meta">Renews {renewalWhen(investment, today)}</span>
+                  {renewalDueSoon(investment, workspace.renewalLeadDays, today) && (
                     <span className="study-pick-chain">Renewal within {workspace.renewalLeadDays} days</span>
                   )}
                 </Link>
@@ -121,6 +140,7 @@ export default async function PortfolioPage({
                 status={selected.status}
                 studyName={selected.study?.name ?? null}
                 linked={selected.linked}
+                today={today}
               />
             ) : (
               <p className="text-sm text-muted">No matches</p>
@@ -128,6 +148,8 @@ export default async function PortfolioPage({
           </div>
         </div>
       </div>
+      {add === "1" && <ToolForm renewalDate={today} returnTo={closeHref} closeHref={closeHref} />}
+      {editing && <ToolForm investment={editing} renewalDate={editing.renewalDate} returnTo={closeHref} closeHref={closeHref} />}
     </div>
   )
 }
@@ -138,12 +160,14 @@ function InvestmentDetail({
   status,
   studyName,
   linked,
+  today,
 }: {
   workspace: Workspace
   investment: PortfolioInvestment
   status: InvestmentStudyStatus
   studyName: string | null
   linked: Study[]
+  today: string
 }) {
   const leadDays = workspace.renewalLeadDays
   const streams = matchingStreamsForTeams(workspace, investmentTeamIds(investment))
@@ -152,6 +176,8 @@ function InvestmentDetail({
   const use = investmentUse(workspace, investment)
   const startHref = `/studies/new?investment=${investment.id}`
   const training = investment.kind === "training"
+  const next = nextRenewal(investment, today)
+  const cancel = next ? cancelBy(next, investment.noticeDays) : null
 
   return (
     <section className="card stack">
@@ -178,7 +204,8 @@ function InvestmentDetail({
         />
         <Fact label="Owner" value={investment.owner} />
         <Fact label="Live since" value={shortDate(investment.goLiveDate)} />
-        <Fact label="Renewal" value={shortDate(investment.renewalDate)} />
+        <Fact label="Renewal" value={next ? shortDate(next) : "No renewal scheduled"} />
+        {cancel && <Fact label="Cancel by" value={shortDate(cancel)} />}
         {training ? (
           <Fact label="Trained teams" value={names(investment.rolloutTeamIds)} />
         ) : (
@@ -222,7 +249,7 @@ function InvestmentDetail({
           }
         />
       </div>
-      {renewalDueSoon(investment, leadDays) && (
+      {renewalDueSoon(investment, leadDays, today) && (
         <div className="callout">
           <p className="callout-title">Renewal within {leadDays} days</p>
           {!investment.studyId && (
@@ -236,19 +263,19 @@ function InvestmentDetail({
           )}
         </div>
       )}
-      <div className="row">
-        {investment.studyId ? (
-          <Link className="btn btn-ghost" href={`/studies/${investment.studyId}`}>
-            Open study
-          </Link>
-        ) : (
-          !renewalDueSoon(investment, leadDays) && (
+      {(investment.studyId || !renewalDueSoon(investment, leadDays, today)) && (
+        <div className="row">
+          {investment.studyId ? (
+            <Link className="btn btn-ghost" href={`/studies/${investment.studyId}`}>
+              Open study
+            </Link>
+          ) : (
             <Link className="btn" href={startHref}>
               Start a study
             </Link>
-          )
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </section>
   )
 }
@@ -267,6 +294,22 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
       <p className="mt-1 font-semibold">{value}</p>
     </div>
   )
+}
+
+function renewalWhen(investment: PortfolioInvestment, today: string): string {
+  const next = nextRenewal(investment, today)
+  return next ? shortDate(next) : "No renewal scheduled"
+}
+
+function portfolioHref(filter: "all" | InvestmentStudyStatus, investment: string | undefined, extra?: Record<string, string>): string {
+  const params = new URLSearchParams()
+  if (investment) params.set("investment", investment)
+  if (filter !== "all") params.set("filter", filter)
+  if (extra) {
+    for (const [name, value] of Object.entries(extra)) params.set(name, value)
+  }
+  const query = params.toString()
+  return query ? `/rollouts?${query}` : "/rollouts"
 }
 
 function parseFilter(value: string | undefined): "all" | InvestmentStudyStatus {

@@ -142,6 +142,12 @@ describe("renewal alert timing", () => {
       useThreshold: 0.5,
       spendYtd: 0,
       studyId: null,
+      billing: { amount: 1, basis: "total" as const, period: "year" as const },
+      renewsEveryMonths: 12,
+      endsOn: null,
+      noticeDays: null,
+      autoRenews: true,
+      archived: false,
     }
     const later = { ...soon, id: "b", renewalDate: addDays(today, 120) }
     assert.equal(renewalDueSoon(soon, 90, today), true)
