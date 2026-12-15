@@ -43,7 +43,7 @@ import {
 } from "@/app/actions"
 import { AddOutcomeDialog, AddTeamDialog, CanvasToolbar, collapsedGroupHeight, GroupFrame, GroupInspector, groupAddLabel, sameArmAndRole } from "@/components/canvas-tools"
 import { takeSnapshot, viewGroups, type CanvasSnapshot } from "@/lib/canvas-edit"
-import { LinkInspector, NodeInspector } from "@/components/node-inspector"
+import { NodeInspector } from "@/components/node-inspector"
 import { Icon } from "@/components/icon"
 import { StudioRead } from "@/components/studio-read"
 import { StudyWorkspace } from "@/components/study-workspace"
@@ -303,7 +303,6 @@ function CanvasBoard({
     return graph.nodes.find((node) => node.kind === "investment")?.id ?? null
   })
   const [outline, setOutline] = useState(false)
-  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const pickedRef = useRef<string[]>([])
   const noteId = useRef(0)
@@ -352,7 +351,6 @@ function CanvasBoard({
     const match = (nodeId && graph.nodes.find((node) => node.id === nodeId)) || graph.nodes.find((node) => faceOf(node.kind) === face)
     if (match) {
       setSelectedId(match.id)
-      setSelectedEdgeId(null)
     }
   }
 
@@ -606,14 +604,10 @@ function CanvasBoard({
     [graph, locked, study],
   )
 
+  const [detailTick, setDetailTick] = useState(0)
   const onNodeClick: NodeMouseHandler = useCallback((_event, node) => {
     setSelectedId(node.id)
-    setSelectedEdgeId(null)
-  }, [])
-
-  const onEdgeClick = useCallback((_: React.MouseEvent, edge: Edge) => {
-    setSelectedEdgeId(edge.id)
-    setSelectedId(null)
+    setDetailTick((tick) => tick + 1)
   }, [])
 
   const [lineTip, setLineTip] = useState<{ text: string; x: number; y: number; left: boolean; up: boolean } | null>(null)
@@ -631,7 +625,6 @@ function CanvasBoard({
 
   const onPaneClick = useCallback(() => {
     setSelectedId(null)
-    setSelectedEdgeId(null)
   }, [])
 
   const onEdgeDoubleClick = useCallback(
@@ -710,9 +703,7 @@ function CanvasBoard({
     else if (groupId === "group-use") void commit(() => addCanvasAgent(study.id))
   }
 
-  const detail = selectedEdgeId ? (
-    <LinkInspector study={study} edgeId={selectedEdgeId} />
-  ) : selectedGroup ? (
+  const detail = selectedGroup ? (
     <GroupInspector
       study={study}
       group={selectedGroup}
@@ -740,7 +731,8 @@ function CanvasBoard({
       report={report}
       onSelectNode={selectNode}
       detail={detail}
-      detailOpen={Boolean(selected || selectedGroup || selectedEdgeId)}
+      detailOpen={Boolean(selected || selectedGroup)}
+      detailTick={detailTick}
     >
       <div className="studio-canvas-tools no-print">
         <div className="row">
@@ -822,7 +814,6 @@ function CanvasBoard({
           onNodeClick={onNodeClick}
           onNodeDragStart={onNodeDragStart}
           onNodeDragStop={onNodeDragStop}
-          onEdgeClick={onEdgeClick}
           onEdgeMouseEnter={showLineTip}
           onEdgeMouseMove={showLineTip}
           onEdgeMouseLeave={hideLineTip}

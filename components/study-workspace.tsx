@@ -34,6 +34,7 @@ export function StudyWorkspace({
   onSelectNode,
   detail,
   detailOpen = false,
+  detailTick = 0,
 }: {
   study: Study
   report: Report
@@ -41,10 +42,12 @@ export function StudyWorkspace({
   onSelectNode?: (nodeId: string | undefined, face: string) => void
   detail?: ReactNode
   detailOpen?: boolean
+  /** Changes on every node click, so the panel reopens even after it was closed. */
+  detailTick?: number
 }) {
   return (
     <Suspense fallback={<div className="studio-loading">Loading the study…</div>}>
-      <WorkspaceInner study={study} report={report} onSelectNode={onSelectNode} detail={detail} detailOpen={detailOpen}>
+      <WorkspaceInner study={study} report={report} onSelectNode={onSelectNode} detail={detail} detailOpen={detailOpen} detailTick={detailTick}>
         {children}
       </WorkspaceInner>
     </Suspense>
@@ -58,6 +61,7 @@ function WorkspaceInner({
   onSelectNode,
   detail,
   detailOpen,
+  detailTick,
 }: {
   study: Study
   report: Report
@@ -65,6 +69,7 @@ function WorkspaceInner({
   onSelectNode?: (nodeId: string | undefined, face: string) => void
   detail?: ReactNode
   detailOpen: boolean
+  detailTick: number
 }) {
   const router = useRouter()
   const search = useSearchParams()
@@ -94,7 +99,7 @@ function WorkspaceInner({
 
   useEffect(() => {
     if (detailOpen) setPanel("detail")
-  }, [detailOpen])
+  }, [detailOpen, detailTick])
 
   const pushQuery = useCallback(
     (nextMode: CanvasMode, nextPanel: WorkspacePanel) => {

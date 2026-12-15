@@ -14,7 +14,6 @@ import {
   recordOwnerDecision,
   requestFinanceRate,
   saveInspector,
-  saveLink,
   setCustomRole,
   setJoinsValueTotal,
   setValueConversion,
@@ -89,52 +88,6 @@ export function NodeInspector({
       {runMode && node.kind !== "experience" && <RunStatus study={study} node={node} report={report} />}
 
       <Status error={error} warnings={warnings} />
-    </div>
-  )
-}
-
-export function LinkInspector({ study, edgeId }: { study: Study; edgeId: string }) {
-  const edge = study.graph.edges.find((item) => item.id === edgeId)
-  const { run, pending, error } = useRunner()
-  const [saved, setSaved] = useState(false)
-  if (!edge) return <p className="text-sm text-muted">Link removed</p>
-  const from = study.graph.nodes.find((node) => node.id === edge.from)
-  const to = study.graph.nodes.find((node) => node.id === edge.to)
-  return (
-    <div className="inspector stack">
-      <header className="stack" style={{ gap: "0.2rem" }}>
-        <p className="kicker">Link</p>
-        <p className="font-semibold">
-          {from?.title ?? edge.from} → {to?.title ?? edge.to}
-        </p>
-      </header>
-      <section className="stack">
-        <p className="kicker">Setup</p>
-        {study.design.locked ? (
-          <p>{edge.rationale || "No reason written"}</p>
-        ) : (
-          <label className="field">
-            <span>Why this link</span>
-            <textarea
-              className="input"
-              defaultValue={edge.rationale ?? ""}
-              disabled={pending}
-              placeholder="Why we expect this to move the next step"
-              onBlur={(event) => {
-                const next = event.target.value
-                if (next.trim() === (edge.rationale ?? "")) return
-                run(async () => {
-                  const result = await saveLink(study.id, edge.id, next)
-                  if (result.ok) setSaved(true)
-                  return result
-                })
-              }}
-            />
-            {saved && <span className="form-note">Saved</span>}
-          </label>
-        )}
-      </section>
-      <Status error={error} warnings={[]} />
     </div>
   )
 }
