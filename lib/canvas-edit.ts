@@ -232,7 +232,7 @@ export function duplicateSelection(study: Study, nodeIds: string[]): { ok: true 
     if ((node.kind === "outcome" || node.kind === "value") && node.metricId) metricIds.add(node.metricId)
   }
   if (teamIds.size === 0 && metricIds.size === 0) {
-    return { ok: false, error: "Duplicate a people group or an outcome. Investment and Verdict stay one each." }
+    return { ok: false, error: "Duplicate a people group or an outcome. Investment and Decision stay one each." }
   }
   for (const teamId of teamIds) {
     const team = study.teams.find((item) => item.id === teamId)

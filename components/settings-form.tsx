@@ -22,7 +22,7 @@ export function SettingsForm({ workspace, mode }: { workspace: Workspace; mode: 
             <input className="input" name="company" defaultValue={workspace.company} required />
           </label>
           <label className="field">
-            <span>Improvement that would matter, %</span>
+            <span>Bar: smallest change worth paying for (%)</span>
             <input className="input" name="practicalEffectPct" type="number" min={1} max={80} step={1} defaultValue={workspace.practicalEffectPct} required />
           </label>
           <p className="form-note">New studies copy this. Existing studies keep theirs.</p>

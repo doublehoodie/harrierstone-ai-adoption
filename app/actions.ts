@@ -726,8 +726,11 @@ export async function deleteStudy(studyId: string, phrase: string): Promise<void
 }
 
 export async function resetDemoStudies(): Promise<ActionResult> {
+  const session = await currentSession()
+  if (session?.role !== "founder") return { ok: false, error: "Only a founder can reset sample data." }
   await resetDemos()
   refresh()
+  revalidatePath("/settings")
   return { ok: true }
 }
 
@@ -1655,7 +1658,7 @@ export async function deleteCanvasNodes(studyId: string, ids: string[]): Promise
         }
       }
       if (node.kind === "investment" || node.kind === "verdict" || node.kind === "value") {
-        reason = "Investment and Verdict stay on the canvas."
+        reason = "Investment and Decision stay on the canvas."
         continue
       }
       if (node.kind === "people" && node.teamId) {
@@ -1854,6 +1857,32 @@ export async function endStudyNow(studyId: string): Promise<ActionResult> {
   return await edit(studyId, (study) => {
     const error = endStudyEarly(study)
     if (error) return { ok: false, error }
+  })
+}
+
+export async function recordOwnerDecision(studyId: string, choice: string, reason: string): Promise<ActionResult> {
+  const allowed = ["keep", "expand", "cut", "change", "extend"] as const
+  if (!allowed.includes(choice as (typeof allowed)[number])) return { ok: false, error: "Pick Keep, Expand, Cut, Change the rollout, or Extend the study." }
+  const note = reason.trim()
+  if (note.length < 8) return { ok: false, error: "Write a one-sentence reason." }
+  return await edit(studyId, (study) => {
+    if (!study.design.locked) return { ok: false, error: "Lock and go live before recording a decision." }
+    const at = todayISO()
+    study.ownerDecision = {
+      choice: choice as (typeof allowed)[number],
+      reason: note,
+      by: study.owner,
+      at,
+    }
+    recordPostLiveChange(study, `Decision recorded: ${choice}. ${note}`)
+  })
+}
+
+export async function confirmStudyBar(studyId: string, field: "bar" | "cost", on: boolean): Promise<ActionResult> {
+  return await edit(studyId, (study) => {
+    if (study.design.locked) return { ok: false, error: lockedDesignError() }
+    if (field === "bar") study.design.barConfirmed = on
+    else study.design.costComparisonConfirmed = on
   })
 }
 

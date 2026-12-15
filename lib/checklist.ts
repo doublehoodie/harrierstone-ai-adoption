@@ -78,13 +78,33 @@ export function studyChecklist(study: Study): ChecklistItem[] {
     {
       id: "use",
       kind: "required",
-      label: "Confirm the use bar",
+      label: "Confirm the use target",
       detail: useConfirmed
         ? uses.map((node) => `${node.title} ${Math.round((node.threshold?.share ?? study.useThreshold.share) * 100)}%`).join(", ")
         : "Not confirmed yet",
       done: useConfirmed,
       face: "people",
       nodeId: uses.find((node) => !node.threshold?.confirmed)?.id,
+    },
+    {
+      id: "bar",
+      kind: "required",
+      label: "Confirm the bar",
+      detail: study.design.barConfirmed
+        ? `Smallest change worth paying for: ${Math.round(study.design.practicalEffectPct * 100)}%`
+        : "Not confirmed yet",
+      done: Boolean(study.design.barConfirmed),
+      face: "start",
+      nodeId: study.graph?.nodes.find((node) => node.kind === "investment")?.id,
+    },
+    {
+      id: "cost",
+      kind: "required",
+      label: "Confirm the cost comparison",
+      detail: study.design.costComparisonConfirmed ? "Licenses, usage, and training are set" : "Not confirmed yet",
+      done: Boolean(study.design.costComparisonConfirmed),
+      face: "start",
+      nodeId: study.graph?.nodes.find((node) => node.kind === "investment")?.id,
     },
     {
       id: "metrics",
@@ -120,7 +140,7 @@ export function studyChecklist(study: Study): ChecklistItem[] {
     {
       id: "chain",
       kind: "required",
-      label: "Link Investment → People → Use → Outcomes → Value → Verdict",
+      label: "Link Investment → People → Use → Outcomes → Value → Decision",
       detail: missing.length === 0 ? "Complete" : missing[0],
       done: missing.length === 0,
       face: "start",

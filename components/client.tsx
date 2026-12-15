@@ -65,22 +65,25 @@ export function PrintButton() {
   )
 }
 
-export function ResetDemos() {
+export function ResetSampleData() {
   const { run, pending, error } = useRunner()
   return (
-    <div>
-      <button
-        type="button"
-        className="btn btn-ghost"
-        disabled={pending}
-        onClick={() => {
-          if (!confirm("Reset the sample studies and the sample portfolio? Studies you created stay.")) return
-          run(() => resetDemoStudies())
-        }}
-      >
-        {pending ? "Resetting…" : "Reset sample rollouts"}
-      </button>
-      {error && <p className="form-error mt-2">{error}</p>}
+    <div className="stack">
+      <p className="text-sm text-muted">Replace the sample studies and sample portfolio with a fresh copy. Studies you created stay.</p>
+      <div>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={pending}
+          onClick={() => {
+            if (!confirm("Reset the sample studies and the sample portfolio? Studies you created stay.")) return
+            run(() => resetDemoStudies())
+          }}
+        >
+          {pending ? "Resetting…" : "Reset sample data"}
+        </button>
+        {error && <p className="form-error mt-2">{error}</p>}
+      </div>
     </div>
   )
 }

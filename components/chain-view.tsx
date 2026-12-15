@@ -39,7 +39,7 @@ export function ChainView({ study, report }: { study: Study; report: Report }) {
     uses.map(useLabel).join(", ") || "Use",
     outcomes.map((node) => node.title).join(", ") || "Outcomes",
     value?.title ?? "Value",
-    verdict?.title ?? "Verdict",
+    verdict?.title ?? "Decision",
   ].join(" → ")
   return (
     <section className="card stack" aria-label="Chain view">

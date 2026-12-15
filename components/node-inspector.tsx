@@ -11,6 +11,7 @@ import {
   launchPulse,
   markNotice,
   quoteValueRate,
+  recordOwnerDecision,
   requestFinanceRate,
   saveInspector,
   saveLink,
@@ -779,18 +780,55 @@ function ExperienceSetup({
 }
 
 function VerdictReading({ study, report }: { study: Study; report: Report }) {
+  const { run, pending } = useRunner()
+  const [choice, setChoice] = useState(report.ownerDecision?.choice ?? "keep")
+  const [reason, setReason] = useState(report.ownerDecision?.reason ?? "")
   return (
     <>
+      <p className="kicker">Reading</p>
+      <p className="font-semibold">{report.readingLabel}</p>
       <p className="text-sm">
         {report.chain.reason ? (
           <>
             <strong>{report.chain.label}.</strong> {report.chain.detail}
           </>
         ) : (
-          report.title
+          report.lede
         )}
       </p>
       {report.chain.valueLine && <p className="text-sm">{report.chain.valueLine}</p>}
+      {report.goalLine && <p className="text-sm">{report.goalLine}</p>}
+      <p className="kicker">Decision</p>
+      {report.ownerDecision ? (
+        <>
+          <p className="font-semibold">{report.decisionLabel.split(" · ")[0]}</p>
+          <p className="text-sm">
+            {report.ownerDecision.by} on {report.ownerDecision.at.slice(0, 10)}
+          </p>
+          <p className="text-sm">{report.ownerDecision.reason}</p>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-muted">No decision yet</p>
+          <label className="field">
+            <span>Choice</span>
+            <select className="input" value={choice} disabled={pending} onChange={(event) => setChoice(event.target.value as typeof choice)}>
+              <option value="keep">Keep</option>
+              <option value="expand">Expand</option>
+              <option value="cut">Cut</option>
+              <option value="change">Change the rollout</option>
+              <option value="extend">Extend the study</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Reason</span>
+            <input className="input" value={reason} disabled={pending} onChange={(event) => setReason(event.target.value)} />
+          </label>
+          <button type="button" className="btn" disabled={pending} onClick={() => run(() => recordOwnerDecision(study.id, choice, reason))}>
+            Record decision
+          </button>
+        </>
+      )}
       <Link className="text-link" href={`/studies/${study.id}/canvas?mode=report`}>
         Open the report
       </Link>
@@ -1084,7 +1122,7 @@ function RunStatus({ study, node, report }: { study: Study; node: ChainNode; rep
     <section className="stack">
       <p className="kicker">Status</p>
       <p>
-        <span className="kicker">Weeks received</span>
+        <span className="kicker">Measurement weeks</span>
         <br />
         {facts.weeks}
       </p>
@@ -1115,24 +1153,44 @@ function runFacts(study: Study, node: ChainNode, report: Report): { weeks: strin
     }
   }
   if (node.kind === "use" || node.kind === "people") {
-    const rows = study.usage.filter((point) => !node.teamId || point.teamId === node.teamId).sort((a, b) => a.period.localeCompare(b.period))
-    const last = rows[rows.length - 1]
+    const usageRows = study.usage.filter((point) => !node.teamId || point.teamId === node.teamId).sort((a, b) => a.period.localeCompare(b.period))
+    const agentRows = study.agents.filter((point) => !node.teamId || point.teamId === node.teamId).sort((a, b) => a.period.localeCompare(b.period))
+    const rows = usageRows.length > 0 ? usageRows : agentRows
+    const lastUsage = usageRows[usageRows.length - 1]
+    const lastAgent = agentRows[agentRows.length - 1]
     const headcount = node.headcount || study.teams.find((team) => team.id === node.teamId)?.headcount || 0
-    const share = last && headcount > 0 ? last.activeUsers / headcount : null
+    const share = lastUsage && headcount > 0 ? lastUsage.activeUsers / headcount : null
     const bar = Math.round((node.threshold?.share ?? study.useThreshold.share) * 100)
+    const weekCount = rows.length > 0 ? new Set(rows.map((row) => row.period)).size : weeks.post
     return {
-      weeks: String(new Set(rows.map((row) => row.period)).size),
-      latest: share != null ? `${Math.round(share * 100)}% active` : last ? `${last.activeUsers} active` : node.kind === "people" ? `${headcount} people` : "None yet",
+      weeks: String(weekCount),
+      latest:
+        share != null
+          ? `${Math.round(share * 100)}% active`
+          : lastUsage
+            ? `${lastUsage.activeUsers} active`
+            : lastAgent
+              ? `${lastAgent.units} work items`
+              : node.kind === "people"
+                ? `${headcount} people`
+                : "None yet",
       bar: node.kind === "use" ? `${bar}%` : "No use bar on this group",
     }
   }
   if (node.kind === "investment") {
-    const rows = [...study.usage].sort((a, b) => a.period.localeCompare(b.period))
-    const last = rows[rows.length - 1]
+    const usageRows = [...study.usage].sort((a, b) => a.period.localeCompare(b.period))
+    const agentRows = [...study.agents].sort((a, b) => a.period.localeCompare(b.period))
+    const lastUsage = usageRows[usageRows.length - 1]
+    const lastAgent = agentRows[agentRows.length - 1]
+    const annual = node.annualCost ?? (node.costLines ?? []).reduce((sum, line) => sum + line.annual, 0)
     return {
-      weeks: String(new Set(rows.map((row) => row.period)).size),
-      latest: last ? formatMoney(last.seatCost + last.tokenCost) : "None yet",
-      bar: node.annualCost != null ? formatMoney(node.annualCost) + " a year" : "No annual cost set",
+      weeks: String(weeks.post),
+      latest: lastUsage
+        ? formatMoney(lastUsage.seatCost + lastUsage.tokenCost)
+        : lastAgent
+          ? formatMoney(lastAgent.spend)
+          : "None yet",
+      bar: annual > 0 ? formatMoney(annual) + " a year" : "No annual contract yet, so spend can't be compared with plan.",
     }
   }
   if (node.kind === "value") {

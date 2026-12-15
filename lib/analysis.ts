@@ -11,6 +11,8 @@ import type {
   Direction,
   Metric,
   OutcomePoint,
+  OwnerDecision,
+  Reading,
   SegmentId,
   Study,
   Team,
@@ -85,7 +87,16 @@ export interface PulseRow {
 }
 
 export interface Report {
+  /** @deprecated Use reading. Kept for older tests and callers. */
   decision: Decision
+  reading: Reading
+  readingLabel: string
+  /** Owner-recorded decision, or null when none is on file. */
+  ownerDecision: OwnerDecision | null
+  decisionLabel: string
+  /** Progress toward an optional goal, 0–1, when both goal and primary allow it. */
+  goalProgress: number | null
+  goalLine: string | null
   title: string
   lede: string
   reasons: string[]
@@ -122,6 +133,21 @@ export interface Report {
   postLiveChanges: { at: string; text: string }[]
 }
 
+export const READING_LABEL: Record<Reading, string> = {
+  cleared_bar: "Cleared the bar",
+  below_bar: "Below the bar",
+  cant_tell: "Can't tell yet",
+  not_fairly_tested: "Not fairly tested",
+}
+
+export const OWNER_CHOICE_LABEL: Record<NonNullable<OwnerDecision>["choice"], string> = {
+  keep: "Keep",
+  expand: "Expand",
+  cut: "Cut",
+  change: "Change the rollout",
+  extend: "Extend the study",
+}
+
 export type ChainReason = "use_gap" | "outcome_gap" | "value_gap" | "chain_holds"
 
 export interface ChainLinkReading {
@@ -145,15 +171,79 @@ const SEGMENT_LABEL: Record<SegmentId, string> = {
   embedded: "Embedded",
 }
 
-function readingTitle(effect: Effect | null): string {
+function metricLine(effect: Effect | null): string {
   if (!effect || effect.did == null) return "Not enough on file"
   return `${effect.name} is ${formatChange(effect.did, effect.unit)}`
 }
 
-function reportTitle(rules: string[], decision: Decision, effect: Effect | null): string {
-  if (rules.includes("window_open")) return "Still measuring"
-  if (decision === "inconclusive") return effect?.did == null ? "Not enough on file" : "No decision yet"
-  return readingTitle(effect)
+function barAmount(study: Study, effect: Effect | null): number | null {
+  if (!effect || effect.baseline == null) return null
+  return Math.abs(effect.baseline * study.design.practicalEffectPct)
+}
+
+/** Reading against the bar. Use below the use target is Not fairly tested. */
+export function readingFor(
+  study: Study,
+  primary: Effect | null,
+  spend: Report["spend"],
+  rules: string[],
+): Reading {
+  const threshold = study.useThreshold ?? defaultThreshold(study.investmentKind)
+  const treatment = study.teams.filter((team) => team.arm === "treatment" && team.headcount >= study.privacyFloor)
+  const useRate = threshold.basis === "work_items" ? workItemRate(study, treatment) : spend.activeRate
+  const useKnown = useRate != null && Number.isFinite(useRate)
+  if (useKnown && useRate! < threshold.share && !rules.includes("design_unlocked") && !rules.includes("metrics_unlocked")) {
+    return "not_fairly_tested"
+  }
+  if (!primary || primary.did == null || primary.ciLow == null || primary.ciHigh == null) return "cant_tell"
+  if (
+    rules.includes("no_data") ||
+    rules.includes("amended") ||
+    rules.includes("retrospective") ||
+    rules.includes("no_comparison") ||
+    rules.includes("no_control") ||
+    rules.includes("no_treatment") ||
+    rules.includes("pretrend")
+  ) {
+    return "cant_tell"
+  }
+  const bar = barAmount(study, primary)
+  if (bar == null || bar <= 0) return "cant_tell"
+  const { ciLow, ciHigh, direction } = primary
+  if (direction === "higher_better") {
+    if (ciLow >= bar) return "cleared_bar"
+    if (ciHigh < bar) return "below_bar"
+    return "cant_tell"
+  }
+  if (ciHigh <= -bar) return "cleared_bar"
+  if (ciLow > -bar) return "below_bar"
+  return "cant_tell"
+}
+
+function goalProgressFor(study: Study, primary: Effect | null): { progress: number | null; line: string | null } {
+  const goal = study.goal
+  if (!goal?.label) return { progress: null, line: null }
+  if (goal.value == null || primary?.post.treatment == null || primary.baseline == null) {
+    return { progress: null, line: `Goal: ${goal.label}` }
+  }
+  const start = primary.baseline
+  const now = primary.post.treatment
+  const target = goal.value
+  const span = target - start
+  if (span === 0) return { progress: null, line: `Goal: ${goal.label}` }
+  const raw = (now - start) / span
+  const progress = Math.max(0, Math.min(1, raw))
+  return { progress, line: `${Math.round(progress * 100)}% of the way to your goal` }
+}
+
+function legacyDecision(reading: Reading, owner: OwnerDecision | null): Decision {
+  if (owner) {
+    if (owner.choice === "keep" || owner.choice === "expand" || owner.choice === "cut") return owner.choice
+    return "inconclusive"
+  }
+  if (reading === "cleared_bar") return "keep"
+  if (reading === "below_bar") return "cut"
+  return "inconclusive"
 }
 
 export function analyze(study: Study): Report {
@@ -266,47 +356,23 @@ export function analyze(study: Study): Report {
     )
   }
 
-  let decision: Decision = "inconclusive"
-  if (rules.length === 0 && primary && primary.did != null && primary.ciLow != null && primary.ciHigh != null) {
-    const room =
-      comparison &&
-      study.design.expandIntoControl &&
-      sumHead(control) >= floor
+  if (primary && primary.did != null && primary.ciLow != null && primary.ciHigh != null && rules.length === 0) {
+    const bar = barAmount(study, primary)
     if (primary.detectable && !primary.favorable) {
-      decision = "cut"
       rules.push("unfavorable")
-      reasons.push(
-        `${primary.name} moved the other way, and the 95% range does not include zero.`,
-      )
-    } else if (primary.detectable && primary.favorable && room) {
-      decision = "expand"
-      rules.push("favorable_expand")
-      reasons.push(
-        `${primary.name} improved, the 95% range does not include zero, and ${plural(sumHead(control), "person")} in the comparison group can still receive it.`,
-      )
+      reasons.push(`${primary.name} moved the other way, and the 95% range does not include zero.`)
     } else if (primary.detectable && primary.favorable) {
-      decision = "keep"
-      rules.push("favorable_keep")
-      reasons.push(
-        `${primary.name} improved, the 95% range does not include zero, and the comparison group is not a candidate.`,
-      )
-    } else if (primary.rulesOutPractical && spend.total > 0) {
-      decision = "cut"
+      rules.push("favorable")
+      reasons.push(`${primary.name} improved, and the 95% range does not include zero.`)
+    } else if (bar != null && primary.rulesOutPractical && spend.total > 0) {
       rules.push("benefit_ruled_out")
-      reasons.push(
-        `A gain of the size you said would matter sits outside the 95% range. ${formatMoney(spend.total)} has been spent.`,
-      )
-    } else if (primary.rulesOutPractical) {
-      decision = "keep"
+      reasons.push(`A gain of the size you said would matter sits outside the 95% range. ${formatMoney(spend.total)} has been spent.`)
+    } else if (bar != null && primary.rulesOutPractical) {
       rules.push("benefit_ruled_out_free")
-      reasons.push(
-        "A gain of the size you said would matter sits outside the 95% range. There is no tool spend recorded.",
-      )
-    } else {
+      reasons.push("A gain of the size you said would matter sits outside the 95% range. There is no tool spend recorded.")
+    } else if (bar != null) {
       rules.push("benefit_ambiguous")
-      reasons.push(
-        "The 95% range includes no change and also includes a gain that would matter.",
-      )
+      reasons.push("The 95% range includes no change and also includes a gain that would matter.")
     }
   }
 
@@ -339,21 +405,39 @@ export function analyze(study: Study): Report {
   const autoMapped = study.roles.filter((role) => role.autoMapped).length
   const autoMapRate = study.roles.length ? autoMapped / study.roles.length : null
   const costs = costsFor(study, treatment, comparison ? control : [])
+  const reading = readingFor(study, primary, spend, rules)
+  const readingLabel = READING_LABEL[reading]
+  const ownerDecision = study.ownerDecision ?? null
+  const decisionLabel = ownerDecision
+    ? `${OWNER_CHOICE_LABEL[ownerDecision.choice]} · ${ownerDecision.by} on ${ownerDecision.at.slice(0, 10)}`
+    : "No decision yet"
+  const decision = legacyDecision(reading, ownerDecision)
+  const goal = goalProgressFor(study, primary)
   const chain = readChain(study, {
-    decision,
+    reading,
     primary,
     spend,
     costs,
     treatment,
   })
+  const title =
+    rules.includes("window_open") && reading === "cant_tell"
+      ? "Can't tell yet"
+      : readingLabel
 
   return {
     decision,
-    title: reportTitle(rules, decision, primary),
-    lede: ledeFor(primary, comparison),
+    reading,
+    readingLabel,
+    ownerDecision,
+    decisionLabel,
+    goalProgress: goal.progress,
+    goalLine: goal.line,
+    title,
+    lede: ledeFor(primary, comparison) || metricLine(primary),
     reasons,
     warnings,
-    nextStep: nextStepFor(rules),
+    nextStep: nextStepFor(rules, ownerDecision),
     rules,
     exploratory: rules.includes("amended") || rules.includes("retrospective"),
     comparison,
@@ -380,7 +464,7 @@ export function analyze(study: Study): Report {
 function readChain(
   study: Study,
   input: {
-    decision: Decision
+    reading: Reading
     primary: Effect | null
     spend: Report["spend"]
     costs: CostRow[]
@@ -401,11 +485,12 @@ function readChain(
       : `Use ${seen} in a typical week (bar ${bar}).`
 
   let reason: ChainReason | null = null
-  if (input.decision === "keep" || input.decision === "expand" || input.decision === "cut") {
-    if (!useMet) reason = "use_gap"
-    else if (!(input.primary?.detectable && input.primary.favorable)) reason = "outcome_gap"
-    else if (!value.covers) reason = "value_gap"
-    else reason = "chain_holds"
+  if (input.reading === "not_fairly_tested" || (useKnown && !useMet && input.reading !== "cant_tell")) {
+    reason = "use_gap"
+  } else if (input.reading === "below_bar") {
+    reason = "outcome_gap"
+  } else if (input.reading === "cleared_bar") {
+    reason = value.covers ? "chain_holds" : "value_gap"
   }
 
   const label =
@@ -574,7 +659,7 @@ function ledeFor(effect: Effect | null, comparison: boolean): string {
   return text
 }
 
-function nextStepFor(rules: string[]): string {
+function nextStepFor(rules: string[], owner: OwnerDecision | null): string {
   if (rules.includes("metrics_unlocked")) return "The metrics are not confirmed yet."
   if (rules.includes("design_unlocked")) return "The groups are not confirmed yet."
   if (rules.includes("no_data")) return "Needs two weeks before and two after go-live on the primary metric."
@@ -583,12 +668,7 @@ function nextStepFor(rules: string[]): string {
   if (rules.includes("amended") || rules.includes("retrospective")) {
     return "The metric or the groups changed after confirmation, or the groups were confirmed after measurement data was already in."
   }
-  if (rules.includes("favorable_expand")) {
-    return "The primary metric moved in the agreed direction, and the comparison group has not received it."
-  }
-  if (rules.includes("favorable_keep")) {
-    return "The primary metric moved in the agreed direction, and the comparison group is not a candidate."
-  }
+  if (!owner) return "Record a decision: Keep, Expand, Cut, Change the rollout, or Extend the study."
   if (rules.includes("unfavorable")) return "The primary metric moved the other way."
   if (rules.includes("benefit_ruled_out")) {
     return "A gain that would matter sits outside the 95% range, and tool spend is on file."
@@ -596,6 +676,7 @@ function nextStepFor(rules: string[]): string {
   if (rules.includes("benefit_ruled_out_free")) {
     return "A gain that would matter sits outside the 95% range, and no tool spend is on file."
   }
+  if (rules.includes("favorable")) return "The primary metric moved in the agreed direction."
   return "The 95% range includes no change and also includes a gain of the size that was set as mattering."
 }
 

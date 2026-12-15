@@ -29,7 +29,7 @@ export function StatusBoard({
   const heldN = held.reduce((sum, team) => sum + team.headcount, 0)
   const totalN = firstN + heldN
   const planned = study.design.plannedPostWeeks
-  const unmarked = report.decision === "inconclusive"
+  const decided = Boolean(report.ownerDecision)
   const historyPct = Math.min(100, ((primary?.weeksPre ?? 0) / 4) * 100)
   const measurePct = Math.min(100, planned > 0 ? ((primary?.weeksPost ?? 0) / planned) * 100 : 0)
 
@@ -60,8 +60,8 @@ export function StatusBoard({
         <Stat
           label="Change"
           value={primary?.did == null ? "—" : formatChange(primary.did, primary.unit)}
-          note={unmarked ? (live ? "Still measuring" : "No decision yet") : (primary?.name ?? "No metric yet")}
-          tone={readingClass(primary, !unmarked)}
+          note={live ? report.readingLabel : decided ? report.decisionLabel.split(" · ")[0] : "No decision yet"}
+          tone={readingClass(primary, report.reading === "cleared_bar" || report.reading === "below_bar")}
         />
         <Stat
           label="Range"

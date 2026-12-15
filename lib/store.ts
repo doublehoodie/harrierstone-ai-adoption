@@ -12,8 +12,23 @@ import { buildAppDemos } from "./synthetic"
 import type { Study } from "./types"
 import { normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 16
+const VERSION = 17
 const DEMO_ORDER = ["meridian", "brightline", "halcyon", "lumen"]
+/** Leftover non-sample studies deleted in the Pass 1 sample-data reset (UI_STANDARD). */
+const DROP_STUDY_IDS = new Set([
+  "7125f0ae-555c-41f4-93f7-f50d463dd3fb",
+  "80d06d60-5bea-46ba-b605-84139cc20987",
+  "eb2cad09-24f4-4e01-9659-32d8f855f0fd",
+  "7740245f-9ebc-44e5-9714-6cafae2c3957",
+  "80407ca1-974e-402a-96f2-d40cbbe4791b",
+  "c09e8f07-1ca4-4b7c-95f9-532f2ba83471",
+  "e0b321be-15e7-49af-b721-9ef20c0fee61",
+  "a46e9862-6b50-4ec7-bf69-461cc0334981",
+  "5a347c08-c6ea-44ce-a9f3-f9a57cb1d9b3",
+  "bc2880bd-7c67-426b-a7ee-c860bbc8db3f",
+  "9dccea74-3f4c-4887-bdcd-e36a081b93d4",
+  "6e247f51-d4dc-4a51-910a-ab4f6e6760d4",
+])
 
 interface DB {
   version: number
@@ -61,7 +76,9 @@ export function readDb(): DB {
     if (!file) throw new Error("No writable store")
     const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as DB
     if (!parsed || parsed.version !== VERSION || !Array.isArray(parsed.studies)) {
-      const user = Array.isArray(parsed?.studies) ? parsed.studies.filter((study) => !study.demo) : []
+      const user = Array.isArray(parsed?.studies)
+        ? parsed.studies.filter((study) => !study.demo && !DROP_STUDY_IDS.has(study.id))
+        : []
       const demos = buildAppDemos()
       const next = {
         version: VERSION,
@@ -152,6 +169,24 @@ export async function getStudy(id: string): Promise<Study | null> {
 }
 
 export async function saveStudy(study: Study): Promise<void> {
+  if (study.demo) {
+    try {
+      const session = await currentSession()
+      if (session?.role !== "guest") {
+        const { db } = await open()
+        const fresh = buildAppDemos().find((item) => item.id === study.id)
+        const index = db.studies.findIndex((item) => item.id === study.id)
+        if (fresh && index >= 0) db.studies[index] = fresh
+        return
+      }
+    } catch {
+      const { db } = await open()
+      const fresh = buildAppDemos().find((item) => item.id === study.id)
+      const index = db.studies.findIndex((item) => item.id === study.id)
+      if (fresh && index >= 0) db.studies[index] = fresh
+      return
+    }
+  }
   const { db, save } = await open()
   const index = db.studies.findIndex((item) => item.id === study.id)
   if (index === -1) db.studies.push(study)
@@ -176,7 +211,7 @@ export async function resetDemos(): Promise<void> {
     /* Shared reset below. */
   }
   const db = readDb()
-  const own = db.studies.filter((study) => !study.demo)
+  const own = db.studies.filter((study) => !study.demo && !DROP_STUDY_IDS.has(study.id))
   const demos = buildAppDemos()
   writeDb({ version: VERSION, studies: [...demos, ...own], workspace: buildDemoWorkspace(db.workspace, demos) })
 }

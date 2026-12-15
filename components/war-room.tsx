@@ -26,11 +26,11 @@ export function WarRoom({ study, report, home = false }: { study: Study; report:
           {primary?.did == null ? (
             "No reading yet."
           ) : (
-            <span className={readingClass(primary, report.decision !== "inconclusive")}>
+            <span className={readingClass(primary, report.reading === "cleared_bar" || report.reading === "below_bar")}>
               {`${primary.name} is ${formatChange(primary.did, primary.unit)} so far${primary.ciLow != null && primary.ciHigh != null ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})` : ""}.`}
             </span>
           )}{" "}
-          {primary?.did != null && <span className="pill">Unmarked</span>}
+          {primary?.did != null && <span className="pill">{report.readingLabel}</span>}
         </p>
         {home && (
           <p className="text-sm text-muted">{`${weekCounts(study).post} of ${study.design.plannedPostWeeks} weeks in`}</p>

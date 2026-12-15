@@ -1,5 +1,4 @@
 import Link from "next/link"
-import { ResetDemos } from "@/components/client"
 import { Icon } from "@/components/icon"
 import { InfoButton } from "@/components/info-button"
 import { PortfolioFilters } from "@/components/portfolio-filters"
@@ -114,9 +113,6 @@ export default async function PortfolioPage({
                 </Link>
               )
             })}
-            <div className="mt-4">
-              <ResetDemos />
-            </div>
           </nav>
 
           <div className="study-content stack">

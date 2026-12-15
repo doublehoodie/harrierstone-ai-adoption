@@ -76,7 +76,7 @@ const KIND_NAME: Record<ChainNode["kind"], string> = {
   use: "Use",
   outcome: "Outcomes",
   value: "Value",
-  verdict: "Verdict",
+  verdict: "Decision",
   condition: "a condition",
   experience: "Experience",
   comparison: "a comparison",
@@ -103,7 +103,7 @@ const MAIN_NODE_TOP = MAIN_CENTER - NODE_H / 2
 const EXPERIENCE_TOP = MAIN_NODE_TOP + NODE_H + STACK_GAP
 const WAITS_TOP = MAIN_TALL_TOP + GROUP_TALL + STACK_GAP
 
-/** Layer columns left → right: Investment, People, Use, Outcomes, Value, Verdict. Experience sits under Investment. Conditions sits above People. */
+/** Layer columns left → right: Investment, People, Use, Outcomes, Value, Decision. Experience sits under Investment. Conditions sits above People. */
 export const LAYER_X: Record<ChainNode["kind"], number> = {
   investment: X0,
   people: X0 + COL,
@@ -261,7 +261,7 @@ export function graphForStudy(study: Study): StudyGraph {
       rolloutDate: study.design.rolloutDate,
       cost: { seats: study.weeklyLoadedCost, tokens: 0, agents: 0, training: study.otherSpend },
     }),
-    node({ id: "verdict", kind: "verdict", title: "Verdict" }),
+    node({ id: "verdict", kind: "verdict", title: "Decision" }),
   ]
   if (showExperience) nodes.splice(1, 0, node({ id: "experience", kind: "experience", title: "Experience" }))
   if (showConditions) {
@@ -437,6 +437,7 @@ export function refreshGraph(study: Study): void {
         vendor: was.vendor ?? item.vendor,
         annualCost: was.annualCost ?? item.annualCost,
         seats: was.seats ?? item.seats,
+        costLines: was.costLines ?? item.costLines,
         channel: was.channel ?? item.channel,
         conversion: item.kind === "value" ? (was.conversion ?? item.conversion) : item.conversion,
         title: item.kind === "value" && was.conversion ? was.title : item.title,
@@ -524,11 +525,11 @@ export function validateChain(
   }
 
   if (!graph.nodes.some((item) => item.kind === "verdict")) {
-    missing.push("Add a Verdict at the end of the chain.")
+    missing.push("Add a Decision at the end of the chain.")
   } else {
     const verdict = graph.nodes.find((item) => item.kind === "verdict")!
     const intoVerdict = graph.edges.some((edge) => edge.to === verdict.id && graph.nodes.find((item) => item.id === edge.from)?.kind === "value")
-    if (!intoVerdict) missing.push("Link at least one Value to the Verdict.")
+    if (!intoVerdict) missing.push("Link at least one Value to Decision.")
   }
 
   for (const group of graph.nodes.filter((item) => item.kind === "people" && item.worker !== "agent")) {

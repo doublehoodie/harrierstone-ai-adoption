@@ -16,7 +16,7 @@ const CHIP: Record<string, string> = {
   experience: "Experience",
   outcome: "Outcomes",
   value: "Value",
-  verdict: "Verdict",
+  verdict: "Decision",
 }
 
 export function TemplatePicker({

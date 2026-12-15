@@ -52,7 +52,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
       use ? useLabel(use) : "Use",
       outcomes.map((node) => node.title).join(", ") || "Outcomes",
       value?.title ?? "Value",
-      verdict?.title ?? "Verdict",
+      verdict?.title ?? "Decision",
     ].join(" → "),
   )
   if (report.chain.reason) writer.paragraph(`${report.chain.label}. ${report.chain.detail}`)

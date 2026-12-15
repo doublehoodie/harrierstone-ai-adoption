@@ -8,12 +8,29 @@ import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Study } from "@/lib/types"
 
 export function DecisionBanner({ report, study }: { report: Report; study: Study }) {
+  const decided = Boolean(report.ownerDecision)
   return (
     <section className="banner stack" style={{ gap: "1rem" }}>
       <div>
         <p className="kicker">{FUNCTION_LABEL[study.functionId]}</p>
-        <h2 className={readingClass(report.primary, report.decision !== "inconclusive")}>{report.title}</h2>
-        <p className="max-w-3xl text-[1.05rem] leading-relaxed">{report.lede}</p>
+        <div className="row" style={{ gap: "2rem", alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div className="stack" style={{ gap: "0.35rem", minWidth: "12rem" }}>
+            <p className="text-sm text-muted">Reading</p>
+            <h2 className={readingClass(report.primary, report.reading === "cleared_bar" || report.reading === "below_bar")}>{report.readingLabel}</h2>
+          </div>
+          <div className="stack" style={{ gap: "0.35rem", minWidth: "12rem" }}>
+            <p className="text-sm text-muted">Decision</p>
+            <h2 className={decided ? undefined : "text-muted"}>{report.ownerDecision ? report.decisionLabel.split(" · ")[0] : "No decision yet"}</h2>
+            {report.ownerDecision && (
+              <p className="text-sm text-muted">
+                {report.ownerDecision.by} on {report.ownerDecision.at.slice(0, 10)}
+              </p>
+            )}
+            {report.ownerDecision?.reason && <p className="text-sm">{report.ownerDecision.reason}</p>}
+          </div>
+        </div>
+        <p className="max-w-3xl text-[1.05rem] leading-relaxed mt-3">{report.lede}</p>
+        {report.goalLine && <p className="mt-2 text-sm">{report.goalLine}</p>}
         {report.endedEarly && <p className="mt-3 text-sm">{report.endedEarly}</p>}
         {report.reasons.length > 0 && (
           <ul className="mt-4 max-w-3xl list-disc space-y-1 pl-5 text-sm">
@@ -73,7 +90,7 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
           <>
             <ChartLegend comparison={report.comparison && primary.series.some((point) => point.control != null)} />
             <CompareChart series={primary.series} unit={primary.unit} rollout={study.design.rolloutDate} />
-            <EffectTable effects={[primary]} mark={report.decision !== "inconclusive"} />
+            <EffectTable effects={[primary]} mark={report.reading === "cleared_bar" || report.reading === "below_bar"} />
           </>
         ) : (
           <p className="text-muted">Needs weeks before and after go-live</p>
@@ -84,7 +101,7 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
         <section>
           <h3 className="section-title">The other metrics</h3>
           <div className="card">
-            <EffectTable effects={report.effects.filter((effect) => !effect.primary)} mark={report.decision !== "inconclusive"} />
+            <EffectTable effects={report.effects.filter((effect) => !effect.primary)} mark={report.reading === "cleared_bar" || report.reading === "below_bar"} />
           </div>
         </section>
       )}
@@ -291,12 +308,12 @@ function EffectTable({ effects, mark }: { effects: Effect[]; mark: boolean }) {
 function readEffect(effect: Effect, settled: boolean): string {
   if (effect.did == null) return "Not enough weeks"
   if (!effect.detectable) return "Range includes no change"
-  if (!settled) return "No decision yet"
+  if (!settled) return "Range still straddles the bar"
   return effect.favorable ? "Agreed direction" : "Other direction"
 }
 
 function Confidence({ confidence }: { confidence: Effect["confidence"] }) {
-  const label = { high: "Narrow range", moderate: "Usable range", low: "Fragile", insufficient: "Not enough" }[confidence]
+  const label = { high: "Narrow range", moderate: "Usable range", low: "Uncertain", insufficient: "Not enough" }[confidence]
   const tone = confidence === "high" ? "pill-good" : confidence === "moderate" ? "pill-strong" : confidence === "low" ? "pill-warn" : "pill"
   return <span className={`pill ${tone}`}>{label}</span>
 }

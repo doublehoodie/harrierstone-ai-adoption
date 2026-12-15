@@ -1,6 +1,7 @@
 import { addDays, daysBetween, mondayOf, todayISO, weeksFrom } from "./dates"
 import { gaussian, hashSeed, mulberry32 } from "./rng"
 import { refreshGraph } from "./chain"
+import { upsertCostLine } from "./cost-value"
 import { installOrg } from "./org"
 import { getTemplate } from "./templates"
 import { SECTION_IDS, type Arm, type FunctionId, type InvestmentKind, type Origin, type SegmentId, type Study, type TemplateMetric } from "./types"
@@ -552,8 +553,13 @@ interface DemoInput {
   postWeeks?: number
   /** Center of weekly seat use. Defaults to 0.7. */
   useRate?: number
+  seats?: number
+  annualCost?: number
+  portfolioInvestmentId?: string
   /** A rate the sample study's owner already supplied. */
   valueRate?: { amount: number; unit: string; source: string; owner: string }
+  ownerDecision?: { choice: "keep" | "expand" | "cut" | "change" | "extend"; reason: string }
+  goal?: { label: string; value?: number }
 }
 
 function buildDemo(input: DemoInput): Study {
@@ -606,7 +612,18 @@ function buildDemo(input: DemoInput): Study {
     if (day >= 2 && invited > 0) writePulse(study, "followup", addDays(period, 1), study.openWeek.replies / invited)
   }
   study.useThreshold.confirmed = true
+  study.design.barConfirmed = true
+  study.design.costComparisonConfirmed = true
+  if (input.portfolioInvestmentId) study.portfolioInvestmentId = input.portfolioInvestmentId
+  if (input.goal) study.goal = input.goal
   refreshGraph(study)
+  const investment = study.graph.nodes.find((node) => node.kind === "investment")
+  if (investment) {
+    if (input.seats != null) investment.seats = input.seats
+    if (input.annualCost != null && input.annualCost > 0) {
+      upsertCostLine(investment, input.investmentKind === "agent" ? "usage" : "licenses", input.annualCost, input.investmentKind === "agent" ? "billing" : undefined)
+    }
+  }
   if (input.valueRate) {
     const value =
       study.graph.nodes.find((node) => node.kind === "value" && node.metricId === study.primaryMetricId) ??
@@ -627,6 +644,15 @@ function buildDemo(input: DemoInput): Study {
       }
     }
   }
+  if (input.ownerDecision && weeks >= study.design.plannedPostWeeks) {
+    study.ownerDecision = {
+      choice: input.ownerDecision.choice,
+      reason: input.ownerDecision.reason,
+      by: input.owner,
+      at: addDays(input.rolloutDate, study.design.plannedPostWeeks * 7),
+    }
+  }
+  study.postLiveChanges = []
   return study
 }
 
@@ -656,6 +682,17 @@ export function buildDemos(): Study[] {
       expandIntoControl: true,
       responseRate: 0.62,
       postWeeks: 4,
+      seats: 80,
+      annualCost: 192_000,
+      portfolioInvestmentId: "inv-cursor",
+      useRate: 0.78,
+      valueRate: {
+        amount: 95,
+        unit: "hour",
+        source: "Finance loaded cost for Platform engineers",
+        owner: "VP Engineering",
+      },
+      goal: { label: "Cover annual seat cost from time saved", value: 192_000 },
     }),
     buildDemo({
       id: "northwind",
@@ -670,6 +707,18 @@ export function buildDemos(): Study[] {
       rolloutDate: "2026-08-17",
       expandIntoControl: true,
       responseRate: 0.64,
+      seats: 80,
+      annualCost: 192_000,
+      valueRate: {
+        amount: 95,
+        unit: "hour",
+        source: "Finance loaded cost",
+        owner: "VP Engineering",
+      },
+      ownerDecision: {
+        choice: "expand",
+        reason: "Cycle time cleared the bar — expand into the waiting teams.",
+      },
     }),
     buildDemo({
       id: "brightline",
@@ -684,6 +733,20 @@ export function buildDemos(): Study[] {
       rolloutDate: endedRollout,
       expandIntoControl: false,
       responseRate: 0.71,
+      seats: 1,
+      annualCost: 96_000,
+      portfolioInvestmentId: "inv-resolve",
+      valueRate: {
+        amount: 28,
+        unit: "ticket",
+        source: "Support ops cost per ticket handled",
+        owner: "Head of Support",
+      },
+      ownerDecision: {
+        choice: "keep",
+        reason: "Keep running while we fix handoff quality — use never cleared the bar.",
+      },
+      goal: { label: "Cover agent cost within two quarters", value: 96_000 },
     }),
     buildDemo({
       id: "halcyon",
@@ -698,6 +761,21 @@ export function buildDemos(): Study[] {
       rolloutDate: endedRollout,
       expandIntoControl: true,
       responseRate: 0.34,
+      seats: 17,
+      annualCost: 12_240,
+      portfolioInvestmentId: "inv-chatgpt-hr",
+      useRate: 0.55,
+      valueRate: {
+        amount: 72,
+        unit: "hour",
+        source: "HR loaded cost for recruiting roles",
+        owner: "CHRO",
+      },
+      ownerDecision: {
+        choice: "extend",
+        reason: "Sample is too thin to judge — extend measurement another quarter.",
+      },
+      goal: { label: "Show time saved covers seat cost", value: 12_240 },
     }),
     buildDemo({
       id: "lumen",
@@ -712,6 +790,21 @@ export function buildDemos(): Study[] {
       rolloutDate: endedRollout,
       expandIntoControl: true,
       responseRate: 0.52,
+      seats: 54,
+      annualCost: 42_120,
+      portfolioInvestmentId: "inv-sales-writing",
+      useRate: 0.82,
+      valueRate: {
+        amount: 180,
+        unit: "deal-hour",
+        source: "Sales ops time value for AE writing",
+        owner: "VP Sales",
+      },
+      ownerDecision: {
+        choice: "cut",
+        reason: "Sellers used it, but win rate never cleared the bar — cut the rollout.",
+      },
+      goal: { label: "Lift win rate enough to cover seat cost", value: 42_120 },
     }),
     buildDemo({
       id: "keel",
@@ -726,7 +819,13 @@ export function buildDemos(): Study[] {
       rolloutDate: "2026-08-17",
       expandIntoControl: true,
       responseRate: 0.61,
+      seats: 80,
+      annualCost: 192_000,
       valueRate: { amount: 0.25, unit: "hour", source: "Finance note", owner: "VP Finance" },
+      ownerDecision: {
+        choice: "cut",
+        reason: "Time moved, but the rate does not cover seat cost.",
+      },
     }),
   ]
 }

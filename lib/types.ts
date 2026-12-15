@@ -19,7 +19,28 @@ export type Origin = "none" | "synthetic" | "upload"
 
 export type Exposure = "high" | "medium" | "low"
 
+/** @deprecated Prefer Reading for the estimate and OwnerDecision for the recorded choice. Kept for older reports. */
 export type Decision = "keep" | "expand" | "cut" | "inconclusive"
+
+/** Reading against the bar the owner set before go-live. */
+export type Reading = "cleared_bar" | "below_bar" | "cant_tell" | "not_fairly_tested"
+
+/** Choice the study owner records after seeing the reading. */
+export type OwnerChoice = "keep" | "expand" | "cut" | "change" | "extend"
+
+export interface OwnerDecision {
+  choice: OwnerChoice
+  reason: string
+  by: string
+  at: string
+}
+
+/** Optional outcome level the owner hopes to reach. Never changes the reading. */
+export interface StudyGoal {
+  label: string
+  /** Absolute level on the primary metric, when set. */
+  value?: number
+}
 
 export type Confidence = "high" | "moderate" | "low" | "insufficient"
 
@@ -194,8 +215,12 @@ export interface StudyDesign {
   plannedBaselineWeeks: number
   /** Past = history already on file. Forward = capture weeks before go-live. */
   baselineMode: "past" | "forward"
-  /** Share of baseline that would be enough to matter. 0.1 = 10%. */
+  /** Share of baseline that would be enough to matter. 0.1 = 10%. The bar. */
   practicalEffectPct: number
+  /** Owner confirmed the bar before lock. */
+  barConfirmed?: boolean
+  /** Owner confirmed the cost comparison (licenses, usage, training) before lock. */
+  costComparisonConfirmed?: boolean
   locked: boolean
   lockedAt: string | null
   /** When false, a favorable result stays "keep" rather than "expand". */
@@ -433,6 +458,10 @@ export interface Study {
   design: StudyDesign
   /** Pre-registered use bar. Unconfirmed until the study owner says so. */
   useThreshold: UseThreshold
+  /** Optional goal level. Progress only. */
+  goal?: StudyGoal | null
+  /** Decision the owner recorded. Absent means No decision yet. */
+  ownerDecision?: OwnerDecision | null
   /** Linked layers for this study. */
   graph: StudyGraph
   /** Employee check-in block. Omitted means on. */

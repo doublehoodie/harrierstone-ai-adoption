@@ -1,5 +1,6 @@
 import Link from "next/link"
 import { ConnectedAccounts } from "@/components/connector-list"
+import { ResetSampleData } from "@/components/client"
 import { Icon, type IconName } from "@/components/icon"
 import { SettingsForm } from "@/components/settings-form"
 import { connectableSources } from "@/lib/connectors"
@@ -15,7 +16,9 @@ const SECTIONS: { id: string; label: string; icon: IconName }[] = [
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {
   const { section } = await searchParams
-  const guest = (await currentSession())?.role === "guest"
+  const session = await currentSession()
+  const guest = session?.role === "guest"
+  const founder = session?.role === "founder"
   const sections = guest ? SECTIONS.filter((item) => item.id !== "connectors") : SECTIONS
   const current = sections.some((item) => item.id === section) ? section! : "general"
   const workspace = await getWorkspace()
@@ -41,6 +44,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <section className="card stack">
               <h2 className="font-semibold">General</h2>
               <SettingsForm workspace={workspace} mode="general" />
+              {founder && (
+                <div className="stack" style={{ marginTop: 24 }}>
+                  <h3 className="font-semibold">Sample data</h3>
+                  <ResetSampleData />
+                </div>
+              )}
             </section>
           )}
           {current === "privacy" && (

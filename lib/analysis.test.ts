@@ -57,8 +57,8 @@ function addWeeks(target: Study, teamId: string, periods: string[], value: numbe
 const pre = weeksFrom("2026-06-22", 8)
 const post = weeksFrom("2026-08-17", 8)
 
-describe("decisions", () => {
-  it("estimates a noiseless difference-in-differences", () => {
+describe("readings", () => {
+  it("estimates a noiseless difference-in-differences and clears the bar", () => {
     const target = study()
     addWeeks(target, "t", pre, 10)
     addWeeks(target, "t", post, 6)
@@ -66,11 +66,11 @@ describe("decisions", () => {
     addWeeks(target, "c", post, 9)
     const report = analyze(target)
     assert.equal(report.primary?.did, -3)
-    assert.equal(report.decision, "expand")
-    assert.ok(report.rules.includes("favorable_expand"))
+    assert.equal(report.reading, "cleared_bar")
+    assert.ok(report.rules.includes("favorable"))
   })
 
-  it("keeps a favorable result when the comparison group is not a candidate", () => {
+  it("clears the bar when the comparison group is not a candidate", () => {
     const target = study()
     target.design.expandIntoControl = false
     addWeeks(target, "t", pre, 10)
@@ -78,10 +78,10 @@ describe("decisions", () => {
     addWeeks(target, "c", pre, 10)
     addWeeks(target, "c", post, 9)
     const report = analyze(target)
-    assert.equal(report.decision, "keep")
+    assert.equal(report.reading, "cleared_bar")
   })
 
-  it("cuts a powered null when money was spent", () => {
+  it("reads below the bar for a powered null when money was spent", () => {
     const target = study()
     target.metrics = [metric({ id: "win", name: "Win rate", direction: "higher_better", unit: "share" })]
     target.primaryMetricId = "win"
@@ -91,22 +91,22 @@ describe("decisions", () => {
     addWeeks(target, "c", pre, 0.24, "win")
     addWeeks(target, "c", post, 0.24, "win")
     const report = analyze(target)
-    assert.equal(report.decision, "cut")
+    assert.equal(report.reading, "below_bar")
     assert.ok(report.rules.includes("benefit_ruled_out"))
   })
 
-  it("does not decide from a before/after", () => {
+  it("cannot tell from a before/after", () => {
     const target = study()
     target.design.type = "before_after"
     target.teams = target.teams.filter((team) => team.arm === "treatment")
     addWeeks(target, "t", pre, 10)
     addWeeks(target, "t", post, 6)
     const report = analyze(target)
-    assert.equal(report.decision, "inconclusive")
+    assert.equal(report.reading, "cant_tell")
     assert.ok(report.rules.includes("no_comparison"))
   })
 
-  it("voids the decision after an amendment", () => {
+  it("cannot tell after an amendment", () => {
     const target = study()
     target.amendments.push({ at: "2026-09-01", note: "Swapped the primary metric.", what: "metrics" })
     addWeeks(target, "t", pre, 10)
@@ -114,7 +114,7 @@ describe("decisions", () => {
     addWeeks(target, "c", pre, 10)
     addWeeks(target, "c", post, 9)
     const report = analyze(target)
-    assert.equal(report.decision, "inconclusive")
+    assert.equal(report.reading, "cant_tell")
     assert.ok(report.rules.includes("amended"))
   })
 
@@ -143,7 +143,7 @@ describe("decisions", () => {
     addWeeks(target, "c", pre, 10)
     addWeeks(target, "c", post, 9)
     const report = analyze(target)
-    assert.equal(report.decision, "inconclusive")
+    assert.equal(report.reading, "cant_tell")
     assert.ok(report.rules.includes("no_treatment"))
   })
 
@@ -156,7 +156,7 @@ describe("decisions", () => {
     addWeeks(target, "c", pre, 10)
     addWeeks(target, "c", post, 10)
     const report = analyze(target)
-    assert.equal(report.decision, "inconclusive")
+    assert.equal(report.reading, "cant_tell")
     assert.ok(report.rules.includes("pretrend"), report.reasons.join(" "))
   })
 
@@ -172,27 +172,51 @@ describe("decisions", () => {
 describe("demo studies", () => {
   const demos = Object.fromEntries(buildDemos().map((demo) => [demo.id, analyze(demo)]))
 
-  it("northwind expands", () => {
-    assert.equal(demos.northwind.decision, "expand", `${demos.northwind.lede} :: ${demos.northwind.reasons.join(" | ")}`)
+  it("gives every sample study a cost and an approved value rate", () => {
+    for (const demo of buildDemos().filter((item) => item.company === "My company" || item.id === "northwind" || item.id === "keel")) {
+      const investment = demo.graph.nodes.find((node) => node.kind === "investment")
+      const value =
+        demo.graph.nodes.find((node) => node.kind === "value" && node.metricId === demo.primaryMetricId) ??
+        demo.graph.nodes.find((node) => node.kind === "value")
+      const annual = investment?.annualCost ?? (investment?.costLines ?? []).reduce((sum, line) => sum + line.annual, 0)
+      assert.ok(annual > 0, `${demo.id} needs an annual cost`)
+      assert.equal(value?.conversion?.kind, "rate", `${demo.id} needs a value rate`)
+      if (value?.conversion?.kind === "rate") {
+        assert.equal(value.conversion.approval, "approved", `${demo.id} value rate must be approved`)
+      }
+    }
   })
 
-  it("brightline keeps the agent where it is", () => {
-    assert.equal(demos.brightline.decision, "keep", `${demos.brightline.lede} :: ${demos.brightline.reasons.join(" | ")}`)
+  it("northwind clears the bar and records Expand", () => {
+    assert.equal(demos.northwind.reading, "cleared_bar", `${demos.northwind.lede} :: ${demos.northwind.reasons.join(" | ")}`)
+    assert.equal(demos.northwind.ownerDecision?.choice, "expand")
   })
 
-  it("halcyon does not decide", () => {
-    assert.equal(demos.halcyon.decision, "inconclusive", `${demos.halcyon.lede} :: ${demos.halcyon.reasons.join(" | ")}`)
+  it("brightline is not fairly tested and records Keep", () => {
+    assert.equal(demos.brightline.reading, "not_fairly_tested", `${demos.brightline.lede} :: ${demos.brightline.reasons.join(" | ")}`)
+    assert.equal(demos.brightline.ownerDecision?.choice, "keep")
+  })
+
+  it("halcyon cannot tell yet and records Extend", () => {
+    assert.equal(demos.halcyon.reading, "cant_tell", `${demos.halcyon.lede} :: ${demos.halcyon.reasons.join(" | ")}`)
     assert.ok(demos.halcyon.rules.includes("underpowered"), demos.halcyon.reasons.join(" | "))
+    assert.equal(demos.halcyon.ownerDecision?.choice, "extend")
   })
 
-  it("lumen cuts a flat win rate", () => {
-    assert.equal(demos.lumen.decision, "cut", `${demos.lumen.lede} :: ${demos.lumen.reasons.join(" | ")}`)
+  it("lumen is below the bar and records Cut", () => {
+    assert.equal(demos.lumen.reading, "below_bar", `${demos.lumen.lede} :: ${demos.lumen.reasons.join(" | ")}`)
+    assert.equal(demos.lumen.ownerDecision?.choice, "cut")
   })
 
-  it("meridian stays open until the planned weeks are in", () => {
-    assert.equal(demos.meridian.decision, "inconclusive", demos.meridian.reasons.join(" | "))
+  it("meridian stays open with a running reading and no owner decision", () => {
     assert.ok(demos.meridian.rules.includes("window_open"), demos.meridian.reasons.join(" | "))
-    assert.equal(demos.meridian.title, "Still measuring")
+    assert.equal(demos.meridian.ownerDecision, null)
+    assert.ok(["cleared_bar", "below_bar", "cant_tell", "not_fairly_tested"].includes(demos.meridian.reading))
+  })
+
+  it("ended sample studies each show a different reading", () => {
+    const ended = ["brightline", "halcyon", "lumen"].map((id) => demos[id].reading)
+    assert.equal(new Set(ended).size, 3, ended.join(", "))
   })
 
   it("files the open week onto the chart", () => {
@@ -227,13 +251,13 @@ describe("demo studies", () => {
     assert.doesNotMatch(hidden, /\b4 people\b/)
   })
 
-  it("leaves an underpowered study unmarked", () => {
+  it("shows Can't tell yet for an underpowered study", () => {
     const study = buildDemos().find((demo) => demo.id === "halcyon")
     assert.ok(study)
     const report = analyze(study)
-    assert.equal(report.decision, "inconclusive")
-    assert.equal(report.title, "No decision yet")
-    assert.equal(readingClass(report.primary, report.decision !== "inconclusive"), "")
+    assert.equal(report.reading, "cant_tell")
+    assert.equal(report.readingLabel, "Can't tell yet")
+    assert.equal(readingClass(report.primary, report.reading === "cleared_bar" || report.reading === "below_bar"), "")
   })
 
   it("keeps a closed week's check-in on file", () => {
@@ -261,7 +285,7 @@ describe("demo studies", () => {
     const named = new Map<string, string>()
     for (const demo of buildDemos()) {
       const report = analyze(demo)
-      if (report.decision === "inconclusive") {
+      if (report.reading === "cant_tell") {
         assert.equal(report.chain.reason, null, demo.id)
         continue
       }
@@ -272,7 +296,7 @@ describe("demo studies", () => {
     assert.equal(named.get("lumen"), "outcome_gap")
     assert.equal(named.get("brightline"), "use_gap")
     assert.equal(named.get("keel"), "value_gap")
-    assert.equal(analyze(buildDemos().find((demo) => demo.id === "brightline")!).decision, "keep")
+    assert.equal(analyze(buildDemos().find((demo) => demo.id === "brightline")!).ownerDecision?.choice, "keep")
     const keel = buildDemos().find((demo) => demo.id === "keel")
     const value = keel?.graph.nodes.find((node) => node.kind === "value")
     assert.equal(value?.conversion?.kind, "rate")
@@ -285,9 +309,10 @@ describe("demo studies", () => {
   it("withholds the chain reason after an amendment", () => {
     const study = structuredClone(buildDemos().find((demo) => demo.id === "northwind"))
     assert.ok(study)
+    study.ownerDecision = null
     study.amendments.push({ at: "2026-09-01T00:00:00.000Z", note: "Changed the metric after lock.", what: "metrics" })
     const report = analyze(study)
-    assert.equal(report.decision, "inconclusive")
+    assert.equal(report.reading, "cant_tell")
     assert.equal(report.chain.reason, null)
   })
 
