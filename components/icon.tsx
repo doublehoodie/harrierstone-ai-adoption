@@ -31,6 +31,7 @@ export type IconName =
   | "jellyfish"
   | "mcp"
   | "plus"
+  | "minus"
   | "fit"
   | "tidy"
   | "outline"
@@ -70,6 +71,7 @@ const PATHS: Record<IconName, string> = {
   jellyfish: "M8 14c0 4 8 4 8 0 M8 14c-2 0-3-2-2-4s4-1 4 1 M16 14c2 0 3-2 2-4s-4-1-4 1 M12 10V6",
   mcp: "M8 8H5v8h3 M16 8h3v8h-3 M9 12h6",
   plus: "M12 5v14 M5 12h14",
+  minus: "M5 12h14",
   fit: "M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5",
   tidy: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z",
   outline: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01",

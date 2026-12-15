@@ -4,6 +4,7 @@ import { Handle, Position } from "@xyflow/react"
 import { useEffect, useRef, useState } from "react"
 import { saveInspector } from "@/app/actions"
 import { titleSlots } from "@/lib/canvas-edit"
+import { layerLabel } from "@/lib/chain"
 import { sourceChoices, sourceValue } from "@/lib/node-source"
 import { teamSlots } from "@/lib/org"
 import type { CanvasGroup, ChainNode, Study } from "@/lib/types"
@@ -99,7 +100,8 @@ export function GroupInspector({
 
   return (
     <div className="inspector stack">
-      <header className="stack" style={{ gap: "0.2rem" }}>
+      <header className="stack" style={{ gap: "4px" }}>
+        <p className="kicker">{layerLabel(group.kind ?? "people")}</p>
         <p className="font-semibold">{group.title}</p>
         <p className="text-sm text-muted">{members.length === 1 ? "1 block" : `${members.length} blocks`}</p>
       </header>
@@ -230,8 +232,8 @@ export function groupAddLabel(study: Study, groupId: string): string | null {
   return null
 }
 
-export function collapsedGroupHeight(study: Study, groupId: string): number {
-  return groupAddLabel(study, groupId) ? 120 : 84
+export function collapsedGroupHeight(_study: Study, groupId: string): number {
+  return groupId === "group-conditions" ? 64 : 80
 }
 
 export function GroupFrame({
@@ -280,12 +282,7 @@ export function GroupFrame({
       </div>
       <p className="canvas-frame-summary">
         <span className="canvas-frame-summary-text">{data.summary}</span>
-        {data.source && (
-          <span className="canvas-frame-source">
-            <span className={data.source.filled ? "source-dot on" : "source-dot"} aria-label={data.source.filled ? "Source connected" : "No source"} />
-            {data.source.label && <span className="canvas-frame-source-name">{data.source.label}</span>}
-          </span>
-        )}
+        {data.source?.label && <span className="canvas-frame-source-name">{data.source.label}</span>}
       </p>
       {data.addLabel && (
         <div className="canvas-add">

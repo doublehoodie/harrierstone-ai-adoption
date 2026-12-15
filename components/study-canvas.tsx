@@ -2,9 +2,7 @@
 
 import {
   Background,
-  Controls,
   Handle,
-  MiniMap,
   Position,
   ReactFlow,
   ReactFlowProvider,
@@ -46,7 +44,7 @@ import {
 import { AddOutcomeDialog, AddTeamDialog, CanvasToolbar, collapsedGroupHeight, GroupFrame, GroupInspector, groupAddLabel, sameArmAndRole } from "@/components/canvas-tools"
 import { takeSnapshot, type CanvasSnapshot } from "@/lib/canvas-edit"
 import { LinkInspector, NodeInspector } from "@/components/node-inspector"
-import { Icon, type IconName } from "@/components/icon"
+import { Icon } from "@/components/icon"
 import { StudioRead } from "@/components/studio-read"
 import { StudyWorkspace } from "@/components/study-workspace"
 import { Status, useRunner } from "@/components/use-runner"
@@ -62,6 +60,9 @@ import {
   isBuiltinGroup,
   layerLabel,
   tidyLayout,
+  CANVAS_ABOVE_H,
+  CANVAS_H,
+  CANVAS_W,
   type CanvasFace,
 } from "@/lib/chain"
 import type { Report } from "@/lib/analysis"
@@ -71,18 +72,6 @@ import { canonicalMode, defaultMode, type CanvasMode } from "@/lib/status"
 import { getTemplate } from "@/lib/templates"
 import type { ChainNode, Study, Template } from "@/lib/types"
 import type { BenchmarkPeer, Connection as SourceConnection } from "@/lib/workspace"
-
-const KIND_ICON: Record<ChainNode["kind"], IconName> = {
-  investment: "rollout",
-  people: "people",
-  use: "status",
-  outcome: "metrics",
-  value: "billing",
-  verdict: "outcome",
-  condition: "privacy",
-  experience: "history",
-  comparison: "groups",
-}
 
 type LayerNodeData = {
   label: string
@@ -144,20 +133,20 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
       sourceDot: source ? source.filled : undefined,
       sourceLabel: source && !source.filled && source.label ? source.label : undefined,
       secondary,
-      status: mode === "run" ? liveStatusFor(node, study, report) : null,
+      status: liveStatusFor(node, study, report),
       mark: kindTone(node.kind).mark,
     },
     draggable: true,
     connectable: true,
-    initialWidth: secondary ? 188 : 268,
-    initialHeight: secondary ? 72 : 92,
+    initialWidth: CANVAS_W,
+    initialHeight: secondary ? CANVAS_ABOVE_H : CANVAS_H,
     style: {
       border: selected ? "1px solid #0a0a0a" : "1px solid #e4e4e4",
       borderLeft: `3px solid ${kindTone(node.kind).mark}`,
       borderRadius: 8,
       background: "#ffffff",
-      width: secondary ? 188 : 268,
-      minHeight: secondary ? 72 : 92,
+      width: CANVAS_W,
+      minHeight: secondary ? CANVAS_ABOVE_H : CANVAS_H,
       opacity: 1,
       fontSize: 14,
       padding: secondary ? "12px 16px" : "16px",
@@ -182,19 +171,12 @@ function conditionFace(node: ChainNode, study: Study): string {
 }
 
 function LayerNode({ data }: { data: LayerNodeData }) {
+  const status = [data.status, data.meta, data.sourceLabel].filter(Boolean).join(". ")
   return (
     <div className="studio-node-body" role="button" tabIndex={0} aria-label={`${data.label}: ${data.subtitle}`}>
       <Handle type="target" position={Position.Left} className="studio-handle" />
-      <span className="studio-node-top">
-        <span className="studio-node-icon" style={{ color: data.mark }}>
-          <Icon name={KIND_ICON[data.kind]} size={14} />
-        </span>
-        {data.sourceDot !== undefined && <span className={data.sourceDot ? "source-dot on" : "source-dot"} aria-label={data.sourceLabel ?? (data.sourceDot ? "Source connected" : "No source")} />}
-        {data.sourceLabel && <span className="studio-node-meta">{data.sourceLabel}</span>}
-      </span>
       <strong className="studio-node-title">{data.subtitle}</strong>
-      {data.meta && <span className="studio-node-meta">{data.meta}</span>}
-      {data.status && <span className="studio-node-status">{data.status}</span>}
+      {status && <span className="studio-node-status">{status}</span>}
       <Handle type="source" position={Position.Right} className="studio-handle" />
     </div>
   )
@@ -208,6 +190,8 @@ function toFlowEdge(edge: ReturnType<typeof canvasEdges>[number]): Edge {
     id: edge.id,
     source: edge.from,
     target: edge.to,
+    type: "smoothstep",
+    pathOptions: { borderRadius: 8, offset: 12 },
     animated: edge.evidence === "missing",
     style: {
       stroke: edge.evidence === "broken" ? "#9d4328" : "#8a8a8a",
@@ -245,7 +229,8 @@ function CanvasBoard({
   const modeParam = search.get("mode")
   const mode: CanvasMode = canonicalMode(modeParam) ?? defaultMode(study)
   const { run, pending, error, warnings } = useRunner()
-  const { fitView } = useReactFlow()
+  const { fitView, zoomIn, zoomOut } = useReactFlow()
+  const fit = { padding: 0.04, maxZoom: 1 }
   const [selectedId, setSelectedId] = useState<string | null>(() => {
     if (faceParam) {
       const match = graph.nodes.find((node) => faceOf(node.kind) === faceParam)
@@ -642,7 +627,13 @@ function CanvasBoard({
     >
       <div className="studio-canvas-tools no-print">
         <div className="row">
-          <button type="button" className="icon-btn" aria-label="Fit to screen" title="Fit to screen" onClick={() => fitView({ padding: 0.22, maxZoom: 0.9, duration: 200 })}>
+          <button type="button" className="icon-btn" aria-label="Zoom in" title="Zoom in" onClick={() => zoomIn({ duration: 200 })}>
+            <Icon name="plus" size={16} />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Zoom out" title="Zoom out" onClick={() => zoomOut({ duration: 200 })}>
+            <Icon name="minus" size={16} />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Fit to screen" title="Fit to screen" onClick={() => fitView({ ...fit, duration: 200 })}>
             <Icon name="fit" size={16} />
           </button>
           <button type="button" className="icon-btn" aria-label="Tidy up" title="Tidy up" disabled={pending || locked} onClick={tidy}>
@@ -664,7 +655,7 @@ function CanvasBoard({
         </div>
       </div>
 
-      <div className="studio-flow" ref={flowRef}>
+      <div className="studio-flow" ref={flowRef} data-mode={mode}>
         {editing && picked.length >= 2 && (
           <CanvasToolbar
             groupDisabled={mixedKinds}
@@ -709,7 +700,7 @@ function CanvasBoard({
           selectionKeyCode={null}
           deleteKeyCode={null}
           fitView
-          fitViewOptions={{ padding: 0.22, maxZoom: 0.9 }}
+          fitViewOptions={fit}
           panOnScroll
           minZoom={0.4}
           maxZoom={1.4}
@@ -718,9 +709,7 @@ function CanvasBoard({
           edgesReconnectable={!locked}
           proOptions={{ hideAttribution: true }}
         >
-          <MiniMap pannable zoomable />
-          <Controls showInteractive={false} />
-          <Background gap={22} size={1} color="#d9d9d9" />
+          <Background gap={8} size={1} color="#e4e4e4" />
         </ReactFlow>
       </div>
 

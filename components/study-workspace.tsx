@@ -327,7 +327,7 @@ function WorkspaceInner({
         {panel && (
           <aside className="studio-drawer no-print" aria-label="Study panel">
             <div className="studio-drawer-head">
-              <strong>{panel === "checklist" ? "Checklist" : panel === "settings" ? "Study settings" : "Details"}</strong>
+              {panel !== "detail" && <strong>{panel === "checklist" ? "Checklist" : "Study settings"}</strong>}
               <button type="button" className="icon-btn" aria-label="Close" onClick={() => choosePanel(null)}>
                 <Icon name="close" size={16} />
               </button>

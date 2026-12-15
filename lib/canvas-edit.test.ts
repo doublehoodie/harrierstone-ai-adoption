@@ -1,10 +1,34 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { addAgentNode, addGroup, addNamedTeam, addOutcomeChoice, mergePeople, moveTeamToArm, setOptionalBlock, splitGroup, splitPeople, titleSlots } from "./canvas-edit"
-import { groupEdges, linkEnds, refreshGraph, rememberUnlink } from "./chain"
-import { TEMPLATE_CATEGORIES, applyChainTemplate, chainTemplate } from "./chain-templates"
+import { CANVAS_ABOVE_H, CANVAS_H, CANVAS_W, groupEdges, linkEnds, refreshGraph, rememberUnlink } from "./chain"
+import { CHAIN_TEMPLATES, TEMPLATE_CATEGORIES, applyChainTemplate, chainTemplate } from "./chain-templates"
 import { canvasSource } from "./node-source"
 import { blankStudy } from "./study"
+import { buildDemos } from "./synthetic"
+
+function visibleBoxes(study: ReturnType<typeof pilot>) {
+  const grouped = new Set((study.graph.groups ?? []).flatMap((group) => group.childIds))
+  const boxes = (study.graph.groups ?? []).map((group) => ({
+    id: group.id,
+    x: group.x,
+    y: group.y,
+    w: group.width || CANVAS_W,
+    h: group.height || CANVAS_H,
+  }))
+  for (const node of study.graph.nodes) {
+    if (grouped.has(node.id)) continue
+    const above = node.kind === "experience" || node.kind === "condition"
+    boxes.push({
+      id: node.id,
+      x: node.x ?? 0,
+      y: node.y ?? 0,
+      w: CANVAS_W,
+      h: above ? CANVAS_ABOVE_H : CANVAS_H,
+    })
+  }
+  return boxes
+}
 
 function pilot() {
   return blankStudy({
@@ -457,13 +481,7 @@ describe("chain templates", () => {
     assert.ok((groups.find((group) => group.id === "group-gets-it-first")?.childIds.length ?? 0) > 0)
     assert.ok((groups.find((group) => group.id === "group-use")?.childIds.length ?? 0) > 0)
     assert.ok((groups.find((group) => group.id === "group-outcomes")?.childIds.length ?? 0) > 0)
-    const height = (id: string) => (id === "group-gets-it-first" || id === "group-waits" || id === "group-outcomes" ? 120 : 84)
-    const boxes = (study.graph.groups ?? []).map((group) => ({ id: group.id, x: group.x, y: group.y, w: 240, h: height(group.id) }))
-    for (const node of study.graph.nodes) {
-      if (node.kind !== "investment" && node.kind !== "experience" && node.kind !== "verdict") continue
-      const secondary = node.kind === "experience"
-      boxes.push({ id: node.id, x: node.x ?? 0, y: node.y ?? 0, w: secondary ? 188 : 268, h: secondary ? 72 : 92 })
-    }
+    const boxes = visibleBoxes(study)
     for (let i = 0; i < boxes.length; i += 1) {
       for (let j = i + 1; j < boxes.length; j += 1) {
         const a = boxes[i]
@@ -487,13 +505,38 @@ describe("chain templates", () => {
     const waits = byId.get("group-waits")
     const outcomes = byId.get("group-outcomes")
     assert.ok(experience && investment && first && conditions && waits && outcomes)
-    assert.equal(groups.find((group) => group.id === "group-gets-it-first")?.title, "People")
-    assert.ok(experience.y >= investment.y + investment.h)
-    assert.ok(experience.x >= investment.x && experience.x + experience.w <= investment.x + investment.w)
+    assert.equal(groups.find((group) => group.id === "group-gets-it-first")?.title, "Gets it first")
+    assert.ok(experience.y + experience.h <= investment.y)
+    assert.equal(experience.x, investment.x)
     assert.equal(conditions.x, first.x)
     assert.ok(conditions.y + conditions.h <= first.y)
-    assert.ok(waits.y >= first.y + first.h)
+    assert.equal(experience.y, conditions.y)
+    assert.equal(waits.y, first.y + first.h + 32)
     assert.equal(waits.x, first.x)
+    for (const box of boxes) {
+      assert.equal(box.x % 8, 0, `${box.id} x`)
+      assert.equal(box.y % 8, 0, `${box.id} y`)
+    }
+  })
+
+  it("keeps sample studies and templates from overlapping", () => {
+    const studies = [...buildDemos()]
+    for (const template of CHAIN_TEMPLATES) {
+      const study = pilot()
+      applyChainTemplate(study, template, { functionId: template.functionId ?? "engineering", tool: "Tool" })
+      studies.push(study)
+    }
+    for (const study of studies) {
+      const boxes = visibleBoxes(study)
+      for (let i = 0; i < boxes.length; i += 1) {
+        for (let j = i + 1; j < boxes.length; j += 1) {
+          const a = boxes[i]
+          const b = boxes[j]
+          const hit = a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+          assert.equal(hit, false, `${study.id} ${a.id} overlaps ${b.id}`)
+        }
+      }
+    }
   })
 
   it("asks training and blank for a function", () => {

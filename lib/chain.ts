@@ -82,28 +82,28 @@ const KIND_NAME: Record<ChainNode["kind"], string> = {
   comparison: "a comparison",
 }
 
-/** Card sizes the canvas actually draws. Columns leave a clear gap for a line. */
-const NODE_W = 268
-const NODE_H = 92
-const EXP_W = 188
-const EXP_H = 72
-const GROUP_TALL = 120
-const GROUP_SHORT = 84
-const COL = NODE_W + 96
-const X0 = 40
-const STACK_GAP = 48
+/** Card sizes the canvas draws. Every x, y, width, and height is a multiple of 8. */
+export const CANVAS_W = 112
+export const CANVAS_H = 80
+export const CANVAS_ABOVE_H = 64
+const NODE_W = CANVAS_W
+const NODE_H = CANVAS_H
+const EXP_H = CANVAS_ABOVE_H
+const GROUP_W = CANVAS_W
+const GROUP_MAIN_H = CANVAS_H
+const COL = NODE_W + 32
+const X0 = 16
+const ROW = 112
 const TOP = 40
+const ABOVE_GAP = 32
+const WAITS_GAP = 32
 
-/** Conditions sits above People. The main row is centered on that People group. */
-const CONDITIONS_TOP = TOP
-const MAIN_TALL_TOP = CONDITIONS_TOP + GROUP_SHORT + STACK_GAP
-const MAIN_CENTER = MAIN_TALL_TOP + GROUP_TALL / 2
-const MAIN_SHORT_TOP = MAIN_CENTER - GROUP_SHORT / 2
-const MAIN_NODE_TOP = MAIN_CENTER - NODE_H / 2
-const EXPERIENCE_TOP = MAIN_NODE_TOP + NODE_H + STACK_GAP
-const WAITS_TOP = MAIN_TALL_TOP + GROUP_TALL + STACK_GAP
+/** Experience and Conditions share the row above. Waits sits 32px under Gets it first. */
+const ABOVE_TOP = TOP
+const MAIN_TOP = ABOVE_TOP + CANVAS_ABOVE_H + ABOVE_GAP
+const WAITS_TOP = MAIN_TOP + GROUP_MAIN_H + WAITS_GAP
 
-/** Layer columns left → right: Investment, People, Use, Outcomes, Value, Decision. Experience sits under Investment. Conditions sits above People. */
+/** Columns left to right: Investment, Gets it first, Use, Outcomes, Value, Decision. */
 export const LAYER_X: Record<ChainNode["kind"], number> = {
   investment: X0,
   people: X0 + COL,
@@ -112,12 +112,9 @@ export const LAYER_X: Record<ChainNode["kind"], number> = {
   value: X0 + 4 * COL,
   verdict: X0 + 5 * COL,
   condition: X0 + COL,
-  experience: X0 + (NODE_W - EXP_W) / 2,
+  experience: X0,
   comparison: X0,
 }
-
-const ROW = 148
-const SECONDARY_ROW = 88
 
 export function layerLabel(kind: ChainNode["kind"]): string {
   if (kind === "outcome") return "Outcomes"
@@ -222,19 +219,19 @@ export function layoutGraph(nodes: ChainNode[]): ChainNode[] {
   const placed = new Map<string, { x: number; y: number }>()
 
   for (const item of nodes.filter((n) => n.kind === "investment")) {
-    placed.set(item.id, { x: LAYER_X.investment, y: MAIN_NODE_TOP })
+    placed.set(item.id, { x: LAYER_X.investment, y: MAIN_TOP })
   }
-  treatment.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: MAIN_TALL_TOP + index * ROW }))
+  treatment.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: MAIN_TOP + index * ROW }))
   control.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: WAITS_TOP + index * ROW }))
-  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: WAITS_TOP + 280 + index * ROW }))
-  uses.forEach((item, index) => placed.set(item.id, { x: LAYER_X.use, y: MAIN_SHORT_TOP + index * ROW }))
-  outcomes.forEach((item, index) => placed.set(item.id, { x: LAYER_X.outcome, y: MAIN_TALL_TOP + index * ROW }))
-  values.forEach((item, index) => placed.set(item.id, { x: LAYER_X.value, y: MAIN_SHORT_TOP + index * ROW }))
+  unassigned.forEach((item, index) => placed.set(item.id, { x: LAYER_X.people, y: WAITS_TOP + 160 + index * ROW }))
+  uses.forEach((item, index) => placed.set(item.id, { x: LAYER_X.use, y: MAIN_TOP + index * ROW }))
+  outcomes.forEach((item, index) => placed.set(item.id, { x: LAYER_X.outcome, y: MAIN_TOP + index * ROW }))
+  values.forEach((item, index) => placed.set(item.id, { x: LAYER_X.value, y: MAIN_TOP + index * ROW }))
   for (const item of nodes.filter((n) => n.kind === "verdict")) {
-    placed.set(item.id, { x: LAYER_X.verdict, y: MAIN_NODE_TOP })
+    placed.set(item.id, { x: LAYER_X.verdict, y: MAIN_TOP })
   }
-  conditions.forEach((item, index) => placed.set(item.id, { x: LAYER_X.condition, y: CONDITIONS_TOP + index * SECONDARY_ROW }))
-  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience, y: EXPERIENCE_TOP + index * (EXP_H + 16) }))
+  conditions.forEach((item, index) => placed.set(item.id, { x: LAYER_X.condition, y: ABOVE_TOP + index * ROW }))
+  experiences.forEach((item, index) => placed.set(item.id, { x: LAYER_X.experience, y: ABOVE_TOP + index * (EXP_H + 16) }))
 
   return nodes.map((item) => {
     const spot = placed.get(item.id) ?? { x: LAYER_X[item.kind], y: 180 }
@@ -409,8 +406,8 @@ export function refreshGraph(study: Study): void {
         if (item.kind === "value" && oldValue && item.metricId === study.primaryMetricId) {
           return {
             ...item,
-            x: oldValue.x ?? item.x,
-            y: oldValue.y ?? item.y,
+            x: item.x,
+            y: item.y,
             conversion: oldValue.conversion ?? item.conversion,
             title: oldValue.conversion ? oldValue.title : item.title,
             joinsValueTotal: oldValue.joinsValueTotal ?? false,
@@ -420,8 +417,8 @@ export function refreshGraph(study: Study): void {
       }
       return {
         ...item,
-        x: was.x ?? item.x,
-        y: was.y ?? item.y,
+        x: item.x,
+        y: item.y,
         met: item.kind === "condition" ? (was.met ?? item.met) : item.met,
         marks: item.kind === "condition" ? (was.marks ?? item.marks) : item.marks,
         ratings: item.kind === "condition" ? (was.ratings ?? item.ratings) : item.ratings,
@@ -555,13 +552,13 @@ export function validateChain(
   return missing
 }
 
-const DEFAULT_GROUPS: { id: string; title: string; kind: ChainNode["kind"]; x: number; y: number }[] = [
-  { id: "group-gets-it-first", title: "People", kind: "people", x: LAYER_X.people, y: MAIN_TALL_TOP },
-  { id: "group-waits", title: "Waits", kind: "people", x: LAYER_X.people, y: WAITS_TOP },
-  { id: "group-use", title: "Use", kind: "use", x: LAYER_X.use, y: MAIN_SHORT_TOP },
-  { id: "group-outcomes", title: "Outcomes", kind: "outcome", x: LAYER_X.outcome, y: MAIN_TALL_TOP },
-  { id: "group-value", title: "Value", kind: "value", x: LAYER_X.value, y: MAIN_SHORT_TOP },
-  { id: "group-conditions", title: "Conditions", kind: "condition", x: LAYER_X.condition, y: CONDITIONS_TOP },
+const DEFAULT_GROUPS: { id: string; title: string; kind: ChainNode["kind"]; x: number; y: number; height: number }[] = [
+  { id: "group-gets-it-first", title: "Gets it first", kind: "people", x: LAYER_X.people, y: MAIN_TOP, height: GROUP_MAIN_H },
+  { id: "group-waits", title: "Waits", kind: "people", x: LAYER_X.people, y: WAITS_TOP, height: GROUP_MAIN_H },
+  { id: "group-use", title: "Use", kind: "use", x: LAYER_X.use, y: MAIN_TOP, height: GROUP_MAIN_H },
+  { id: "group-outcomes", title: "Outcomes", kind: "outcome", x: LAYER_X.outcome, y: MAIN_TOP, height: GROUP_MAIN_H },
+  { id: "group-value", title: "Value", kind: "value", x: LAYER_X.value, y: MAIN_TOP, height: GROUP_MAIN_H },
+  { id: "group-conditions", title: "Conditions", kind: "condition", x: LAYER_X.condition, y: ABOVE_TOP, height: CANVAS_ABOVE_H },
 ]
 
 const DEFAULT_IDS = new Set(DEFAULT_GROUPS.map((group) => group.id))
@@ -597,8 +594,8 @@ export function ensureDefaultGroups(graph: StudyGraph, knownIds?: Set<string>): 
       collapsed: true,
       x: spec.x,
       y: spec.y,
-      width: 240,
-      height: 88,
+      width: GROUP_W,
+      height: spec.height,
       childIds: [],
       kind: spec.kind,
       builtin: true,
@@ -619,6 +616,11 @@ export function ensureDefaultGroups(graph: StudyGraph, knownIds?: Set<string>): 
     if (!group) continue
     group.builtin = true
     group.kind = spec.kind
+    group.title = spec.title
+    group.x = spec.x
+    group.y = spec.y
+    group.width = GROUP_W
+    group.height = spec.height
     const kept = group.childIds.filter((id) => {
       if (!live.has(id) || claimed.has(id)) return false
       const node = graph.nodes.find((item) => item.id === id)
