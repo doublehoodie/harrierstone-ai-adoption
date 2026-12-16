@@ -1,5 +1,5 @@
 import { sql, type AnyColumn } from "drizzle-orm"
-import { bigint, bigserial, boolean, check, index, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { bigint, bigserial, boolean, check, date, index, jsonb, numeric, pgPolicy, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core"
 import { anonRole, authenticatedRole } from "drizzle-orm/supabase"
 
 /**
@@ -48,14 +48,20 @@ export const companies = pgTable(
     name: text("name").notNull(),
     isSample: boolean("is_sample").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Set by HarrierStone staff to pause a company's access. A paused company is invisible to its members,
+     * and every other table's policies go through this one, so nothing in it can be read or changed.
+     * Requests can never write this column (only name is granted).
+     */
+    accessPausedAt: timestamp("access_paused_at", { withTimezone: true }),
   },
   (table) => [
     pgPolicy("companies_read", {
       for: "select",
       to: [anonRole, authenticatedRole],
-      using: sql`${table.isSample} or exists (
+      using: sql`${table.isSample} or (${table.accessPausedAt} is null and exists (
         select 1 from public.memberships m where m.company_id = ${table.id} and m.user_id = ${uid}
-      )`,
+      ))`,
     }),
     /* Checks this row's own is_sample: a policy on companies that queries companies would recurse. */
     pgPolicy("companies_rename", {
@@ -225,6 +231,33 @@ export const auditLog = pgTable(
     index("audit_log_company_at_idx").on(table.companyId, table.at),
     pgPolicy("audit_log_owner_read", { for: "select", to: authenticatedRole, using: writableCompany(table.companyId, OWNERS) }),
   ],
+).enableRLS()
+
+/** Plans a company can be on. Billing is outside the app for version 1, so staff set these by hand. */
+export const PLANS = ["trial", "pilot", "paid", "ended"] as const
+export type Plan = (typeof PLANS)[number]
+
+/**
+ * HarrierStone's commercial record for a client company: plan, contract and internal notes.
+ * Staff only. Row-level security is on with no policies and requests have no grants, so no client can read it.
+ */
+export const companyAccounts = pgTable(
+  "company_accounts",
+  {
+    companyId: uuid("company_id")
+      .primaryKey()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    plan: text("plan").notNull().default("trial"),
+    contractStart: date("contract_start"),
+    contractEnd: date("contract_end"),
+    /** Contract value in US dollars per year. */
+    annualValue: numeric("annual_value", { precision: 12, scale: 2 }),
+    invoiceRef: text("invoice_ref"),
+    notes: text("notes"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedByEmail: text("updated_by_email"),
+  },
+  (table) => [check("company_accounts_plan_check", sql`${table.plan} in ('trial', 'pilot', 'paid', 'ended')`)],
 ).enableRLS()
 
 /** A record that a company and all its data were deleted, kept after the company is gone. No policies: admin only. */

@@ -29,6 +29,20 @@
       "when": 1797385950742,
       "tag": "0003_auth_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797396237410,
+      "tag": "0004_admin_accounts_pause",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797396252850,
+      "tag": "0005_admin_pause_functions",
+      "breakpoints": true
     }
   ]
 }

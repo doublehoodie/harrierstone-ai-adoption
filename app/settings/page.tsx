@@ -55,6 +55,9 @@ const ACTION_LABEL: Record<string, string> = {
   "tool.removed": "Removed a tool",
   "tool.renewals_stopped": "Stopped renewals",
   "tool.renewals_resumed": "Resumed renewals",
+  "access.paused": "Paused access",
+  "access.resumed": "Restored access",
+  "account.plan_changed": "Changed the plan",
 }
 
 /** A plain name for each action; an unlisted one, like "study.deleted", reads as "Study deleted". */
@@ -67,7 +70,7 @@ function actionLabel(action: string): string {
 function detailText(detail: Record<string, unknown>): string {
   return Object.entries(detail)
     .map(([key, value]) => `${key.replace(/_/g, " ")}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
-    .join(" · ")
+    .join("; ")
 }
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ section?: string }> }) {

@@ -48,6 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             companies={access.companies.map(({ id, name }) => ({ id, name }))}
             companyId={access.companyId}
             role={access.role}
+            paused={access.paused}
           />
           <main id="main" className="app-main">{children}</main>
           <KestrelDock

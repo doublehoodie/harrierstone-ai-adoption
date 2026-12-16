@@ -18,6 +18,7 @@ export function Shell({
   companies,
   companyId,
   role,
+  paused = [],
 }: {
   company: string
   sample: boolean
@@ -25,6 +26,7 @@ export function Shell({
   companies: { id: string; name: string }[]
   companyId: string
   role: Role | null
+  paused?: string[]
 }) {
   const path = usePathname()
   const marketing = path === "/" || path.startsWith("/research") || path.startsWith("/contact")
@@ -32,6 +34,7 @@ export function Shell({
   if (path === "/" || gate) return null
 
   return (
+    <>
     <header className={marketing ? "no-print market-bar" : "no-print product-bar"}>
       <div className={marketing ? "shell flex items-center justify-between py-4" : "product-bar-inner"}>
         <div className="row">
@@ -59,6 +62,12 @@ export function Shell({
         )}
       </div>
     </header>
+    {!marketing && paused.length > 0 && (
+      <p className="paused-bar no-print" role="status">
+        {paused.length === 1 ? `${paused[0]}'s` : `${paused.join(", ")}:`} access to HarrierStone is paused. Your data is kept. Contact HarrierStone to restore access.
+      </p>
+    )}
+    </>
   )
 }
 

@@ -42,6 +42,12 @@ export async function memberCompanies(tx: Tx): Promise<{ id: string; name: strin
 }
 
 /** Owners only (row-level security). Keeps the companies table in step with the name in Settings. */
+/** Names of the caller's companies that HarrierStone has paused. They are hidden everywhere else. */
+export async function pausedCompanyNames(tx: Tx): Promise<string[]> {
+  const result = await tx.execute(sql`select name from public.my_paused_companies()`)
+  return allRows<{ name: string }>(result).map((row) => row.name)
+}
+
 export async function renameCompany(tx: Tx, companyId: string, name: string): Promise<void> {
   await tx.update(companies).set({ name }).where(eq(companies.id, companyId))
 }
@@ -96,7 +102,7 @@ export async function writeWorkspace(tx: Tx, companyId: string, workspace: Works
 }
 
 /** postgres-js returns rows as an array, PGlite as { rows }. */
-function allRows<T>(result: unknown): T[] {
+export function allRows<T>(result: unknown): T[] {
   const rows = Array.isArray(result) ? result : (result as { rows?: unknown[] } | null)?.rows
   return (rows ?? []) as T[]
 }

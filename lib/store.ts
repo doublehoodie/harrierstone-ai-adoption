@@ -16,6 +16,7 @@ import {
   calendarWorkspace,
   deleteStudyRow,
   memberCompanies,
+  pausedCompanyNames,
   readStudies,
   readStudy,
   readWorkspace,
@@ -71,6 +72,8 @@ export interface Access {
   sample: boolean
   /** The member's role in the company in view. Null on the Sample company, for guests and for visitors. */
   role: Role | null
+  /** The member's companies that HarrierStone has paused. They are hidden; this says why. */
+  paused: string[]
 }
 
 interface Context extends Access {
@@ -84,22 +87,22 @@ const context = cache(async (): Promise<Context> => {
   const viewer = await currentViewer()
   if (viewer?.kind === "member") {
     const actor = { userId: viewer.userId }
-    const companies = await runAs(database(), actor, (tx) => memberCompanies(tx))
+    const [companies, paused] = await runAs(database(), actor, (tx) => Promise.all([memberCompanies(tx), pausedCompanyNames(tx)]))
     const jar = await cookies()
     const chosen = companies.find((company) => company.id === jar.get(COMPANY_COOKIE)?.value) ?? companies[0]
     if (!chosen || jar.get(SAMPLE_VIEW_COOKIE)?.value === "sample") {
-      return { viewer, companies, actor, companyId: SAMPLE_COMPANY_ID, sample: true, role: null, actorKey: `user:${viewer.userId}` }
+      return { viewer, companies, actor, companyId: SAMPLE_COMPANY_ID, sample: true, role: null, actorKey: `user:${viewer.userId}`, paused }
     }
-    return { viewer, companies, actor, companyId: chosen.id, sample: false, role: chosen.role, actorKey: "company" }
+    return { viewer, companies, actor, companyId: chosen.id, sample: false, role: chosen.role, actorKey: "company", paused }
   }
   const actorKey = viewer?.kind === "guest" ? `guest:${viewer.sid}` : "visitor"
-  return { viewer, companies: [], actor: { userId: null }, companyId: SAMPLE_COMPANY_ID, sample: true, role: null, actorKey }
+  return { viewer, companies: [], actor: { userId: null }, companyId: SAMPLE_COMPANY_ID, sample: true, role: null, actorKey, paused: [] }
 })
 
 /** Who is asking, which company is in view, and their role there. */
 export async function currentAccess(): Promise<Access> {
-  const { viewer, companies, companyId, sample, role } = await context()
-  return { viewer, companies, companyId, sample, role }
+  const { viewer, companies, companyId, sample, role, paused } = await context()
+  return { viewer, companies, companyId, sample, role, paused }
 }
 
 /**

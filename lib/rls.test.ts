@@ -4,7 +4,8 @@ import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { migrate } from "drizzle-orm/pglite/migrator"
 import { sql } from "drizzle-orm"
-import { auditLog, companies, deletedCompanies, invitations, memberships, studies, workspaces } from "../db/schema"
+import { auditLog, companies, companyAccounts, deletedCompanies, invitations, memberships, studies, workspaces } from "../db/schema"
+import { adminCompanies, adminCompany, saveCompanyAccount, setCompanyPaused, staffDeleteCompany, staffRevokeInvitation, totalsOf } from "./admin"
 import {
   SAMPLE_COMPANY_ID,
   acceptInvitation,
@@ -30,6 +31,7 @@ import {
   readStudies,
   readStudy,
   readWorkspace,
+  pausedCompanyNames,
   runAs,
   seedSample,
   writeStudy,
@@ -391,5 +393,99 @@ describe("deleting a company", () => {
     assert.equal(record.name, "Doomed Co")
     assert.equal(record.deletedByEmail, "b@two.test")
     assert.ok(await runAs(db, { userId: USER_B }, (tx) => readStudy(tx, companyB, "b-study")))
+  })
+})
+
+describe("staff: pausing a company", () => {
+  let paused = ""
+
+  before(async () => {
+    paused = await createCompany(db, { name: "Paused Co", ownerUserId: STRANGER, workspace: { ...defaultWorkspace(), company: "Paused Co" } })
+    await runAs(db, { userId: STRANGER }, (tx) => writeStudy(tx, paused, study("p-study", "P's study")))
+  })
+
+  it("hides the company and everything in it from its own members", async () => {
+    assert.equal(await setCompanyPaused(db, paused, true, "staff@harrierstone.test"), true)
+    const mine = await runAs(db, { userId: STRANGER }, (tx) => memberCompanies(tx))
+    assert.deepEqual(mine.map((item) => item.name), [])
+    assert.deepEqual(await runAs(db, { userId: STRANGER }, (tx) => readStudies(tx, paused)), [])
+    assert.equal(await runAs(db, { userId: STRANGER }, (tx) => readWorkspace(tx, paused)), null)
+    assert.deepEqual(await runAs(db, { userId: STRANGER }, (tx) => pausedCompanyNames(tx)), ["Paused Co"])
+  })
+
+  it("refuses every change while paused, through tables and functions", async () => {
+    await assert.rejects(runAs(db, { userId: STRANGER }, (tx) => writeStudy(tx, paused, study("p-2", "Another"))))
+    await assert.rejects(runAs(db, { userId: STRANGER }, (tx) => recordAudit(tx, paused, "study.edited", null)))
+    await assert.rejects(runAs(db, { userId: STRANGER }, (tx) => setMemberRole(tx, paused, STRANGER, "viewer")))
+    assert.deepEqual(await runAs(db, { userId: STRANGER }, (tx) => companyMembers(tx, paused)), [])
+  })
+
+  it("refuses to let a member join a paused company", async () => {
+    await db.insert(invitations).values({ companyId: paused, email: "a@one.test", role: "viewer", tokenHash: hash("paused-invite"), invitedByEmail: "x", expiresAt: new Date(Date.now() + 86400000) })
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => acceptInvitation(tx, hash("paused-invite"))), (error) => /paused/.test(databaseMessage(error) ?? ""))
+  })
+
+  it("a member can never unpause their own company", async () => {
+    await assert.rejects(runAs(db, { userId: STRANGER }, (tx) => tx.update(companies).set({ accessPausedAt: null }).where(sql`id = ${paused}::uuid`)))
+  })
+
+  it("resumes, with both changes in the company's audit log as HarrierStone", async () => {
+    assert.equal(await setCompanyPaused(db, paused, false, "staff@harrierstone.test"), true)
+    assert.equal(await setCompanyPaused(db, paused, false, "staff@harrierstone.test"), false)
+    const mine = await runAs(db, { userId: STRANGER }, (tx) => memberCompanies(tx))
+    assert.deepEqual(mine.map((item) => item.name), ["Paused Co"])
+    const log = await runAs(db, { userId: STRANGER }, (tx) => readAudit(tx, paused))
+    assert.deepEqual(log.filter((entry) => entry.action.startsWith("access.")).map((entry) => [entry.action, entry.actorEmail]), [
+      ["access.resumed", "HarrierStone"],
+      ["access.paused", "HarrierStone"],
+    ])
+  })
+})
+
+describe("staff: accounts and the war room", () => {
+  it("no client can read or write a company's account record", async () => {
+    await saveCompanyAccount(db, companyA, { plan: "pilot", contractStart: "2026-11-01", contractEnd: "2027-02-01", annualValue: 24000, invoiceRef: "INV-1", notes: "Internal" }, "staff@harrierstone.test")
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.select().from(companyAccounts)))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.insert(companyAccounts).values({ companyId: companyB, plan: "paid" })))
+  })
+
+  it("reports changed fields only", async () => {
+    const changed = await saveCompanyAccount(db, companyA, { plan: "paid", contractStart: "2026-11-01", contractEnd: "2027-02-01", annualValue: 24000, invoiceRef: "INV-1", notes: "Internal" }, "staff@harrierstone.test")
+    assert.deepEqual(changed, ["plan"])
+  })
+
+  it("counts each company without exposing its content", async () => {
+    const list = await adminCompanies(db, "2026-12-15")
+    assert.ok(!list.some((company) => company.name === "Sample company"))
+    const a = list.find((company) => company.id === companyA)!
+    assert.equal(a.members, 4)
+    assert.deepEqual(a.owners, ["a@one.test"])
+    assert.equal(a.studies.total, 1)
+    assert.equal(a.account.plan, "paid")
+    assert.equal(a.account.annualValue, 24000)
+    assert.ok(a.flags.includes("contract_ending"))
+    assert.ok(a.flags.includes("no_sign_in"))
+    assert.equal(totalsOf(list).companies, list.length)
+    const text = JSON.stringify(list)
+    assert.ok(!text.includes("A's study"), "study names never reach the admin view")
+  })
+
+  it("hides study and tool names in the activity list", async () => {
+    await runAs(db, { userId: USER_A }, (tx) => recordAudit(tx, companyA, "study.deleted", "Secret study"))
+    const detail = await adminCompany(db, companyA, "2026-12-15")
+    assert.ok(detail)
+    const entry = detail.activity.find((item) => item.action === "study.deleted")
+    assert.equal(entry?.target, null)
+    assert.equal(detail.weeks.length, 12)
+    assert.ok(!JSON.stringify(detail).includes("Secret study"))
+  })
+
+  it("cancels an invitation and deletes a company only with its exact name", async () => {
+    const id = await invite(USER_A, companyA, "later@one.test", "viewer", "staff-cancel")
+    assert.equal(await staffRevokeInvitation(db, companyA, id, "staff@harrierstone.test"), true)
+    const gone = await createCompany(db, { name: "Gone Co", ownerUserId: null, workspace: { ...defaultWorkspace(), company: "Gone Co" } })
+    assert.deepEqual(await staffDeleteCompany(db, gone, "Gone", "staff@harrierstone.test"), { ok: false, error: "Type Gone Co to confirm." })
+    assert.deepEqual(await staffDeleteCompany(db, gone, "Gone Co", "staff@harrierstone.test"), { ok: true, name: "Gone Co" })
+    assert.equal((await db.select().from(companies).where(sql`id = ${gone}::uuid`)).length, 0)
   })
 })
