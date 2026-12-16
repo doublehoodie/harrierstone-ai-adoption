@@ -40,11 +40,14 @@ export async function saveTool(_prev: ActionResult | null, formData: FormData): 
   const id = text(formData, "id")
   const existing = id ? workspace.investments.find((item) => item.id === id) : undefined
 
-  if (intent === "stop" || intent === "remove") {
+  if (intent === "stop" || intent === "remove" || intent === "resume") {
     if (!existing) return { ok: false, error: "That tool is not in the portfolio." }
     if (intent === "stop") {
       existing.endsOn = today
+    } else if (intent === "resume") {
+      existing.endsOn = null
     } else {
+      if (text(formData, "confirm") !== existing.tool.trim()) return { ok: false, error: `Type ${existing.tool} to confirm.` }
       const studies = await listStudies()
       const linked = Boolean(existing.studyId) || studies.some((study) => study.portfolioInvestmentId === existing.id)
       if (linked) {
@@ -144,5 +147,5 @@ export async function enableCalendarFeed(): Promise<void> {
     workspace.calendarToken = randomBytes(32).toString("base64url")
     await saveWorkspace(workspace)
   }
-  revalidatePath("/renewals")
+  revalidatePath("/settings")
 }

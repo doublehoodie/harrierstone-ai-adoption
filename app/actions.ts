@@ -743,10 +743,13 @@ export async function setAssumptions(_prev: ActionResult | null, formData: FormD
   })
 }
 
-export async function deleteStudy(studyId: string, phrase: string): Promise<void> {
-  if (await viewingSample()) return
+export async function deleteStudy(studyId: string, phrase: string): Promise<ActionResult> {
+  const refused = await refuseSample()
+  if (refused) return refused
   const study = await getStudy(studyId)
-  if (!study || phrase !== study.name) return
+  if (!study) return { ok: false, error: "That study is not in your company." }
+  if (await isReadOnlySample(study)) return { ok: false, error: SAMPLE_READ_ONLY }
+  if (phrase.trim() !== study.name.trim()) return { ok: false, error: `Type ${study.name} to confirm.` }
   await removeStudy(studyId)
   refresh()
   redirect("/rollouts")

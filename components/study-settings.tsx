@@ -1,7 +1,8 @@
 "use client"
 
 import { useState } from "react"
-import { saveStudyField } from "@/app/actions"
+import { deleteStudy, saveStudyField } from "@/app/actions"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Status, useRunner } from "@/components/use-runner"
 import { shortDate } from "@/lib/dates"
 import { baselineMode, plannedBaselineWeeks, weekCounts } from "@/lib/progress"
@@ -63,6 +64,7 @@ export function StudySettings({ study }: { study: Study }) {
             </div>
           ))}
         </dl>
+        {!study.demo && <DeleteStudy study={study} />}
       </div>
     )
   }
@@ -138,6 +140,43 @@ export function StudySettings({ study }: { study: Study }) {
       <BlurField label="Baseline weeks" value={String(planned)} type="number" saved={saved === "plannedBaselineWeeks"} disabled={pending} onSave={(value) => save("plannedBaselineWeeks", value)} />
       <p className="text-sm text-muted">{weeks.pre} weeks recorded before {shortDate(study.design.rolloutDate)}.</p>
       <Status error={error} warnings={[]} />
+      {!study.demo && <DeleteStudy study={study} />}
+    </div>
+  )
+}
+
+function DeleteStudy({ study }: { study: Study }) {
+  const [open, setOpen] = useState(false)
+  const { run, pending, error } = useRunner()
+  const live = study.design.locked
+  return (
+    <div className="stack" style={{ marginTop: 24 }}>
+      <h3 className="font-semibold">Delete study</h3>
+      <p className="form-note">Removes the study, its canvas and its results from your company.</p>
+      <div className="row">
+        <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>
+          Delete study
+        </button>
+      </div>
+      {open && (
+        <ConfirmDialog
+          title={`Delete ${study.name}?`}
+          confirmLabel="Delete study"
+          phrase={study.name}
+          pending={pending}
+          error={error}
+          onCancel={() => setOpen(false)}
+          onConfirm={(typed) => run(() => deleteStudy(study.id, typed))}
+        >
+          <p>
+            {live
+              ? "This study is live. Deleting it stops measurement and removes its canvas, its weekly data and its report for everyone in your company."
+              : "This removes the study's canvas and everything entered so far for everyone in your company."}{" "}
+            The tool stays in your portfolio.
+          </p>
+          <p className="text-muted">This cannot be undone.</p>
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

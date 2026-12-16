@@ -1,9 +1,11 @@
 "use client"
 
-import { useActionState, useMemo, useState } from "react"
+import { startTransition, useActionState, useMemo, useState } from "react"
 import Link from "next/link"
 import { saveTool } from "@/app/tool-actions"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Icon } from "@/components/icon"
+import { NamePicker } from "@/components/name-picker"
 import { toolSuggestions } from "@/lib/connectors"
 import { shortDate } from "@/lib/dates"
 import { formatMoney } from "@/lib/format"
@@ -54,6 +56,17 @@ export function ToolForm({
   )
   const [notice, setNotice] = useState(investment?.noticeDays == null ? "" : String(investment.noticeDays))
   const editing = Boolean(investment)
+  const [confirming, setConfirming] = useState<"stop" | "remove" | null>(null)
+
+  function runIntent(intent: "stop" | "remove", typed = "") {
+    if (!investment) return
+    const data = new FormData()
+    data.set("intent", intent)
+    data.set("id", investment.id)
+    data.set("returnTo", returnTo)
+    if (intent === "remove") data.set("confirm", typed)
+    startTransition(() => action(data))
+  }
 
   const annual = annualCost(
     { amount: Number(amount) || 0, basis, period },
@@ -80,25 +93,18 @@ export function ToolForm({
           {investment && <input type="hidden" name="id" value={investment.id} />}
           <label className="field">
             <span>Tool name</span>
-            <input
-              className="input"
+            <NamePicker
               name="tool"
-              list="tool-names"
               required
               value={tool}
               disabled={pending}
-              onChange={(event) => {
-                const value = event.target.value
+              options={suggestions.map((item) => item.name)}
+              onChange={(value) => {
                 setTool(value)
                 const match = suggestions.find((item) => item.name.toLowerCase() === value.trim().toLowerCase())
                 if (match?.vendor) setVendor(match.vendor)
               }}
             />
-            <datalist id="tool-names">
-              {suggestions.map((item) => (
-                <option key={item.name} value={item.name} />
-              ))}
-            </datalist>
           </label>
           <label className="field">
             <span>Vendor</span>
@@ -221,17 +227,49 @@ export function ToolForm({
               {editing ? "Save tool" : "Add tool"}
             </button>
             {editing && !investment?.endsOn && (
-              <button className="btn btn-ghost" type="submit" name="intent" value="stop" disabled={pending}>
+              <button className="btn btn-ghost" type="button" disabled={pending} onClick={() => setConfirming("stop")}>
                 Stop renewals
               </button>
             )}
+            {editing && investment?.endsOn && (
+              <button className="btn btn-ghost" type="submit" name="intent" value="resume" disabled={pending}>
+                Resume renewals
+              </button>
+            )}
             {editing && (
-              <button className="btn btn-ghost" type="submit" name="intent" value="remove" disabled={pending}>
+              <button className="btn btn-ghost" type="button" disabled={pending} onClick={() => setConfirming("remove")}>
                 Remove tool
               </button>
             )}
           </div>
         </form>
+        {investment && confirming === "stop" && (
+          <ConfirmDialog
+            title={`Stop renewals for ${investment.tool}?`}
+            confirmLabel="Stop renewals"
+            pending={pending}
+            error={state && !state.ok ? state.error : null}
+            onCancel={() => setConfirming(null)}
+            onConfirm={() => runIntent("stop")}
+          >
+            <p>Renewals after today come off the portfolio, the renewal calendar and the calendar feed. The tool and its history stay.</p>
+            <p className="text-muted">You can resume renewals later from this panel.</p>
+          </ConfirmDialog>
+        )}
+        {investment && confirming === "remove" && (
+          <ConfirmDialog
+            title={`Remove ${investment.tool}?`}
+            confirmLabel="Remove tool"
+            phrase={investment.tool}
+            pending={pending}
+            error={state && !state.ok ? state.error : null}
+            onCancel={() => setConfirming(null)}
+            onConfirm={(typed) => runIntent("remove", typed)}
+          >
+            <p>{investment.tool} comes off the portfolio, the renewal calendar and the calendar feed, with its cost and renewal details. A study that measured it keeps its results.</p>
+            <p className="text-muted">This cannot be undone.</p>
+          </ConfirmDialog>
+        )}
       </aside>
     </div>
   )

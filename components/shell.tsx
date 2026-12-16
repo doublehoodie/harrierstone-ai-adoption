@@ -33,12 +33,6 @@ export function Shell({ company, sample, session }: { company: string; sample: b
             <Link href="/rollouts" className="text-muted hover:text-ink">
               Portfolio
             </Link>
-            <Link href="/baseline" className="text-muted hover:text-ink">
-              Baseline
-            </Link>
-            <Link href="/studies/new" className="text-muted hover:text-ink">
-              New study
-            </Link>
             <AccountMenu session={session} />
           </nav>
         )}

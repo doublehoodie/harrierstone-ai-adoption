@@ -1,12 +1,10 @@
 import Link from "next/link"
-import { CalendarShare } from "@/components/calendar-share"
 import { Icon } from "@/components/icon"
 import { RenewalEventPanel } from "@/components/renewal-event-panel"
 import { RenewalMonthBar } from "@/components/renewal-month-bar"
 import { ToolForm } from "@/components/tool-form"
 import { monthKey, monthTitle, monthWeeks, parseMonth, shortDate, todayInZone } from "@/lib/dates"
 import { calendarMarks, nextRenewal } from "@/lib/renewals"
-import { currentSession } from "@/lib/session"
 import { getWorkspace, listStudies } from "@/lib/store"
 import type { PortfolioInvestment } from "@/lib/workspace"
 
@@ -18,7 +16,7 @@ export default async function RenewalsPage({
   searchParams: Promise<{ month?: string; add?: string; edit?: string; event?: string; on?: string }>
 }) {
   const params = await searchParams
-  const [workspace, session] = await Promise.all([getWorkspace(), currentSession()])
+  const workspace = await getWorkspace()
   const today = todayInZone(workspace.timeZone)
   const investments = workspace.investments.filter((investment) => !investment.archived)
   const parsed = parseMonth(params.month) ?? openingMonth(investments, today)
@@ -65,7 +63,6 @@ export default async function RenewalsPage({
         </div>
 
         <div className="baseline-scroll renewals-fit">
-          {session?.role !== "guest" && <CalendarShare token={workspace.calendarToken} />}
           <RenewalMonthBar year={year} month={month} years={years} />
 
           {investments.length === 0 ? (

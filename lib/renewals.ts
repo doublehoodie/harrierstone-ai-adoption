@@ -80,6 +80,14 @@ export function renewalsBetween(tool: PortfolioInvestment, from: string, to: str
   return dates
 }
 
+/** Every renewal from today through the next `months` months, soonest first. A monthly tool appears once per month until its renewals stop. */
+export function upcomingRenewals(tools: PortfolioInvestment[], today: string, months = 12): { investment: PortfolioInvestment; date: string }[] {
+  const until = shiftByMonths(today, months)
+  return tools
+    .flatMap((investment) => renewalsBetween(investment, today, until).map((date) => ({ investment, date })))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.investment.tool.localeCompare(b.investment.tool))
+}
+
 /** The last day to cancel before a renewal. Null when no notice period is set. */
 export function cancelBy(date: string, noticeDays: number | null): string | null {
   if (noticeDays == null || !Number.isFinite(noticeDays) || noticeDays < 0) return null

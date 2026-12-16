@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { CalendarFeed } from "@/components/calendar-feed"
 import { ConnectedAccounts } from "@/components/connector-list"
 import { SampleDataControls } from "@/components/client"
 import { Icon, type IconName } from "@/components/icon"
@@ -49,6 +50,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <section className="card stack">
               <h2 className="font-semibold">General</h2>
               <SettingsForm workspace={workspace} mode="general" zones={timeZones(workspace.timeZone)} />
+              {!guest && !workspace.sample && (
+                <div className="stack" style={{ marginTop: 24 }}>
+                  <h3 className="font-semibold">Calendar feed</h3>
+                  <CalendarFeed token={workspace.calendarToken} />
+                </div>
+              )}
               {founder && (
                 <div className="stack" style={{ marginTop: 24 }}>
                   <h3 className="font-semibold">Sample data</h3>

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation"
 import { useActionState, useState } from "react"
 import { createStudy, resetDemoStudies, viewSampleData } from "@/app/actions"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { TemplatePicker } from "@/components/template-picker"
 import { useRunner } from "@/components/use-runner"
 import { chainTemplate } from "@/lib/chain-templates"
@@ -23,6 +24,7 @@ export function PrintButton() {
 export function SampleDataControls({ viewing }: { viewing: boolean }) {
   const router = useRouter()
   const { run, pending, error } = useRunner()
+  const [resetting, setResetting] = useState(false)
   return (
     <div className="stack">
       <p className="text-sm text-muted">
@@ -49,14 +51,30 @@ export function SampleDataControls({ viewing }: { viewing: boolean }) {
           type="button"
           className="btn btn-ghost"
           disabled={pending}
-          onClick={() => {
-            if (!confirm("Rebuild the sample company from scratch? Your own company is not touched.")) return
-            run(() => resetDemoStudies())
-          }}
+          onClick={() => setResetting(true)}
         >
-          {pending ? "Working…" : "Reset sample data"}
+          Reset sample data
         </button>
       </div>
+      {resetting && (
+        <ConfirmDialog
+          title="Reset sample data?"
+          confirmLabel="Reset sample data"
+          pending={pending}
+          error={error}
+          onCancel={() => setResetting(false)}
+          onConfirm={() =>
+            run(async () => {
+              const result = await resetDemoStudies()
+              if (result.ok) setResetting(false)
+              return result
+            })
+          }
+        >
+          <p>The sample company is rebuilt from scratch with fresh dates. Everyone viewing sample data sees the new copy.</p>
+          <p className="text-muted">Your own company is not touched.</p>
+        </ConfirmDialog>
+      )}
       {error && <p className="form-error">{error}</p>}
     </div>
   )

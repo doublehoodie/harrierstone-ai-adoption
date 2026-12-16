@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { annualCost, calendarMarks, cancelBy, feedEvents, nextRenewal, renewalFeedIcs, renewalsBetween, shiftByMonths } from "./renewals"
+import { annualCost, calendarMarks, cancelBy, feedEvents, nextRenewal, renewalFeedIcs, renewalsBetween, shiftByMonths, upcomingRenewals } from "./renewals"
 import { normalizeWorkspace, type PortfolioInvestment } from "./workspace"
 
 function tool(overrides: Partial<PortfolioInvestment> = {}): PortfolioInvestment {
@@ -63,6 +63,24 @@ describe("renewal dates", () => {
     const once = tool({ renewalDate: "2026-01-31", renewsEveryMonths: null })
     assert.equal(nextRenewal(once, "2027-03-01"), null)
     assert.equal(nextRenewal(once, "2026-01-31"), "2026-01-31")
+  })
+})
+
+describe("upcoming renewals strip", () => {
+  it("lists a monthly tool once per month for 12 months, soonest first", () => {
+    const monthly = tool({ id: "m", tool: "Monthly", renewalDate: "2026-12-20" })
+    const yearly = tool({ id: "y", tool: "Yearly", renewalDate: "2027-03-01", renewsEveryMonths: 12 })
+    const rows = upcomingRenewals([yearly, monthly], "2026-12-15")
+    assert.equal(rows.filter((row) => row.investment.id === "m").length, 12)
+    assert.equal(rows.filter((row) => row.investment.id === "y").length, 1)
+    assert.equal(rows[0].date, "2026-12-20")
+    assert.deepEqual(rows.map((row) => row.date), [...rows.map((row) => row.date)].sort())
+  })
+
+  it("stops after Stop renewals and leaves out removed tools", () => {
+    const stopped = tool({ renewalDate: "2026-12-20", endsOn: "2027-02-15" })
+    assert.deepEqual(upcomingRenewals([stopped], "2026-12-15").map((row) => row.date), ["2026-12-20", "2027-01-20"])
+    assert.equal(upcomingRenewals([tool({ archived: true })], "2026-12-15").length, 0)
   })
 })
 

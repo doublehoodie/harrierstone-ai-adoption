@@ -113,6 +113,14 @@ The goal is that any two edges that look like they should meet do meet, to the p
 
 They come in two heights: 32 pixels in bars and panels, 40 in forms. Labels are 14 pixels, weight 500, sentence case, and start with a verb ("Save template", "Start follow-up study"). Icon-only buttons are only for close, settings, zoom, fit, the floating assistant button, the add-a-renewal button on a calendar day, and the add-tool plus next to Renewal calendar, and each has a tooltip. Full-width black buttons appear only on sign-in.
 
+**Confirmations.** Every delete, remove, stop, end, pause, disconnect or reset opens the shared confirmation dialog (`components/confirm-dialog.tsx`) before anything happens. Never use the browser's own pop-up.
+
+- The title names the action and the item: "Delete Cursor for platform engineering?"
+- The body says in one or two sentences what is lost or stops, then whether it can be undone.
+- Anything that loses data (delete a study, remove a tool) also asks the person to type the item's name before the button turns on, and the server checks the typed name again.
+- The confirm button repeats the action's label ("Delete study"). It stays black: rust is for status only, so the typed name does the protecting.
+- Removing blocks on the canvas is the exception, because Undo brings them back.
+
 **Chips.** Only for status ("Live", "Ended") and one category per item. At most two chips on any card, and never inside a sentence. "Sample data" stays in the header only.
 
 **Info buttons.** Remove the "i" circles. The explanation becomes one line of help text under the title, or moves into the Details panel.

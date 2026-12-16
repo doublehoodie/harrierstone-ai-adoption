@@ -12,7 +12,7 @@ import {
   type InvestmentStudyStatus,
 } from "@/lib/always-on"
 import { shortDate, todayInZone } from "@/lib/dates"
-import { cancelBy, nextRenewal } from "@/lib/renewals"
+import { cancelBy, nextRenewal, upcomingRenewals } from "@/lib/renewals"
 import { statusLabel as studyStatusLabel, studyStatus } from "@/lib/status"
 import { formatMoney, formatPct } from "@/lib/format"
 import { getStudy, getWorkspace, listStudies } from "@/lib/store"
@@ -48,10 +48,7 @@ export default async function PortfolioPage({
     rows.find((row) => renewalDueSoon(row.investment, workspace.renewalLeadDays, today)) ??
     rows[0]
 
-  const timeline = activeInvestments
-    .map((investment) => ({ investment, next: nextRenewal(investment, today) }))
-    .filter((row): row is { investment: PortfolioInvestment; next: string } => row.next != null)
-    .sort((a, b) => a.next.localeCompare(b.next))
+  const timeline = upcomingRenewals(activeInvestments, today)
   const editing = edit ? activeInvestments.find((investment) => investment.id === edit) ?? null : null
   const closeHref = portfolioHref(filter, selected?.investment.id)
 
@@ -88,12 +85,12 @@ export default async function PortfolioPage({
           </div>
           {timeline.length > 0 && (
             <RenewalRail
-              tiles={timeline.map(({ investment, next }) => {
-                const days = daysUntil(today, next)
+              tiles={timeline.map(({ investment, date }) => {
+                const days = daysUntil(today, date)
                 return {
-                  id: investment.id,
+                  id: `${investment.id}:${date}`,
                   href: `/baseline?investment=${investment.id}`,
-                  when: shortDate(next),
+                  when: shortDate(date),
                   tool: investment.tool,
                   meta: days === 0 ? "Today" : `${days} days`,
                 }

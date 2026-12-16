@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react"
 import { endStudyNow, lockAndGoLive, saveChainTemplate, startFollowUp } from "@/app/actions"
 import { ChecklistPanel } from "@/components/checklist-panel"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { StudySettings } from "@/components/study-settings"
 import { Icon } from "@/components/icon"
 import { Status, useRunner } from "@/components/use-runner"
@@ -88,6 +89,7 @@ function WorkspaceInner({
     return null
   })
   const [lockDialog, setLockDialog] = useState<"confirm" | "gaps" | null>(null)
+  const [ending, setEnding] = useState(false)
   const [templateOpen, setTemplateOpen] = useState(false)
   const [templateName, setTemplateName] = useState("")
   const canSaveTemplate = status === "draft" || status === "ready" || status === "ended"
@@ -186,11 +188,7 @@ function WorkspaceInner({
               type="button"
               className="btn btn-ghost"
               disabled={pending}
-              onClick={() => run(async () => {
-                const result = await endStudyNow(study.id)
-                if (result.ok) router.push(`/studies/${study.id}/canvas?mode=report`)
-                return result
-              })}
+              onClick={() => setEnding(true)}
             >
               End study now
             </button>
@@ -243,6 +241,28 @@ function WorkspaceInner({
             Start a follow-up study
           </button>
         </div>
+      )}
+      {ending && (
+        <ConfirmDialog
+          title={`End ${study.name} now?`}
+          confirmLabel="End study"
+          pending={pending}
+          error={error}
+          onCancel={() => setEnding(false)}
+          onConfirm={() =>
+            run(async () => {
+              const result = await endStudyNow(study.id)
+              if (result.ok) {
+                setEnding(false)
+                router.push(`/studies/${study.id}/canvas?mode=report`)
+              }
+              return result
+            })
+          }
+        >
+          <p>Measurement stops today, before the planned end. The report reads only the weeks measured so far, so the result may be less certain.</p>
+          <p className="text-muted">This cannot be undone. To measure again, start a follow-up study.</p>
+        </ConfirmDialog>
       )}
       {lockDialog && (
         <div className="confirm-backdrop" role="presentation" onClick={() => setLockDialog(null)}>

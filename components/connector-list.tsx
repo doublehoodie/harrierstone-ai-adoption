@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react"
 import { setAllConnections, setConnection } from "@/app/actions"
+import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Icon, sourceIcon } from "@/components/icon"
 import { InfoButton } from "@/components/info-button"
 import { SOURCE_GROUPS, uploadAnchor, type SourceAdapter } from "@/lib/connectors"
@@ -17,6 +18,7 @@ export function ConnectedAccounts({
   const [pending, start] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const live = sources.filter((source) => connections[source.id]?.connected)
+  const [target, setTarget] = useState<SourceAdapter | null>(null)
   return (
     <div className="stack">
       {error && <p className="form-error">{error}</p>}
@@ -33,12 +35,7 @@ export function ConnectedAccounts({
                 type="button"
                 className="btn btn-ghost"
                 disabled={pending}
-                onClick={() =>
-                  start(async () => {
-                    const result = await setConnection(source.id, false)
-                    if (!result.ok) setError(result.error ?? "That did not save.")
-                  })
-                }
+                onClick={() => setTarget(source)}
               >
                 Disconnect
               </button>
@@ -46,6 +43,20 @@ export function ConnectedAccounts({
           </li>
         ))}
       </ul>
+      {target && (
+        <DisconnectDialog
+          target={target}
+          pending={pending}
+          onCancel={() => setTarget(null)}
+          onConfirm={() =>
+            start(async () => {
+              const result = await setConnection(target.id, false)
+              if (!result.ok) setError(result.error ?? "That did not save.")
+              setTarget(null)
+            })
+          }
+        />
+      )}
     </div>
   )
 }
@@ -64,6 +75,7 @@ export function ConnectorList({
   const [pending, start] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
+  const [target, setTarget] = useState<SourceAdapter | "all" | null>(null)
   const live = sources.filter((source) => source.mode === "unconfigured")
   const onCount = live.filter((source) => connections[source.id]?.connected).length
 
@@ -72,6 +84,7 @@ export function ConnectorList({
     start(async () => {
       const result = await work()
       if (!result.ok) setError(result.error ?? "That did not save.")
+      setTarget(null)
     })
   }
 
@@ -87,7 +100,7 @@ export function ConnectorList({
             <button type="button" className="btn" disabled={pending || onCount === live.length} onClick={() => run(() => setAllConnections(true))}>
               Connect remaining
             </button>
-            <button type="button" className="btn btn-ghost" disabled={pending || onCount === 0} onClick={() => run(() => setAllConnections(false))}>
+            <button type="button" className="btn btn-ghost" disabled={pending || onCount === 0} onClick={() => setTarget("all")}>
               Disconnect all
             </button>
           </div>
@@ -122,7 +135,7 @@ export function ConnectorList({
                     </button>
                     <div className="connector-actions">
                       {connected ? (
-                        <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => setConnection(source.id, false))}>
+                        <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => setTarget(source)}>
                           Disconnect
                         </button>
                       ) : (
@@ -156,7 +169,34 @@ export function ConnectorList({
           </section>
         )
       })}
+      {target && (
+        <DisconnectDialog
+          target={target}
+          pending={pending}
+          onCancel={() => setTarget(null)}
+          onConfirm={() => {
+            const chosen = target
+            run(() => (chosen === "all" ? setAllConnections(false) : setConnection(chosen.id, false)))
+          }}
+        />
+      )}
     </div>
+  )
+}
+
+function DisconnectDialog({ target, pending, onCancel, onConfirm }: { target: { name: string } | "all"; pending: boolean; onCancel: () => void; onConfirm: () => void }) {
+  const all = target === "all"
+  return (
+    <ConfirmDialog
+      title={all ? "Disconnect all accounts?" : `Disconnect ${target.name}?`}
+      confirmLabel={all ? "Disconnect all" : "Disconnect"}
+      pending={pending}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    >
+      <p>{all ? "New data stops coming in from every connected account." : `New data stops coming in from ${target.name}.`} Weeks already recorded stay in your studies.</p>
+      <p className="text-muted">You can connect again later.</p>
+    </ConfirmDialog>
   )
 }
 
