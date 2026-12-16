@@ -2,14 +2,16 @@
 
 import { revalidatePath } from "next/cache"
 import type { Source } from "@/db/schema"
-import { currentFactsWithFiles, latestRosterUpload, markRolledBack, readMapping, readUpload, saveMapping, saveUpload } from "@/lib/data-repo"
+import { currentFactsWithFiles, latestRosterUpload, markRolledBack, readMapping, readUpload } from "@/lib/data-repo"
+import { createDropLink, revokeDropLink } from "@/lib/drop"
+import { newInviteToken } from "@/lib/invite-token"
 import { isPendingPath, pendingPath, readFile, removeFiles, uploadTarget } from "@/lib/file-store"
-import { SOURCE_SPECS, checkTable, guessMapping, isSource, personColumns, replacementNotes, type CheckResult, type Mapping, type RosterRow } from "@/lib/ingest"
+import { SOURCE_SPECS, isSource, personColumns, replacementNotes, type CheckResult, type Mapping, type RosterRow } from "@/lib/ingest"
+import { checkFile, commitFile, companyContext, mappingFor } from "@/lib/ingest-run"
 import { MAX_UPLOAD_BYTES, fileKind, readTable } from "@/lib/read-table"
 import { databaseMessage } from "@/lib/repo"
-import { currentViewer } from "@/lib/session"
-import { slug } from "@/lib/study"
-import { asMember, audit, currentAccess, getWorkspace, guard, listStudies, saveWorkspace } from "@/lib/store"
+import { currentViewer, requestOrigin } from "@/lib/session"
+import { asMember, audit, currentAccess, getWorkspace, guard, saveWorkspace } from "@/lib/store"
 import type { WorkspaceTeam } from "@/lib/workspace"
 
 /*
@@ -54,20 +56,8 @@ export async function startUpload(source: string, fileName: string, size: number
   return { ok: true, ...target }
 }
 
-async function checkContext() {
-  const [workspace, studies] = await Promise.all([getWorkspace(), listStudies()])
-  const own = studies.filter((study) => !study.demo)
-  const teams = new Map<string, string>()
-  for (const team of workspace.teams) teams.set(team.name.trim().toLowerCase(), team.name.trim())
-  for (const study of own) for (const team of study.teams) if (!teams.has(team.name.trim().toLowerCase())) teams.set(team.name.trim().toLowerCase(), team.name.trim())
-  const metrics = new Map<string, { id: string; name: string }>()
-  for (const study of own) for (const metric of study.metrics) metrics.set(metric.id, { id: metric.id, name: metric.name })
-  const rosterFunctions = Object.fromEntries(workspace.teams.map((team) => [team.name.trim().toLowerCase(), team.functionId]))
-  return {
-    workspace,
-    ctx: { teams: workspace.teams.map((team) => team.name.trim()), metrics: [...metrics.values()], rosterFunctions, today: new Date().toISOString().slice(0, 10) },
-    allTeams: [...teams.values()],
-  }
+function today(): string {
+  return new Date().toISOString().slice(0, 10)
 }
 
 async function load(source: Source, path: string, mapping: Mapping | null) {
@@ -78,12 +68,13 @@ async function load(source: Source, path: string, mapping: Mapping | null) {
   const fileName = path.split("/").pop() ?? "file"
   const read = await readTable(fileName, bytes)
   if (!read.ok) return read
-  const saved = mapping ?? (await asMember((tx) => readMapping(tx, companyId, source)))
-  const chosen = mapping ?? guessMapping(source, read.table.headers, saved)
-  const { workspace, ctx, allTeams } = await checkContext()
-  // The roster file is checked against the current roster; every other file may also name a study's own teams.
-  const check = checkTable(source, read.table, chosen, source === "roster" ? ctx : { ...ctx, teams: allTeams })
-  return { ok: true as const, companyId, table: read.table, mapping: chosen, check, workspace }
+  const table = read.table
+  const { company, chosen } = await asMember(async (tx) => ({
+    company: await companyContext(tx, companyId, today()),
+    chosen: await mappingFor(tx, companyId, source, table.headers, mapping),
+  }))
+  const check = checkFile(source, table, chosen, company)
+  return { ok: true as const, companyId, table, mapping: chosen, check, company }
 }
 
 /** Step 2: read the file, map its columns and run the checks. Called again whenever the mapping changes. */
@@ -122,7 +113,7 @@ export async function saveUploadedFile(source: string, path: string, mapping: Ma
   if (viewer?.kind !== "member") return { ok: false, error: "Sign in to upload files." }
   const loaded = await load(source, path, mapping)
   if (!loaded.ok) return loaded
-  const { check, workspace, companyId } = loaded
+  const { check, company, companyId } = loaded
   if (check.errors.length > 0) return { ok: false, error: "Fix the errors in the file and upload it again. Nothing was saved." }
   if (source === "roster" ? check.roster.length === 0 : check.facts.length === 0) return { ok: false, error: "The file has no rows to save." }
   const name = (fileName.trim() || path.split("/").pop() || "file").slice(0, 200)
@@ -130,55 +121,26 @@ export async function saveUploadedFile(source: string, path: string, mapping: Ma
   let uploadId: string
   try {
     uploadId = await asMember(async (tx) => {
-      const id = await saveUpload(
-        tx,
-        companyId,
-        {
-          source,
-          fileName: name,
-          storagePath: check.personLevel ? null : path,
-          rowsRead: check.rowsRead,
-          mapping: loaded.mapping,
-          warnings: check.warnings,
-          detail: source === "roster" ? { previousTeams: workspace.teams, teams: check.roster.length } : {},
-          uploadedBy: viewer.userId,
-          uploadedByEmail: viewer.email,
-        },
-        check.facts,
-      )
-      await saveMapping(tx, companyId, source, loaded.mapping)
-      return id
+      const result = await commitFile(tx, companyId, company, {
+        source,
+        fileName: name,
+        storagePath: check.personLevel ? null : path,
+        via: "app",
+        mapping: loaded.mapping,
+        check,
+        uploadedBy: viewer.userId,
+        uploadedByEmail: viewer.email,
+        rememberMapping: true,
+      })
+      return result.uploadId
     })
   } catch (error) {
     return { ok: false, error: databaseMessage(error) ?? "The file couldn't be saved. Try again." }
-  }
-  if (source === "roster") {
-    await saveWorkspace({ ...workspace, teams: rosterTeams(workspace.teams, check.roster) })
   }
   if (check.personLevel) await removeFiles([path])
   await audit("data.uploaded", name, { source: SOURCE_SPECS[source].label, rows: check.rowsRead, values: source === "roster" ? check.roster.length : check.facts.length })
   refresh()
   return { ok: true, uploadId }
-}
-
-/** The new team list: teams keep their ID and function when they stay, and new teams get an ID from their name. */
-function rosterTeams(previous: WorkspaceTeam[], rows: RosterRow[]): WorkspaceTeam[] {
-  const byName = new Map(previous.map((team) => [team.name.trim().toLowerCase(), team]))
-  const ids = new Set<string>()
-  return rows.map((row) => {
-    const prior = byName.get(row.name.toLowerCase())
-    let id = prior?.id ?? slug(row.name)
-    for (let suffix = 2; ids.has(id); suffix++) id = `${slug(row.name)}-${suffix}`
-    ids.add(id)
-    return {
-      ...(prior ?? {}),
-      id,
-      name: row.name,
-      headcount: row.headcount,
-      functionId: row.functionId ?? prior?.functionId ?? "engineering",
-      roleTitle: row.roleTitle ?? prior?.roleTitle,
-    }
-  })
 }
 
 /** Drops a file that was checked but not saved. */
@@ -200,6 +162,7 @@ export async function rollBackUpload(uploadId: string): Promise<{ ok: true } | F
   const upload = await asMember((tx) => readUpload(tx, companyId, uploadId))
   if (!upload) return { ok: false, error: "That upload isn't in your company." }
   if (upload.rolledBackAt) return { ok: false, error: "This upload is already rolled back." }
+  if (upload.status === "failed") return { ok: false, error: "This file failed its checks, so nothing from it is in use." }
   if (upload.source === "roster") {
     const latest = await asMember((tx) => latestRosterUpload(tx, companyId))
     if (latest?.id !== upload.id) return { ok: false, error: "Roll back the newer roster upload first. Rosters roll back newest first." }
@@ -217,6 +180,45 @@ export async function rollBackUpload(uploadId: string): Promise<{ ok: true } | F
     await saveWorkspace({ ...workspace, teams: Array.isArray(previous) ? (previous as WorkspaceTeam[]) : [] })
   }
   await audit("data.rolled_back", upload.fileName, { source: SOURCE_SPECS[upload.source].label })
+  refresh()
+  return { ok: true }
+}
+
+export type NewDropLink = { ok: true; url: string; label: string } | Fail
+
+/** Makes a drop link for one kind of file. The link is shown once; only its hash is kept. Owners only. */
+export async function createDropLinkAction(source: string, label: string): Promise<NewDropLink> {
+  const denied = await guard("company.connections")
+  if (denied) return denied
+  if (!isSource(source)) return { ok: false, error: "Choose what kind of file the link receives." }
+  const viewer = await currentViewer()
+  if (viewer?.kind !== "member") return { ok: false, error: "Sign in to make drop links." }
+  const name = label.trim().slice(0, 80) || `${SOURCE_SPECS[source].label} drop`
+  const { companyId } = await currentAccess()
+  const mapping = await asMember((tx) => readMapping(tx, companyId, source))
+  if (!mapping) {
+    return { ok: false, error: `Upload one ${SOURCE_SPECS[source].label.toLowerCase()} file on this page first, so the link knows which column is which.` }
+  }
+  const { token, hash } = newInviteToken()
+  try {
+    await asMember((tx) => createDropLink(tx, companyId, { source, label: name, tokenHash: hash, createdBy: viewer.userId, createdByEmail: viewer.email }))
+  } catch (error) {
+    return { ok: false, error: databaseMessage(error) ?? "The link couldn't be made. Try again." }
+  }
+  await audit("drop_link.created", name, { source: SOURCE_SPECS[source].label })
+  refresh()
+  return { ok: true, url: `${await requestOrigin()}/api/drop/${token}`, label: name }
+}
+
+/** Revokes a drop link. Files sent to it afterwards are refused. Owners only. */
+export async function revokeDropLinkAction(id: string): Promise<{ ok: true } | Fail> {
+  const denied = await guard("company.connections")
+  if (denied) return denied
+  const viewer = await currentViewer()
+  const { companyId } = await currentAccess()
+  const label = await asMember((tx) => revokeDropLink(tx, companyId, id, viewer?.kind === "member" ? viewer.email : null))
+  if (!label) return { ok: false, error: "That link is already revoked or isn't in your company." }
+  await audit("drop_link.revoked", label, {})
   refresh()
   return { ok: true }
 }

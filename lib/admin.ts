@@ -115,7 +115,7 @@ function stage(doc: Study): "draft" | "live" | "ended" {
 }
 
 /** Actions whose target names something inside the company (a study, a tool). Staff see that it happened, not what. */
-const CONTENT_ACTIONS = /^(study|tool|rate|decision|design|connection|calendar_feed|data|company\.settings_changed)\b/
+const CONTENT_ACTIONS = /^(study|tool|rate|decision|design|connection|calendar_feed|data|drop_link|company\.settings_changed)\b/
 
 async function load(db: Db, only: string | null, today: string, cap = 0): Promise<CompanySummary[]> {
   const where = only ? sql`and c.id = ${only}::uuid` : sql``

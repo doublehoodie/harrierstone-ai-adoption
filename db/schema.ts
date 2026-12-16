@@ -277,6 +277,46 @@ const DATA_WRITERS = ["owner", "study_lead", "finance_approver"] as const
 const sourceCheck = (column: AnyColumn) => sql`${column} in ('usage', 'outcomes', 'spend', 'roster', 'checkins')`
 
 /**
+ * A private address a company's own system sends files to on a schedule, one kind of file per link.
+ * Only the SHA-256 hash of the link's secret is stored. Owners make and revoke links. A received file is
+ * checked and saved as the person who made the link, so it stops working if that person loses their role.
+ */
+export const dropLinks = pgTable(
+  "drop_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    label: text("label").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdBy: uuid("created_by").notNull(),
+    createdByEmail: text("created_by_email"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedByEmail: text("revoked_by_email"),
+  },
+  (table) => [
+    index("drop_links_company_idx").on(table.companyId),
+    check("drop_links_source_check", sql`${table.source} in ('usage', 'outcomes', 'spend', 'roster', 'checkins')`),
+    pgPolicy("drop_links_owner_read", { for: "select", to: authenticatedRole, using: writableCompany(table.companyId, OWNERS) }),
+    pgPolicy("drop_links_owner_insert", {
+      for: "insert",
+      to: authenticatedRole,
+      withCheck: sql`${writableCompany(table.companyId, OWNERS)} and ${table.createdBy} = ${uid} and ${table.revokedAt} is null`,
+    }),
+    pgPolicy("drop_links_owner_update", {
+      for: "update",
+      to: authenticatedRole,
+      using: writableCompany(table.companyId, OWNERS),
+      withCheck: writableCompany(table.companyId, OWNERS),
+    }),
+  ],
+).enableRLS()
+
+/**
  * One uploaded file. The original sits in the private uploads bucket at storage_path, unless it held
  * person-level rows, which are rolled up to teams and not kept. Rolling back sets rolled_back_at; nothing is deleted.
  */
@@ -303,10 +343,19 @@ export const uploads = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     rolledBackAt: timestamp("rolled_back_at", { withTimezone: true }),
     rolledBackByEmail: text("rolled_back_by_email"),
+    /** saved, or failed: a file drop whose checks found errors. A failed upload saves no values. */
+    status: text("status").notNull().default("saved"),
+    /** Row errors of a failed upload: { row, message }. */
+    errors: jsonb("errors").notNull().default(sql`'[]'::jsonb`),
+    dropLinkId: uuid("drop_link_id").references(() => dropLinks.id, { onDelete: "set null" }),
+    /** Set when the daily job deleted the original file after 90 days. The values stay. */
+    originalDeletedAt: timestamp("original_deleted_at", { withTimezone: true }),
   },
   (table) => [
     index("uploads_company_idx").on(table.companyId, table.createdAt),
     check("uploads_source_check", sourceCheck(table.source)),
+    check("uploads_status_check", sql`${table.status} in ('saved', 'failed')`),
+    index("uploads_drop_link_idx").on(table.dropLinkId, table.createdAt),
     pgPolicy("uploads_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
     pgPolicy("uploads_insert", {
       for: "insert",

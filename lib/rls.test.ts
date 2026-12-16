@@ -4,7 +4,10 @@ import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { migrate } from "drizzle-orm/pglite/migrator"
 import { sql } from "drizzle-orm"
-import { auditLog, companies, companyAccounts, deletedCompanies, invitations, memberships, studies, uploads, weeklyFacts, workspaces } from "../db/schema"
+import { auditLog, companies, companyAccounts, deletedCompanies, dropLinks, invitations, memberships, studies, uploads, weeklyFacts, workspaces } from "../db/schema"
+import { DROPS_PER_DAY, createDropLink, listDropLinks, receiveDrop, revokeDropLink, type DropFiles } from "./drop"
+import { hashInviteToken } from "./invite-token"
+import { cronAuthorized, expireOriginals } from "./retention"
 import { currentFacts, currentFactsWithFiles, listUploads, markRolledBack, readMapping, saveMapping, saveUpload, type NewUpload } from "./data-repo"
 import { adminCompanies, adminCompany, saveCompanyAccount, setCompanyPaused, staffDeleteCompany, staffRevokeInvitation, totalsOf } from "./admin"
 import {
@@ -564,5 +567,141 @@ describe("uploads and weekly facts", () => {
   it("nobody can change or delete a stored fact", async () => {
     await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.update(weeklyFacts).set({ value: 0 })))
     await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.delete(weeklyFacts)))
+  })
+})
+
+describe("file drops", () => {
+  const stored = new Map<string, Uint8Array>()
+  let counter = 0
+  const files: DropFiles = {
+    pathFor: (companyId, fileName) => `${companyId}/drops/${++counter}/${fileName}`,
+    save: async (path, bytes) => {
+      stored.set(path, bytes)
+      return true
+    },
+    remove: async (paths) => {
+      for (const path of paths) stored.delete(path)
+    },
+  }
+  const TOKEN = "a".repeat(43)
+  const encode = (text: string) => new TextEncoder().encode(text)
+  const drop = (token: string, text: string, fileName = "usage.csv") => receiveDrop(db, files, { token, fileName, bytes: encode(text), today: "2026-12-16" })
+  let linkId = ""
+
+  before(async () => {
+    await runAs(db, { userId: USER_A }, async (tx) => {
+      const workspace = { ...defaultWorkspace(), company: "Company A", teams: [{ id: "platform", name: "Platform", headcount: 20, functionId: "engineering" as const }] }
+      await writeWorkspace(tx, companyA, workspace)
+      await saveMapping(tx, companyA, "usage", { week: "week", team: "team", tool: "tool", active_users: "active_users" })
+      linkId = await createDropLink(tx, companyA, { source: "usage", label: "Weekly usage", tokenHash: hashInviteToken(TOKEN), createdBy: USER_A, createdByEmail: EMAIL[USER_A] })
+    })
+  })
+
+  it("saves a good file as the link's maker, with the saved mapping", async () => {
+    const result = await drop(TOKEN, "week,team,tool,active_users\n2026-11-30,Platform,Cursor,17\n")
+    assert.equal(result.status, 200, JSON.stringify(result.body))
+    assert.equal(result.body.values_saved, 1)
+    const history = await runAs(db, { userId: USER_A }, (tx) => listUploads(tx, companyA))
+    const upload = history.find((item) => item.id === result.body.upload)
+    assert.equal(upload?.via, "drop")
+    assert.equal(upload?.dropLinkId, linkId)
+    assert.equal(upload?.uploadedByEmail, EMAIL[USER_A])
+    assert.ok(upload?.storagePath && stored.has(upload.storagePath))
+    const facts = await runAs(db, { userId: VIEWER }, (tx) => currentFacts(tx, companyA))
+    assert.ok(facts.some((fact) => fact.week === "2026-11-30" && fact.value === 17))
+    const [link] = await runAs(db, { userId: USER_A }, (tx) => listDropLinks(tx, companyA))
+    assert.ok(link.lastUsedAt)
+    const audit = await runAs(db, { userId: USER_A }, (tx) => readAudit(tx, companyA))
+    assert.ok(audit.some((entry) => entry.action === "data.dropped"))
+  })
+
+  it("records a file with errors as failed, with row numbers and no values", async () => {
+    const result = await drop(TOKEN, "week,team,tool,active_users\n2026-12-07,Platform,Cursor,5\n2026-12-07,Platfrom,Cursor,5\n")
+    assert.equal(result.status, 422)
+    assert.deepEqual(result.body.errors?.map((item) => item.row), [3])
+    const history = await runAs(db, { userId: USER_A }, (tx) => listUploads(tx, companyA))
+    const upload = history.find((item) => item.id === result.body.upload)
+    assert.equal(upload?.status, "failed")
+    assert.equal(upload?.factsSaved, 0)
+    const facts = await runAs(db, { userId: USER_A }, (tx) => currentFacts(tx, companyA))
+    assert.ok(!facts.some((fact) => fact.week === "2026-12-07"), "nothing from a failed file counts")
+    assert.equal(await runAs(db, { userId: USER_A }, (tx) => markRolledBack(tx, companyA, upload!.id, null)), false, "a failed file can't be rolled back")
+  })
+
+  it("refuses unknown and revoked links, other file types, and big files", async () => {
+    assert.equal((await drop("b".repeat(43), "x")).status, 404)
+    assert.equal((await drop("short", "x")).status, 404)
+    assert.equal((await drop(TOKEN, "x", "usage.pdf")).status, 415)
+    const big = await receiveDrop(db, files, { token: TOKEN, fileName: "usage.csv", bytes: new Uint8Array(4 * 1024 * 1024 + 1), today: "2026-12-16" })
+    assert.equal(big.status, 413)
+    const other = "c".repeat(43)
+    const id = await runAs(db, { userId: USER_A }, (tx) => createDropLink(tx, companyA, { source: "usage", label: "Old", tokenHash: hashInviteToken(other), createdBy: USER_A, createdByEmail: null }))
+    assert.equal(await runAs(db, { userId: USER_A }, (tx) => revokeDropLink(tx, companyA, id, EMAIL[USER_A])), "Old")
+    assert.equal((await drop(other, "week,team,tool,active_users\n2026-11-30,Platform,Cursor,1\n")).status, 404)
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.update(dropLinks).set({ revokedAt: null }).where(sql`${dropLinks.id} = ${id}::uuid`)), "revoking is final")
+  })
+
+  it("needs a saved mapping for the kind of file", async () => {
+    const token = "d".repeat(43)
+    await runAs(db, { userId: USER_A }, (tx) => createDropLink(tx, companyA, { source: "checkins", label: "Check-ins", tokenHash: hashInviteToken(token), createdBy: USER_A, createdByEmail: null }))
+    const result = await drop(token, "week,team,invited,replies\n2026-11-30,Platform,10,5\n")
+    assert.equal(result.status, 422)
+    assert.match(result.body.errors?.[0]?.message ?? "", /Upload one on the Data page first/)
+  })
+
+  it("stops working when its maker can't upload, or the company is paused", async () => {
+    const viewerToken = "e".repeat(43)
+    await db.insert(dropLinks).values({ companyId: companyA, source: "usage", label: "Viewer's", tokenHash: hashInviteToken(viewerToken), createdBy: VIEWER })
+    assert.equal((await drop(viewerToken, "week,team,tool,active_users\n2026-11-30,Platform,Cursor,1\n")).status, 403)
+    const bToken = "f".repeat(43)
+    await runAs(db, { userId: USER_B }, (tx) => createDropLink(tx, companyB, { source: "usage", label: "B", tokenHash: hashInviteToken(bToken), createdBy: USER_B, createdByEmail: null }))
+    await db.update(companies).set({ accessPausedAt: new Date() }).where(sql`id = ${companyB}::uuid`)
+    assert.equal((await drop(bToken, "x")).status, 403)
+    await db.update(companies).set({ accessPausedAt: null }).where(sql`id = ${companyB}::uuid`)
+  })
+
+  it(`takes at most ${DROPS_PER_DAY} files a day per link`, async () => {
+    const token = "g".repeat(43)
+    const id = await runAs(db, { userId: USER_A }, (tx) => createDropLink(tx, companyA, { source: "usage", label: "Busy", tokenHash: hashInviteToken(token), createdBy: USER_A, createdByEmail: null }))
+    await db.insert(uploads).values(Array.from({ length: DROPS_PER_DAY }, () => ({ companyId: companyA, source: "usage", fileName: "x.csv", via: "drop", dropLinkId: id, status: "failed" })))
+    assert.equal((await drop(token, "x")).status, 429)
+  })
+
+  it("only owners make links; nobody reads the stored hash; other companies see nothing", async () => {
+    await assert.rejects(runAs(db, { userId: LEAD }, (tx) => createDropLink(tx, companyA, { source: "usage", label: "Lead", tokenHash: hashInviteToken("h".repeat(43)), createdBy: LEAD, createdByEmail: null })))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.select({ hash: dropLinks.tokenHash }).from(dropLinks)))
+    assert.deepEqual(await runAs(db, { userId: USER_B }, (tx) => listDropLinks(tx, companyA)), [])
+    assert.deepEqual(await runAs(db, { userId: LEAD }, (tx) => listDropLinks(tx, companyA)), [])
+  })
+})
+
+describe("daily cleanup", () => {
+  it("deletes originals after 90 days and keeps their values", async () => {
+    const id = await runAs(db, { userId: USER_A }, (tx) =>
+      saveUpload(tx, companyA, { source: "usage", fileName: "old.csv", storagePath: `${companyA}/old/old.csv`, rowsRead: 1, mapping: {}, warnings: [], uploadedBy: USER_A, uploadedByEmail: null }, [
+        { week: "2026-06-01", team: "Platform", metric: "usage.active_users", tool: "Cursor", value: 9, n: 9 },
+      ]),
+    )
+    await db.update(uploads).set({ createdAt: new Date("2026-08-01T00:00:00Z") }).where(sql`id = ${id}::uuid`)
+    const removed: string[] = []
+    const count = await expireOriginals(db, new Date("2026-12-16T07:00:00Z"), async (paths) => {
+      removed.push(...paths)
+    })
+    assert.ok(count >= 1)
+    assert.ok(removed.includes(`${companyA}/old/old.csv`))
+    const upload = (await runAs(db, { userId: USER_A }, (tx) => listUploads(tx, companyA))).find((item) => item.id === id)
+    assert.equal(upload?.storagePath, null)
+    assert.ok(upload?.originalDeletedAt)
+    const facts = await runAs(db, { userId: USER_A }, (tx) => currentFacts(tx, companyA))
+    assert.ok(facts.some((fact) => fact.week === "2026-06-01" && fact.value === 9))
+  })
+
+  it("runs only with the cron secret", () => {
+    const secret = "s".repeat(32)
+    assert.equal(cronAuthorized(`Bearer ${secret}`, secret), true)
+    assert.equal(cronAuthorized(`Bearer ${"t".repeat(32)}`, secret), false)
+    assert.equal(cronAuthorized(null, secret), false)
+    assert.equal(cronAuthorized("Bearer ", ""), false)
+    assert.equal(cronAuthorized(`Bearer short`, "short"), false, "a short secret is refused")
   })
 })

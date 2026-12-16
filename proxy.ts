@@ -39,6 +39,8 @@ export const config = {
     "/samples/:path*",
     "/admin",
     "/admin/:path*",
+    "/data",
+    "/data/:path*",
     "/invite/:path*",
     "/signin",
     "/auth/:path*",

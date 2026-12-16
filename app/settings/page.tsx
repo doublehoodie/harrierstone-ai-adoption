@@ -61,6 +61,10 @@ const ACTION_LABEL: Record<string, string> = {
   "data.uploaded": "Uploaded a file",
   "data.rolled_back": "Rolled back an upload",
   "data.downloaded": "Downloaded an uploaded file",
+  "data.dropped": "Received a file drop",
+  "data.drop_failed": "Refused a file drop with errors",
+  "drop_link.created": "Made a drop link",
+  "drop_link.revoked": "Revoked a drop link",
 }
 
 /** A plain name for each action; an unlisted one, like "study.deleted", reads as "Study deleted". */

@@ -23,6 +23,10 @@ export interface UploadRecord {
   createdAt: string
   rolledBackAt: string | null
   rolledBackByEmail: string | null
+  status: "saved" | "failed"
+  errors: { row: number; message: string }[]
+  dropLinkId: string | null
+  originalDeletedAt: string | null
 }
 
 function toRecord(row: typeof uploads.$inferSelect): UploadRecord {
@@ -40,6 +44,10 @@ function toRecord(row: typeof uploads.$inferSelect): UploadRecord {
     createdAt: row.createdAt.toISOString(),
     rolledBackAt: row.rolledBackAt?.toISOString() ?? null,
     rolledBackByEmail: row.rolledBackByEmail,
+    status: row.status === "failed" ? "failed" : "saved",
+    errors: Array.isArray(row.errors) ? (row.errors as { row: number; message: string }[]) : [],
+    dropLinkId: row.dropLinkId,
+    originalDeletedAt: row.originalDeletedAt?.toISOString() ?? null,
   }
 }
 
@@ -102,6 +110,10 @@ export interface NewUpload {
   detail?: Record<string, unknown>
   uploadedBy: string
   uploadedByEmail: string | null
+  /** A failed file drop: recorded with its row errors and no values. */
+  status?: "saved" | "failed"
+  errors?: { row: number; message: string }[]
+  dropLinkId?: string | null
 }
 
 /** Records the upload and writes its facts in the caller's transaction. Returns the upload's ID. */
@@ -121,6 +133,9 @@ export async function saveUpload(tx: Tx, companyId: string, input: NewUpload, fa
       detail: input.detail ?? {},
       uploadedBy: input.uploadedBy,
       uploadedByEmail: input.uploadedByEmail,
+      status: input.status ?? "saved",
+      errors: input.errors ?? [],
+      dropLinkId: input.dropLinkId ?? null,
     })
     .returning({ id: uploads.id })
   const uploadId = row.id
@@ -159,7 +174,7 @@ export async function latestRosterUpload(tx: Tx, companyId: string): Promise<Upl
   const [row] = await tx
     .select()
     .from(uploads)
-    .where(and(eq(uploads.companyId, companyId), eq(uploads.source, "roster"), isNull(uploads.rolledBackAt)))
+    .where(and(eq(uploads.companyId, companyId), eq(uploads.source, "roster"), eq(uploads.status, "saved"), isNull(uploads.rolledBackAt)))
     .orderBy(desc(uploads.createdAt))
     .limit(1)
   return row ? toRecord(row) : null
@@ -170,7 +185,13 @@ export async function markRolledBack(tx: Tx, companyId: string, id: string, emai
   const updated = await tx
     .update(uploads)
     .set({ rolledBackAt: new Date(), rolledBackByEmail: email })
-    .where(and(eq(uploads.companyId, companyId), eq(uploads.id, id), isNull(uploads.rolledBackAt)))
+    .where(and(eq(uploads.companyId, companyId), eq(uploads.id, id), eq(uploads.status, "saved"), isNull(uploads.rolledBackAt)))
     .returning({ id: uploads.id })
   return updated.length > 0
+}
+
+/** Kinds of file with a saved column mapping: the ones a drop link can receive. */
+export async function mappedSources(tx: Tx, companyId: string): Promise<Source[]> {
+  const rows = await tx.select({ source: sourceMappings.source }).from(sourceMappings).where(eq(sourceMappings.companyId, companyId))
+  return rows.map((row) => row.source as Source)
 }

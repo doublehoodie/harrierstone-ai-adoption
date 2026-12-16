@@ -1,6 +1,7 @@
-import { DataUpload, RollBackUpload } from "@/components/data-upload"
+import { DataUpload, FileDrops, RollBackUpload, UploadErrors } from "@/components/data-upload"
 import type { Source } from "@/db/schema"
-import { listUploads, type UploadRecord } from "@/lib/data-repo"
+import { listUploads, mappedSources, type UploadRecord } from "@/lib/data-repo"
+import { listDropLinks } from "@/lib/drop"
 import { shortDate } from "@/lib/dates"
 import { SOURCE_ORDER, SOURCE_SPECS, isSource } from "@/lib/ingest"
 import { can, deniedMessage } from "@/lib/permissions"
@@ -24,7 +25,13 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
   const params = await searchParams
   const access = await currentAccess()
   const initial: Source = params.source && isSource(params.source) ? params.source : "roster"
-  const [workspace, history] = await Promise.all([getWorkspace(), access.sample ? Promise.resolve([]) : asMember((tx, companyId) => listUploads(tx, companyId))])
+  const owner = !access.sample && can(access.role, "company.connections")
+  const [workspace, history, drops] = await Promise.all([
+    getWorkspace(),
+    access.sample ? Promise.resolve([]) : asMember((tx, companyId) => listUploads(tx, companyId)),
+    owner ? asMember(async (tx, companyId) => ({ links: await listDropLinks(tx, companyId), mapped: await mappedSources(tx, companyId) })) : Promise.resolve(null),
+  ])
+  const dropLabel = new Map((drops?.links ?? []).map((link) => [link.id, link.label]))
   const readOnly = access.sample ? "The Sample company is read-only. Its studies already hold their data. Switch to your company to upload files." : can(access.role, "data.upload") ? null : deniedMessage(access.role)
   const mayDownload = !access.sample && can(access.role, "data.upload")
   const teams = workspace.teams.length
@@ -43,6 +50,8 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
           </p>
 
           <DataUpload initialSource={initial} readOnly={readOnly} />
+
+          {drops && <FileDrops links={drops.links} mapped={drops.mapped} />}
 
           <section className="card stack">
             <h2 className="font-semibold">Upload history</h2>
@@ -67,19 +76,33 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
                     {history.map((upload) => (
                       <tr key={upload.id}>
                         <td>{uploadedAt(upload.createdAt)}</td>
-                        <td>{SOURCE_SPECS[upload.source].label}</td>
+                        <td>
+                          {SOURCE_SPECS[upload.source].label}
+                          <span className="text-sm text-muted" style={{ display: "block" }}>
+                            {upload.via === "drop" ? `File drop${upload.dropLinkId && dropLabel.has(upload.dropLinkId) ? `: ${dropLabel.get(upload.dropLinkId)}` : ""}` : "Data page"}
+                          </span>
+                        </td>
                         <td>
                           {mayDownload && upload.storagePath ? <a href={`/data/uploads/${upload.id}`}>{upload.fileName}</a> : upload.fileName}
-                          {!upload.storagePath && <span className="text-sm text-muted" style={{ display: "block" }}>Team totals only. One row per person, so the file wasn't kept.</span>}
+                          {!upload.storagePath && (
+                            <span className="text-sm text-muted" style={{ display: "block" }}>
+                              {upload.originalDeletedAt
+                                ? "Original deleted after 90 days. Its values stay."
+                                : upload.status === "failed"
+                                  ? "The original file wasn't kept."
+                                  : "Team totals only. One row per person, so the file wasn't kept."}
+                            </span>
+                          )}
                         </td>
                         <td>{upload.rowsRead.toLocaleString("en-US")}</td>
-                        <td>{savedLine(upload)}</td>
+                        <td>{upload.status === "failed" ? "Nothing" : savedLine(upload)}</td>
                         <td>{upload.uploadedByEmail ?? "Unknown"}</td>
                         <td>
                           <span className="status">
-                            <span className={upload.rolledBackAt ? "status-dot neutral" : "status-dot good"} aria-hidden />
-                            {upload.rolledBackAt ? "Rolled back" : "In use"}
+                            <span className={upload.status === "failed" ? "status-dot warn" : upload.rolledBackAt ? "status-dot neutral" : "status-dot good"} aria-hidden />
+                            {upload.status === "failed" ? "Failed checks" : upload.rolledBackAt ? "Rolled back" : "In use"}
                           </span>
+                          {upload.status === "failed" && <UploadErrors errors={upload.errors} />}
                           {upload.rolledBackAt && (
                             <span className="text-sm text-muted" style={{ display: "block" }}>
                               {shortDate(upload.rolledBackAt)}
@@ -87,7 +110,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
                             </span>
                           )}
                         </td>
-                        <td>{!upload.rolledBackAt && <RollBackUpload id={upload.id} fileName={upload.fileName} source={upload.source} />}</td>
+                        <td>{!upload.rolledBackAt && upload.status === "saved" && <RollBackUpload id={upload.id} fileName={upload.fileName} source={upload.source} />}</td>
                       </tr>
                     ))}
                   </tbody>

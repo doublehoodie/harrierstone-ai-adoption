@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import { useState, useTransition } from "react"
-import { discardUpload, inspectUpload, rollBackUpload, saveUploadedFile, startUpload, type Inspection } from "@/app/data-actions"
+import { createDropLinkAction, discardUpload, inspectUpload, revokeDropLinkAction, rollBackUpload, saveUploadedFile, startUpload, type Inspection } from "@/app/data-actions"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { useCan, useGuest } from "@/components/viewer"
 import type { Source } from "@/db/schema"
@@ -353,5 +353,189 @@ export function RollBackUpload({ id, fileName, source }: { id: string; fileName:
         </ConfirmDialog>
       )}
     </>
+  )
+}
+
+export interface DropLinkRow {
+  id: string
+  source: Source
+  label: string
+  createdByEmail: string | null
+  createdAt: string
+  lastUsedAt: string | null
+  revokedAt: string | null
+}
+
+/** Owners make a link per kind of file, for their own system to send files to on a schedule. */
+export function FileDrops({ links, mapped }: { links: DropLinkRow[]; mapped: Source[] }) {
+  const router = useRouter()
+  const [source, setSource] = useState<Source>(mapped[0] ?? "usage")
+  const [label, setLabel] = useState("")
+  const [made, setMade] = useState<{ url: string; label: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [pending, startTransition] = useTransition()
+  const active = links.filter((link) => !link.revokedAt)
+  const revoked = links.filter((link) => link.revokedAt)
+  const command = made ? `curl --data-binary @${source}.csv "${made.url}?name=${source}.csv"` : ""
+
+  return (
+    <section className="card stack">
+      <div className="stack" style={{ gap: 4 }}>
+        <h2 className="font-semibold">File drops</h2>
+        <p className="text-sm text-muted">
+          A private link your own system sends files to on a schedule. Each file is checked with the columns saved for its kind and shows in the upload history. Files up to 4 MB.
+        </p>
+      </div>
+      <form
+        className="data-upload-row"
+        onSubmit={(event) => {
+          event.preventDefault()
+          setError(null)
+          setCopied(false)
+          startTransition(async () => {
+            const result = await createDropLinkAction(source, label)
+            if (!result.ok) {
+              setError(result.error)
+              return
+            }
+            setMade({ url: result.url, label: result.label })
+            setLabel("")
+            router.refresh()
+          })
+        }}
+      >
+        <label className="field">
+          <span>Kind of file</span>
+          <select className="input" value={source} disabled={pending} onChange={(event) => setSource(event.target.value as Source)}>
+            {SOURCE_ORDER.map((item) => (
+              <option key={item} value={item}>
+                {SOURCE_SPECS[item].label}
+                {mapped.includes(item) ? "" : " (upload one first)"}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Name (optional)</span>
+          <input className="input" value={label} maxLength={80} placeholder={`${SOURCE_SPECS[source].label} drop`} disabled={pending} onChange={(event) => setLabel(event.target.value)} />
+        </label>
+        <button type="submit" className="btn" disabled={pending}>
+          Make drop link
+        </button>
+      </form>
+      {error && <p className="text-sm form-error" role="alert">{error}</p>}
+      {made && (
+        <div className="data-section stack">
+          <p className="text-sm">
+            {made.label} is ready. Copy the link now: it isn&apos;t shown again. Anyone with it can send files to your company, so keep it in your scheduler&apos;s secrets.
+          </p>
+          <code className="data-code">{command}</code>
+          <div className="row">
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                void navigator.clipboard.writeText(command).then(() => setCopied(true))
+              }}
+            >
+              {copied ? "Copied" : "Copy command"}
+            </button>
+            <button type="button" className="btn-text" onClick={() => setMade(null)}>
+              Hide link
+            </button>
+          </div>
+        </div>
+      )}
+      {active.length > 0 && (
+        <div className="work-table-wrap">
+          <table className="work admin-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Kind</th>
+                <th>Made</th>
+                <th>Last file</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {active.map((link) => (
+                <tr key={link.id}>
+                  <td>{link.label}</td>
+                  <td>{SOURCE_SPECS[link.source].label}</td>
+                  <td>
+                    {shortDate(link.createdAt)}
+                    {link.createdByEmail && <span className="text-sm text-muted" style={{ display: "block" }}>by {link.createdByEmail}</span>}
+                  </td>
+                  <td>{link.lastUsedAt ? shortDate(link.lastUsedAt) : "No files yet"}</td>
+                  <td>
+                    <RevokeDropLink id={link.id} label={link.label} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {revoked.length > 0 && <p className="text-sm text-muted">{revoked.length} revoked {revoked.length === 1 ? "link" : "links"} no longer receive files.</p>}
+    </section>
+  )
+}
+
+function RevokeDropLink({ id, label }: { id: string; label: string }) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, startTransition] = useTransition()
+  return (
+    <>
+      <button type="button" className="btn-text" onClick={() => setOpen(true)}>
+        Revoke
+      </button>
+      {open && (
+        <ConfirmDialog
+          title={`Revoke ${label}?`}
+          confirmLabel="Revoke link"
+          pending={pending}
+          error={error}
+          onCancel={() => {
+            setOpen(false)
+            setError(null)
+          }}
+          onConfirm={() =>
+            startTransition(async () => {
+              const result = await revokeDropLinkAction(id)
+              if (!result.ok) {
+                setError(result.error)
+                return
+              }
+              setOpen(false)
+              router.refresh()
+            })
+          }
+        >
+          <p>Files sent to this link will be refused. Files it already delivered stay in use.</p>
+          <p>This can&apos;t be undone. Make a new link to start receiving files again.</p>
+        </ConfirmDialog>
+      )}
+    </>
+  )
+}
+
+/** A failed upload's row errors, folded away under the status. */
+export function UploadErrors({ errors }: { errors: { row: number; message: string }[] }) {
+  if (errors.length === 0) return null
+  return (
+    <details className="text-sm">
+      <summary>Show {errors.length === 1 ? "the error" : `${errors.length} errors`}</summary>
+      <ul className="data-errors">
+        {errors.map((item, index) => (
+          <li key={index}>
+            <span className="text-muted">{item.row === 1 ? "Columns" : `Row ${item.row}`}</span> {item.message}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }

@@ -23,6 +23,18 @@ export function pendingPath(companyId: string, fileName: string): string {
   return `${companyId}/pending/${randomUUID()}/${safeName(fileName)}`
 }
 
+/** Where a dropped file is kept: <company id>/drops/<random id>/<file name>. */
+export function dropPath(companyId: string, fileName: string): string {
+  return `${companyId}/drops/${randomUUID()}/${safeName(fileName)}`
+}
+
+export async function saveFile(path: string, bytes: Uint8Array, fileName: string): Promise<boolean> {
+  const type = fileName.toLowerCase().endsWith(".xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv"
+  const { error } = await bucket().upload(path, bytes, { contentType: type, upsert: false })
+  if (error) console.error("Dropped file not stored", error)
+  return !error
+}
+
 /** True when the path is a waiting file in this company's folder. */
 export function isPendingPath(companyId: string, path: string): boolean {
   return new RegExp(`^${companyId}/pending/[0-9a-f-]{36}/[A-Za-z0-9._-]+$`).test(path)
@@ -84,4 +96,19 @@ export async function removeCompanyFiles(companyId: string): Promise<void> {
   } catch (error) {
     console.error("Company files not removed", error)
   }
+}
+
+/** Files waiting in a company's pending folder since before the cutoff: checked on the Data page but never saved. */
+export async function stalePending(companyId: string, before: Date): Promise<string[]> {
+  const found: string[] = []
+  const { data: folders } = await bucket().list(`${companyId}/pending`, { limit: 1000 })
+  for (const folder of folders ?? []) {
+    if (folder.id) continue
+    const prefix = `${companyId}/pending/${folder.name}`
+    const { data: entries } = await bucket().list(prefix, { limit: 10 })
+    for (const entry of entries ?? []) {
+      if (entry.id && entry.created_at && new Date(entry.created_at) < before) found.push(`${prefix}/${entry.name}`)
+    }
+  }
+  return found
 }
