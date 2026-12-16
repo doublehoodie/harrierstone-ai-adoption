@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
 
-/** Research and Book a demo. Fixed at the top right of the marketing pages only. */
+/** Research, Book a demo and Sign in. Fixed at the top right of the marketing pages only. */
 export function CornerNav() {
   const path = usePathname()
   const marketing = path === "/" || path.startsWith("/research") || path.startsWith("/contact")
@@ -32,6 +32,7 @@ export function CornerNav() {
     <nav className={`corner-nav no-print${onDark ? " on-dark" : ""}${scrolled ? " scrolled" : ""}`} aria-label="Company">
       <Link href="/research">Research</Link>
       <Link href="/contact">Book a demo</Link>
+      <Link href="/signin">Sign in</Link>
     </nav>
   )
 }
