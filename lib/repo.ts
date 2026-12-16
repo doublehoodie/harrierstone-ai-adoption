@@ -1,6 +1,7 @@
 import { and, desc, eq, isNull, sql } from "drizzle-orm"
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core"
 import { ROLES, SAMPLE_COMPANY_ID, SAMPLE_COMPANY_NAME, auditLog, companies, invitations, memberships, studies, workspaces, type Role } from "../db/schema"
+import { stripFactRows } from "./facts"
 import type { Study } from "./types"
 import type { Workspace } from "./workspace"
 
@@ -72,7 +73,7 @@ export async function readStudy(tx: Tx, companyId: string, id: string): Promise<
 
 /** Updates the study in place, or adds it to the company. Row-level security refuses other companies. */
 export async function writeStudy(tx: Tx, companyId: string, study: Study): Promise<void> {
-  const values = { name: study.name || "Study", tool: study.tool || "", doc: study, updatedAt: new Date() }
+  const values = { name: study.name || "Study", tool: study.tool || "", doc: stripFactRows(study), updatedAt: new Date() }
   const updated = await tx
     .update(studies)
     .set(values)

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { PLANS, saveCompanyAccount, setCompanyPaused, staffAudit, staffDeleteCompany, staffRevokeInvitation, type Plan } from "@/lib/admin"
 import { signInvite } from "@/lib/access-token"
 import { ensureAccount } from "@/lib/accounts"
+import { removeCompanyFiles } from "@/lib/file-store"
 import { database } from "@/lib/db"
 import { INVITE_DAYS, newInviteToken, validEmailAddress } from "@/lib/invite-token"
 import { sendInvitationEmail } from "@/lib/mail"
@@ -136,6 +137,7 @@ export async function deleteClientCompany(companyId: string, confirm: string): P
   if (!admin) return { ok: false, error: "Only HarrierStone staff can delete companies." }
   const result = await staffDeleteCompany(database(), companyId, confirm, admin.email)
   if (!result.ok) return result
+  await removeCompanyFiles(companyId)
   revalidatePath("/admin", "layout")
   redirect("/admin")
 }

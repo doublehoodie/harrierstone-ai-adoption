@@ -3986,3 +3986,42 @@ table.data td.num {
 .name-picker-list li:hover {
   background: var(--color-accent-soft);
 }
+
+/* Data page */
+.data-upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+}
+
+.data-upload-row .field {
+  min-width: 192px;
+}
+
+.data-upload-note {
+  flex: 1 1 320px;
+  margin: 0;
+  padding-bottom: 6px;
+}
+
+.data-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+
+.data-errors {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-table .btn-text {
+  white-space: nowrap;
+}

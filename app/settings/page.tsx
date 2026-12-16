@@ -58,6 +58,9 @@ const ACTION_LABEL: Record<string, string> = {
   "access.paused": "Paused access",
   "access.resumed": "Restored access",
   "account.plan_changed": "Changed the plan",
+  "data.uploaded": "Uploaded a file",
+  "data.rolled_back": "Rolled back an upload",
+  "data.downloaded": "Downloaded an uploaded file",
 }
 
 /** A plain name for each action; an unlisted one, like "study.deleted", reads as "Study deleted". */

@@ -268,3 +268,115 @@ export const deletedCompanies = pgTable("deleted_companies", {
   deletedByEmail: text("deleted_by_email"),
   deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
 }).enableRLS()
+
+/** Kinds of file a company can upload. Each has its own template, column mapping and checks. */
+export const SOURCES = ["usage", "outcomes", "spend", "roster", "checkins"] as const
+export type Source = (typeof SOURCES)[number]
+
+const DATA_WRITERS = ["owner", "study_lead", "finance_approver"] as const
+const sourceCheck = (column: AnyColumn) => sql`${column} in ('usage', 'outcomes', 'spend', 'roster', 'checkins')`
+
+/**
+ * One uploaded file. The original sits in the private uploads bucket at storage_path, unless it held
+ * person-level rows, which are rolled up to teams and not kept. Rolling back sets rolled_back_at; nothing is deleted.
+ */
+export const uploads = pgTable(
+  "uploads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    fileName: text("file_name").notNull(),
+    storagePath: text("storage_path"),
+    /** How it arrived: the Data page, or a file drop. */
+    via: text("via").notNull().default("app"),
+    rowsRead: bigint("rows_read", { mode: "number" }).notNull().default(0),
+    factsSaved: bigint("facts_saved", { mode: "number" }).notNull().default(0),
+    mapping: jsonb("mapping").notNull().default(sql`'{}'::jsonb`),
+    warnings: jsonb("warnings").notNull().default(sql`'[]'::jsonb`),
+    /** Source-specific extras, such as the roster this upload replaced. */
+    detail: jsonb("detail").notNull().default(sql`'{}'::jsonb`),
+    uploadedBy: uuid("uploaded_by"),
+    uploadedByEmail: text("uploaded_by_email"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    rolledBackAt: timestamp("rolled_back_at", { withTimezone: true }),
+    rolledBackByEmail: text("rolled_back_by_email"),
+  },
+  (table) => [
+    index("uploads_company_idx").on(table.companyId, table.createdAt),
+    check("uploads_source_check", sourceCheck(table.source)),
+    pgPolicy("uploads_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
+    pgPolicy("uploads_insert", {
+      for: "insert",
+      to: authenticatedRole,
+      withCheck: sql`${writableCompany(table.companyId, DATA_WRITERS)} and ${table.uploadedBy} = ${uid} and ${table.rolledBackAt} is null`,
+    }),
+    pgPolicy("uploads_update", {
+      for: "update",
+      to: authenticatedRole,
+      using: writableCompany(table.companyId, DATA_WRITERS),
+      withCheck: writableCompany(table.companyId, DATA_WRITERS),
+    }),
+  ],
+).enableRLS()
+
+/** The column mapping a company last used for a source, so the next file of the same export maps itself. */
+export const sourceMappings = pgTable(
+  "source_mappings",
+  {
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    source: text("source").notNull(),
+    mapping: jsonb("mapping").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.companyId, table.source] }),
+    check("source_mappings_source_check", sourceCheck(table.source)),
+    pgPolicy("source_mappings_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
+    pgPolicy("source_mappings_insert", { for: "insert", to: authenticatedRole, withCheck: writableCompany(table.companyId, DATA_WRITERS) }),
+    pgPolicy("source_mappings_update", {
+      for: "update",
+      to: authenticatedRole,
+      using: writableCompany(table.companyId, DATA_WRITERS),
+      withCheck: writableCompany(table.companyId, DATA_WRITERS),
+    }),
+  ],
+).enableRLS()
+
+/**
+ * Every measurement in one shape: company, week, team, metric, value, source.
+ * Team totals only; nothing below the team is stored. When two uploads hold the same week, team, metric and tool,
+ * the newer one that is not rolled back wins (see current_facts in the migrations).
+ * Team is '' for company-wide rows, and tool is '' when the row is not about one tool.
+ */
+export const weeklyFacts = pgTable(
+  "weekly_facts",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    uploadId: uuid("upload_id")
+      .notNull()
+      .references(() => uploads.id, { onDelete: "cascade" }),
+    week: date("week").notNull(),
+    team: text("team").notNull(),
+    metric: text("metric").notNull(),
+    tool: text("tool").notNull().default(""),
+    value: numeric("value", { mode: "number" }).notNull(),
+    n: bigint("n", { mode: "number" }),
+    source: text("source").notNull(),
+  },
+  (table) => [
+    index("weekly_facts_company_week_idx").on(table.companyId, table.week),
+    index("weekly_facts_upload_idx").on(table.uploadId),
+    check("weekly_facts_source_check", sourceCheck(table.source)),
+    check("weekly_facts_monday", sql`extract(isodow from ${table.week}) = 1`),
+    pgPolicy("weekly_facts_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
+    pgPolicy("weekly_facts_insert", { for: "insert", to: authenticatedRole, withCheck: writableCompany(table.companyId, DATA_WRITERS) }),
+  ],
+).enableRLS()

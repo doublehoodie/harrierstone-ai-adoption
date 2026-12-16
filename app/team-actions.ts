@@ -4,6 +4,7 @@ import { cookies } from "next/headers"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { ensureAccount } from "@/lib/accounts"
+import { removeCompanyFiles } from "@/lib/file-store"
 import { INVITE_DAYS, newInviteToken, validEmailAddress } from "@/lib/invite-token"
 import { sendInvitationEmail } from "@/lib/mail"
 import { ROLE_LABEL } from "@/lib/permissions"
@@ -110,11 +111,13 @@ export async function removeTeamMember(userId: string): Promise<{ ok: boolean; e
 export async function deleteCompanyData(confirm: string): Promise<{ ok: boolean; error?: string }> {
   const denied = await guard("company.delete")
   if (denied) return denied
+  const { companyId } = await currentAccess()
   try {
-    await asMember((tx, companyId) => deleteCompany(tx, companyId, confirm))
+    await asMember((tx) => deleteCompany(tx, companyId, confirm))
   } catch (error) {
     return { ok: false, error: databaseMessage(error) ?? "The company could not be deleted." }
   }
+  await removeCompanyFiles(companyId)
   const jar = await cookies()
   jar.delete(COMPANY_COOKIE)
   jar.delete(SAMPLE_VIEW_COOKIE)

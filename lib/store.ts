@@ -4,7 +4,9 @@ import { cache } from "react"
 import { unstable_noStore as noStore } from "next/cache"
 import { buildDemoWorkspace } from "./always-on-demo"
 import { defaultThreshold, ensureDefaultGroups, isBuiltinGroup, refreshGraph } from "./chain"
+import { currentFacts } from "./data-repo"
 import { database } from "./db"
+import { applyFacts } from "./facts"
 import { ensureTeamRoles } from "./org"
 import { can, deniedMessage, type Capability } from "./permissions"
 import {
@@ -195,20 +197,25 @@ export async function saveWorkspace(workspace: Workspace): Promise<void> {
   })
 }
 
+/** A client company's uploaded weekly facts. The Sample company keeps its measurements inside each study. */
+async function factsInForce(tx: Tx, ctx: Context) {
+  return ctx.sample ? [] : currentFacts(tx, ctx.companyId)
+}
+
 export async function listStudies(): Promise<Study[]> {
   const workspace = await getWorkspace()
-  const studies = await run((tx, ctx) => readStudies(tx, ctx.companyId))
-  const normalized = studies.map((study) => normalizeStudy(study, workspace.company))
+  const [studies, facts] = await run((tx, ctx) => Promise.all([readStudies(tx, ctx.companyId), factsInForce(tx, ctx)]))
+  const normalized = studies.map((study) => applyFacts(normalizeStudy(study, workspace.company), facts))
   const demos = normalized.filter((study) => study.demo).sort((a, b) => DEMO_ORDER.indexOf(a.id) - DEMO_ORDER.indexOf(b.id))
   const own = normalized.filter((study) => !study.demo).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   return [...demos, ...own]
 }
 
 export async function getStudy(id: string): Promise<Study | null> {
-  const study = await run((tx, ctx) => readStudy(tx, ctx.companyId, id))
+  const [study, facts] = await run((tx, ctx) => Promise.all([readStudy(tx, ctx.companyId, id), factsInForce(tx, ctx)]))
   if (!study) return null
   const workspace = await getWorkspace()
-  return normalizeStudy(study, workspace.company)
+  return applyFacts(normalizeStudy(study, workspace.company), facts)
 }
 
 /** True while the request is looking at the Sample company, which nobody can change. */

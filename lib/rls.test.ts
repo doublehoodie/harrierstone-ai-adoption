@@ -4,7 +4,8 @@ import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { migrate } from "drizzle-orm/pglite/migrator"
 import { sql } from "drizzle-orm"
-import { auditLog, companies, companyAccounts, deletedCompanies, invitations, memberships, studies, workspaces } from "../db/schema"
+import { auditLog, companies, companyAccounts, deletedCompanies, invitations, memberships, studies, uploads, weeklyFacts, workspaces } from "../db/schema"
+import { currentFacts, currentFactsWithFiles, listUploads, markRolledBack, readMapping, saveMapping, saveUpload, type NewUpload } from "./data-repo"
 import { adminCompanies, adminCompany, saveCompanyAccount, setCompanyPaused, staffDeleteCompany, staffRevokeInvitation, totalsOf } from "./admin"
 import {
   SAMPLE_COMPANY_ID,
@@ -487,5 +488,81 @@ describe("staff: accounts and the war room", () => {
     assert.deepEqual(await staffDeleteCompany(db, gone, "Gone", "staff@harrierstone.test"), { ok: false, error: "Type Gone Co to confirm." })
     assert.deepEqual(await staffDeleteCompany(db, gone, "Gone Co", "staff@harrierstone.test"), { ok: true, name: "Gone Co" })
     assert.equal((await db.select().from(companies).where(sql`id = ${gone}::uuid`)).length, 0)
+  })
+})
+
+describe("uploads and weekly facts", () => {
+  const upload = (by: string, fileName: string): NewUpload => ({
+    source: "usage",
+    fileName,
+    storagePath: null,
+    rowsRead: 1,
+    mapping: { week: "week" },
+    warnings: [],
+    uploadedBy: by,
+    uploadedByEmail: EMAIL[by],
+  })
+  const fact = (value: number) => ({ week: "2026-11-02", team: "Platform", metric: "usage.active_users", tool: "Cursor", value, n: value })
+
+  it("a newer upload wins, and rolling it back brings the earlier value back", async () => {
+    const first = await runAs(db, { userId: USER_A }, (tx) => saveUpload(tx, companyA, upload(USER_A, "first.csv"), [fact(10)]))
+    const second = await runAs(db, { userId: LEAD }, (tx) => saveUpload(tx, companyA, upload(LEAD, "second.csv"), [fact(14)]))
+    let facts = await runAs(db, { userId: VIEWER }, (tx) => currentFacts(tx, companyA))
+    assert.deepEqual(facts.map((item) => [item.value, item.uploadId]), [[14, second]])
+    const replaced = await runAs(db, { userId: USER_A }, (tx) => currentFactsWithFiles(tx, companyA, "usage", ["2026-11-02"]))
+    assert.equal(replaced[0]?.fileName, "second.csv")
+    assert.equal(await runAs(db, { userId: FINANCE }, (tx) => markRolledBack(tx, companyA, second, EMAIL[FINANCE])), true)
+    facts = await runAs(db, { userId: USER_A }, (tx) => currentFacts(tx, companyA))
+    assert.deepEqual(facts.map((item) => [item.value, item.uploadId]), [[10, first]])
+    assert.equal(await runAs(db, { userId: USER_A }, (tx) => markRolledBack(tx, companyA, second, null)), false, "a roll back happens once")
+    const history = await runAs(db, { userId: VIEWER }, (tx) => listUploads(tx, companyA))
+    assert.equal(history.find((item) => item.id === second)?.rolledBackByEmail, EMAIL[FINANCE])
+  })
+
+  it("a roll back can't be undone, even by an owner writing the column directly", async () => {
+    const [row] = await runAs(db, { userId: USER_A }, (tx) => listUploads(tx, companyA))
+    const rolled = (await runAs(db, { userId: USER_A }, (tx) => listUploads(tx, companyA))).find((item) => item.rolledBackAt)
+    assert.ok(row && rolled)
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.update(uploads).set({ rolledBackAt: null }).where(sql`${uploads.id} = ${rolled.id}::uuid`)))
+  })
+
+  it("company B and outsiders see none of company A's uploads, facts or mappings", async () => {
+    await runAs(db, { userId: USER_A }, (tx) => saveMapping(tx, companyA, "usage", { week: "Week" }))
+    for (const userId of [USER_B, STRANGER, null]) {
+      await runAs(db, { userId }, async (tx) => {
+        assert.deepEqual(await currentFacts(tx, companyA), [])
+        assert.deepEqual(await listUploads(tx, companyA), [])
+        assert.equal(await readMapping(tx, companyA, "usage"), null)
+      })
+    }
+    assert.deepEqual(await runAs(db, { userId: LEAD }, (tx) => readMapping(tx, companyA, "usage")), { week: "Week" })
+  })
+
+  it("viewers, other companies and the Sample company can't upload", async () => {
+    await assert.rejects(runAs(db, { userId: VIEWER }, (tx) => saveUpload(tx, companyA, upload(VIEWER, "viewer.csv"), [fact(1)])))
+    await assert.rejects(runAs(db, { userId: USER_B }, (tx) => saveUpload(tx, companyA, upload(USER_B, "b.csv"), [fact(1)])))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => saveUpload(tx, SAMPLE_COMPANY_ID, upload(USER_A, "sample.csv"), [fact(1)])))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => saveUpload(tx, companyA, upload(LEAD, "as-someone-else.csv"), [])), "uploads are recorded as the person who made them")
+  })
+
+  it("a fact can't be filed under another company's upload or a rolled-back one", async () => {
+    const bUpload = await runAs(db, { userId: USER_B }, (tx) => saveUpload(tx, companyB, upload(USER_B, "b.csv"), [fact(3)]))
+    await assert.rejects(
+      runAs(db, { userId: USER_A }, (tx) => tx.insert(weeklyFacts).values({ companyId: companyA, uploadId: bUpload, ...fact(99), source: "usage" })),
+    )
+    const rolled = (await runAs(db, { userId: USER_A }, (tx) => listUploads(tx, companyA))).find((item) => item.rolledBackAt)
+    assert.ok(rolled)
+    await assert.rejects(
+      runAs(db, { userId: USER_A }, (tx) => tx.insert(weeklyFacts).values({ companyId: companyA, uploadId: rolled.id, ...fact(99), source: "usage" })),
+    )
+    await assert.rejects(
+      runAs(db, { userId: USER_A }, (tx) => tx.insert(weeklyFacts).values({ companyId: companyA, uploadId: rolled.id, ...fact(99), week: "2026-11-03", source: "usage" })),
+      "weeks are stored as Mondays",
+    )
+  })
+
+  it("nobody can change or delete a stored fact", async () => {
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.update(weeklyFacts).set({ value: 0 })))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.delete(weeklyFacts)))
   })
 })

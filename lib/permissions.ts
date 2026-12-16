@@ -11,6 +11,7 @@ export const CAPABILITIES = [
   "study.delete",
   "rate.approve",
   "tool.edit",
+  "data.upload",
   "company.settings",
   "company.connections",
   "team.manage",
@@ -23,8 +24,8 @@ export type Capability = (typeof CAPABILITIES)[number]
 
 const MATRIX: Record<Role, readonly Capability[]> = {
   owner: CAPABILITIES,
-  study_lead: ["study.edit", "study.decide", "study.delete", "tool.edit"],
-  finance_approver: ["rate.approve", "tool.edit"],
+  study_lead: ["study.edit", "study.decide", "study.delete", "tool.edit", "data.upload"],
+  finance_approver: ["rate.approve", "tool.edit", "data.upload"],
   viewer: [],
 }
 
@@ -37,8 +38,8 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 export const ROLE_NOTE: Record<Role, string> = {
   owner: "Everything, including people, settings, connections and company data.",
-  study_lead: "Builds and runs studies, records decisions, manages tools.",
-  finance_approver: "Approves value rates and manages tool costs.",
+  study_lead: "Builds and runs studies, records decisions, manages tools, uploads data.",
+  finance_approver: "Approves value rates, manages tool costs, uploads data.",
   viewer: "Sees everything, changes nothing.",
 }
 

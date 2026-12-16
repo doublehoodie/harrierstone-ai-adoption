@@ -57,6 +57,9 @@ export function Shell({
             <Link href="/rollouts" className="text-muted hover:text-ink">
               Portfolio
             </Link>
+            <Link href="/data" className="text-muted hover:text-ink">
+              Data
+            </Link>
             <AccountMenu viewer={viewer} />
           </nav>
         )}

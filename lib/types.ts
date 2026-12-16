@@ -106,6 +106,8 @@ export interface OutcomePoint {
   metricId: string
   value: number
   n: number
+  /** Set when the row comes from an uploaded file (weekly facts). Such rows are rebuilt on every read and never saved in the study. */
+  upload?: string
 }
 
 export interface UsagePoint {
@@ -116,6 +118,8 @@ export interface UsagePoint {
   breadth: number
   seatCost: number
   tokenCost: number
+  /** Set when the row comes from an uploaded file (weekly facts). Such rows are rebuilt on every read and never saved in the study. */
+  upload?: string
 }
 
 export interface AgentPoint {
@@ -189,6 +193,8 @@ export interface CheckIn {
   period: string
   invited: number
   replies: number
+  /** Set when the row comes from an uploaded file (weekly facts). Such rows are rebuilt on every read and never saved in the study. */
+  upload?: string
 }
 
 /** A measurement week that is still being filed, one weekday at a time. */
@@ -508,6 +514,8 @@ export interface Study {
   wentLiveAt?: string | null
   /** Set while collection is paused. */
   pausedAt?: string | null
+  /** Rows stored in the study that uploaded facts cover while it is read. Put back before saving; never stored. */
+  shadowedByFacts?: { outcomes: OutcomePoint[]; usage: UsagePoint[]; checkIns: CheckIn[] }
   /** Set when the study is closed before the planned window ends. */
   endedEarlyAt?: string | null
   /** The study this one was copied from. */

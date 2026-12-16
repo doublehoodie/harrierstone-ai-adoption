@@ -66,12 +66,12 @@ describe("roles", () => {
     for (const capability of CAPABILITIES) assert.equal(can("owner", capability), true, capability)
   })
 
-  it("study leads run studies and tools, nothing company-wide", () => {
-    assert.deepEqual(capabilitiesOf("study_lead").sort(), ["study.decide", "study.delete", "study.edit", "tool.edit"])
+  it("study leads run studies and tools and upload data, nothing else company-wide", () => {
+    assert.deepEqual(capabilitiesOf("study_lead").sort(), ["data.upload", "study.decide", "study.delete", "study.edit", "tool.edit"])
   })
 
-  it("finance approvers approve rates and manage tool costs only", () => {
-    assert.deepEqual(capabilitiesOf("finance_approver").sort(), ["rate.approve", "tool.edit"])
+  it("finance approvers approve rates, manage tool costs and upload data only", () => {
+    assert.deepEqual(capabilitiesOf("finance_approver").sort(), ["data.upload", "rate.approve", "tool.edit"])
   })
 
   it("viewers and anyone without a role change nothing", () => {

@@ -21,8 +21,22 @@ const ID_HEADERS = new Set([
 ])
 
 export function parseCsv(text: string): CsvTable {
+  const matrix = csvMatrix(text)
+  const headers = (matrix[0] ?? []).map(normalizeHeader)
+  const rows = matrix.slice(1).filter((line) => line.some((value) => value !== "")).map((line) => {
+    const record: Record<string, string> = {}
+    headers.forEach((header, index) => {
+      record[header] = line[index] ?? ""
+    })
+    return record
+  })
+  return { headers, rows }
+}
+
+/** A CSV file as rows of cells. Finds a comma or semicolon delimiter and handles quoted cells. */
+export function csvMatrix(text: string): string[][] {
   const clean = text.replace(/^\uFEFF/, "").trim()
-  if (!clean) return { headers: [], rows: [] }
+  if (!clean) return []
   const firstLine = clean.split(/\r?\n/, 1)[0]
   const commas = firstLine.match(/,/g)?.length ?? 0
   const semis = firstLine.match(/;/g)?.length ?? 0
@@ -55,15 +69,7 @@ export function parseCsv(text: string): CsvTable {
     row.push(cell.trim())
     matrix.push(row)
   }
-  const headers = (matrix[0] ?? []).map(normalizeHeader)
-  const rows = matrix.slice(1).filter((line) => line.some((value) => value !== "")).map((line) => {
-    const record: Record<string, string> = {}
-    headers.forEach((header, index) => {
-      record[header] = line[index] ?? ""
-    })
-    return record
-  })
-  return { headers, rows }
+  return matrix
 }
 
 export function normalizeHeader(value: string): string {

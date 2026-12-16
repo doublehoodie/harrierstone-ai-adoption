@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "crypto"
 
 export const SESSION_COOKIE = "hs_session"
 
-const PRODUCT_PREFIXES = ["/studies", "/rollouts", "/baseline", "/renewals", "/settings", "/notice", "/samples", "/admin"]
+const PRODUCT_PREFIXES = ["/studies", "/rollouts", "/baseline", "/renewals", "/settings", "/notice", "/samples", "/admin", "/data"]
 
 /** A guest visit from a demo link. Members sign in with Supabase Auth instead. */
 export type Session = {

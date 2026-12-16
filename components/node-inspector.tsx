@@ -19,14 +19,12 @@ import {
   setValueConversion,
   uploadAgents,
   uploadOrg,
-  uploadOutcomes,
-  uploadSpend,
-  uploadUsage,
 } from "@/app/actions"
 import { InfoButton } from "@/components/info-button"
 import { NoticeBody } from "@/components/notice"
 import { OntologyFullView, RoleMatchView } from "@/components/role-match"
 import { Status, UploadButton, useRunner } from "@/components/use-runner"
+import { useCan, useGuest } from "@/components/viewer"
 import { CONDITION_ITEMS, conditionQuestion, layerLabel } from "@/lib/chain"
 import { sourceAdapter } from "@/lib/connectors"
 import { approvalLabel, costLineAnnual, costLineSource, rateSuggestions, totalAnnual, weeklyFromAnnual } from "@/lib/cost-value"
@@ -1067,7 +1065,7 @@ function SourceUpload({
 }) {
   const csv = node.source?.csv || node.source?.adapterId?.startsWith("csv-")
   if (node.kind === "investment" && csv) {
-    return <UploadButton label="Upload spend CSV" disabled={pending} onFile={(file) => run(() => uploadSpend(study.id, file))} />
+    return <DataLink source="spend" label="Add a spend file" />
   }
   if (node.kind === "people" && node.worker === "agent") {
     return <UploadButton label="Upload agent CSV" disabled={pending} onFile={(file) => run(() => uploadAgents(study.id, file))} />
@@ -1076,12 +1074,24 @@ function SourceUpload({
     return <UploadButton label="Upload org CSV" disabled={pending} onFile={(file) => run(() => uploadOrg(study.id, file))} />
   }
   if (node.kind === "use" && csv) {
-    return <UploadButton label="Upload usage CSV" disabled={pending} onFile={(file) => run(() => uploadUsage(study.id, file))} />
+    return <DataLink source="usage" label="Add a usage file" />
   }
   if (node.kind === "outcome" && csv) {
-    return <UploadButton label="Upload outcome CSV" disabled={pending} onFile={(file) => run(() => uploadOutcomes(study.id, file))} />
+    return <DataLink source="outcomes" label="Add an outcomes file" />
   }
   return null
+}
+
+/** Measurement files go through the Data page, where they are mapped, checked and kept in the upload history. */
+function DataLink({ source, label }: { source: "spend" | "usage" | "outcomes"; label: string }) {
+  const guest = useGuest()
+  const canUpload = useCan("data.upload")
+  if (guest || !canUpload) return null
+  return (
+    <Link href={`/data?source=${source}`} className="btn btn-ghost">
+      {label}
+    </Link>
+  )
 }
 
 function RunStatus({ study, node, report }: { study: Study; node: ChainNode; report: Report }) {

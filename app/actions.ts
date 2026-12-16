@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
-import { parseAgentCsv, parseOrgCsv, parseOutcomeCsv, parseSpendCsv, parseUsageCsv } from "@/lib/csv"
+import { parseAgentCsv, parseOrgCsv } from "@/lib/csv"
 import { todayISO } from "@/lib/dates"
 import {
   CONDITION_ITEMS,
@@ -292,21 +292,6 @@ function paused(study: Study): ActionResult | null {
   return { ok: false, error: "Collection is paused. Resume it from the rollout settings." }
 }
 
-export async function uploadOutcomes(studyId: string, csv: string): Promise<ActionResult> {
-  return await edit(studyId, (study) => {
-    const held = paused(study)
-    if (held) return held
-    const parsed = parseOutcomeCsv(csv, study)
-    if (parsed.points.length === 0) return { ok: false, error: parsed.errors[0] ?? "No outcome rows were usable." }
-    const map = new Map(study.outcomes.map((point) => [`${point.period}|${point.teamId}|${point.metricId}`, point]))
-    for (const point of parsed.points) map.set(`${point.period}|${point.teamId}|${point.metricId}`, point)
-    study.outcomes = [...map.values()]
-    study.origin.outcomes = "upload"
-    recordPostLiveChange(study, "Outcomes uploaded")
-    return { ok: true, warnings: [...parsed.warnings, ...parsed.errors] }
-  })
-}
-
 export async function launchPulse(studyId: string, channel: "email" | "slack"): Promise<ActionResult> {
   return await edit(studyId, (study) => {
     const held = paused(study)
@@ -365,43 +350,6 @@ export async function setJoinsValueTotal(studyId: string, nodeId: string, joins:
       return { ok: false, error: "The primary outcome's value always feeds the decision. Mark other values as not overlapping to join a total." }
     }
     node.joinsValueTotal = joins
-  })
-}
-
-export async function uploadUsage(studyId: string, csv: string): Promise<ActionResult> {
-  return await edit(studyId, (study) => {
-    const held = paused(study)
-    if (held) return held
-    const parsed = parseUsageCsv(csv, study)
-    if (parsed.points.length === 0) return { ok: false, error: parsed.errors[0] ?? "No usage rows were usable." }
-    study.usage = parsed.points
-    study.origin.usage = "upload"
-    recordPostLiveChange(study, "Usage uploaded")
-    return { ok: true, warnings: [...parsed.warnings, ...parsed.errors] }
-  })
-}
-
-export async function uploadSpend(studyId: string, csv: string): Promise<ActionResult> {
-  return await edit(studyId, (study) => {
-    const held = paused(study)
-    if (held) return held
-    const parsed = parseSpendCsv(csv, study)
-    if (parsed.points.length === 0 && parsed.other === 0) return { ok: false, error: parsed.errors[0] ?? "No spend rows were usable." }
-    for (const point of study.usage) {
-      point.seatCost = 0
-      point.tokenCost = 0
-    }
-    for (const point of parsed.points) {
-      const found = study.usage.find((item) => item.period === point.period && item.teamId === point.teamId)
-      if (found) {
-        found.seatCost += point.seatCost
-        found.tokenCost += point.tokenCost
-      } else study.usage.push(point)
-    }
-    study.otherSpend = parsed.other
-    study.origin.usage = "upload"
-    recordPostLiveChange(study, "Spend uploaded")
-    return { ok: true, warnings: parsed.warnings }
   })
 }
 

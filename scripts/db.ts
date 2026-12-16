@@ -1,7 +1,7 @@
 /**
  * Database admin tasks, run by hand against the database in DIRECT_DATABASE_URL (Supabase's session pooler).
  *
- *   npm run db:migrate                      apply migrations in db/migrations
+ *   npm run db:migrate                      apply migrations in db/migrations, and make the private uploads bucket
  *   npm run db:seed                         rebuild the read-only Sample company
  *   npm run db:company -- --name "Acme" --owner-email a@acme.com
  *                                           create a company owned by that person (their account is made if needed)
@@ -52,6 +52,26 @@ async function accountFor(email: string): Promise<string> {
   throw new Error(`Could not make or find an account for ${email}: ${created.error?.message ?? "unknown error"}`)
 }
 
+/** The private Storage bucket for uploaded files (Stage 3). Made once; later runs leave it as it is. */
+async function ensureUploadBucket(): Promise<void> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.SUPABASE_SECRET_KEY
+  if (!url || !key) {
+    console.log("Uploads bucket not checked: set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY in the env file.")
+    return
+  }
+  const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  const found = await admin.storage.getBucket("uploads")
+  if (found.data) {
+    if (found.data.public) throw new Error("The uploads bucket is public. Make it private in Supabase Storage before going on.")
+    console.log("Uploads bucket is in place and private.")
+    return
+  }
+  const made = await admin.storage.createBucket("uploads", { public: false, fileSizeLimit: 20 * 1024 * 1024 })
+  if (made.error) throw new Error(`Could not make the uploads bucket: ${made.error.message}`)
+  console.log("Made the private uploads bucket.")
+}
+
 function email(name: string): string {
   const value = arg(name)?.trim().toLowerCase() ?? ""
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error(`--${name} must be an email address.`)
@@ -70,6 +90,7 @@ async function main() {
     if (task === "migrate") {
       await migrate(drizzle(client), { migrationsFolder: "db/migrations" })
       console.log("Migrations applied.")
+      await ensureUploadBucket()
     } else if (task === "seed") {
       const studies = buildAppDemos()
       const workspace = buildDemoWorkspace({ company: SAMPLE_COMPANY_NAME }, studies)
