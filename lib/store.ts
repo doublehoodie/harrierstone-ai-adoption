@@ -1,115 +1,98 @@
 import "server-only"
-import fs from "fs"
-import path from "path"
+import { cookies } from "next/headers"
 import { cache } from "react"
 import { unstable_noStore as noStore } from "next/cache"
 import { buildDemoWorkspace } from "./always-on-demo"
-import { loadGuest, resetGuest, saveGuest } from "./guest-store"
-import { currentSession } from "./session"
 import { defaultThreshold, ensureDefaultGroups, isBuiltinGroup, refreshGraph } from "./chain"
+import { database } from "./db"
 import { ensureTeamRoles } from "./org"
+import {
+  SAMPLE_COMPANY_ID,
+  SAMPLE_COMPANY_NAME,
+  addAssistantTokens as addTokens,
+  assistantTokens,
+  calendarWorkspace,
+  deleteStudyRow,
+  memberCompanies,
+  readStudies,
+  readStudy,
+  readWorkspace,
+  runAs,
+  seedSample,
+  writeStudy,
+  writeWorkspace,
+  type Actor,
+  type Tx,
+} from "./repo"
+import { currentSession } from "./session"
 import { buildAppDemos } from "./synthetic"
 import type { Study } from "./types"
-import { normalizeWorkspace, type Workspace } from "./workspace"
+import { defaultWorkspace, normalizeWorkspace, type Workspace } from "./workspace"
 
-const VERSION = 19
+/*
+ * Studies and workspaces live in Supabase Postgres, one company per account.
+ * Every call runs as the request's user, so row-level security decides what it can read and write.
+ *
+ * Until real sign-in (Stage 2):
+ *   a founder session acts as FOUNDER_USER_ID, a member of the founder's company,
+ *   and can switch to viewing the Sample company;
+ *   a guest or visitor has no user, so it reads the Sample company only.
+ */
+
 const DEMO_ORDER = ["meridian", "brightline", "halcyon", "lumen"]
-/** Leftover non-sample studies deleted in the Pass 1 sample-data reset (UI_STANDARD). */
-const DROP_STUDY_IDS = new Set([
-  "7125f0ae-555c-41f4-93f7-f50d463dd3fb",
-  "80d06d60-5bea-46ba-b605-84139cc20987",
-  "eb2cad09-24f4-4e01-9659-32d8f855f0fd",
-  "7740245f-9ebc-44e5-9714-6cafae2c3957",
-  "80407ca1-974e-402a-96f2-d40cbbe4791b",
-  "c09e8f07-1ca4-4b7c-95f9-532f2ba83471",
-  "e0b321be-15e7-49af-b721-9ef20c0fee61",
-  "a46e9862-6b50-4ec7-bf69-461cc0334981",
-  "5a347c08-c6ea-44ce-a9f3-f9a57cb1d9b3",
-  "bc2880bd-7c67-426b-a7ee-c860bbc8db3f",
-  "9dccea74-3f4c-4887-bdcd-e36a081b93d4",
-  "6e247f51-d4dc-4a51-910a-ab4f6e6760d4",
-])
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-interface DB {
-  version: number
-  studies: Study[]
-  workspace?: Workspace
-}
+/** Set while a founder is viewing the Sample company instead of their own. */
+export const SAMPLE_VIEW_COOKIE = "hs_view"
 
-let memory: DB | null = null
-let chosenFile: string | null | undefined
+export const SAMPLE_READ_ONLY = "Sample data is read-only. Changes here are not saved."
 
-function writableFile(): string | null {
-  if (chosenFile !== undefined) return chosenFile
-  const candidates = [path.join(process.cwd(), "data", "db.json"), path.join("/tmp", "harrierstone-db.json")]
-  for (const candidate of candidates) {
-    try {
-      fs.mkdirSync(path.dirname(candidate), { recursive: true })
-      fs.accessSync(path.dirname(candidate), fs.constants.W_OK)
-      chosenFile = candidate
-      return candidate
-    } catch {
-      continue
-    }
-  }
-  chosenFile = null
-  return null
-}
-
-function writeDb(db: DB): void {
-  memory = db
-  const file = writableFile()
-  if (!file) return
-  try {
-    fs.writeFileSync(/*turbopackIgnore: true*/ file, JSON.stringify(db))
-  } catch {
-    chosenFile = null
+export class SampleReadOnlyError extends Error {
+  constructor() {
+    super(SAMPLE_READ_ONLY)
+    this.name = "SampleReadOnlyError"
   }
 }
 
-export function readDb(): DB {
+interface Context {
+  actor: Actor
+  companyId: string
+  sample: boolean
+  /** Who assistant tokens are counted against: the company, or one guest visit. */
+  actorKey: string
+}
+
+function founderUserId(): string {
+  const id = process.env.FOUNDER_USER_ID?.trim()
+  if (!id || !UUID.test(id)) throw new Error("FOUNDER_USER_ID is not set. Run npm run db:company and add the ID it prints.")
+  return id
+}
+
+const context = cache(async (): Promise<Context> => {
   noStore()
-  if (memory?.version === VERSION) return memory
-  memory = null
-  const file = writableFile()
-  try {
-    if (!file) throw new Error("No writable store")
-    const parsed = JSON.parse(fs.readFileSync(/*turbopackIgnore: true*/ file, "utf8")) as DB
-    if (!parsed || parsed.version !== VERSION || !Array.isArray(parsed.studies)) {
-      const user = Array.isArray(parsed?.studies)
-        ? parsed.studies.filter((study) => !study.demo && !DROP_STUDY_IDS.has(study.id))
-        : []
-      const demos = buildAppDemos()
-      const next = {
-        version: VERSION,
-        studies: [...demos, ...user],
-        workspace: buildDemoWorkspace(parsed?.workspace, demos),
-      }
-      writeDb(next)
-      return next
+  const session = await currentSession()
+  if (session?.role === "founder") {
+    const actor = { userId: founderUserId() }
+    const jar = await cookies()
+    if (jar.get(SAMPLE_VIEW_COOKIE)?.value === "sample") {
+      return { actor, companyId: SAMPLE_COMPANY_ID, sample: true, actorKey: "company" }
     }
-    memory = parsed
-    if (!memory.workspace?.investments?.length) {
-      memory.workspace = buildDemoWorkspace(memory.workspace, demoStudies(memory))
-      writeDb(memory)
-    }
-    return memory
-  } catch {
-    const demos = buildAppDemos()
-    const next = { version: VERSION, studies: demos, workspace: buildDemoWorkspace(undefined, demos) }
-    writeDb(next)
-    return next
+    const [company] = await runAs(database(), actor, (tx) => memberCompanies(tx))
+    if (!company) throw new Error("This account has no company yet. Run npm run db:company.")
+    return { actor, companyId: company.id, sample: false, actorKey: "company" }
   }
+  const actorKey = session?.role === "guest" ? `guest:${session.sid}` : "visitor"
+  return { actor: { userId: null }, companyId: SAMPLE_COMPANY_ID, sample: true, actorKey }
+})
+
+async function run<T>(work: (tx: Tx, ctx: Context) => Promise<T>): Promise<T> {
+  const ctx = await context()
+  return runAs(database(), ctx.actor, (tx) => work(tx, ctx))
 }
 
-function demoStudies(db: DB): Study[] {
-  const demos = db.studies.filter((study) => study.demo)
-  return demos.length > 0 ? demos : buildAppDemos()
-}
+const LEGACY_USE_PREFIX = "Use · "
 
 /** The company is the account's. A value stored on an older study is ignored. */
-const LEGACY_USE_PREFIX = "Use \u00b7 "
-
 function normalizeStudy(study: Study, company: string): Study {
   study.company = company
   if (!study.useThreshold) {
@@ -135,107 +118,85 @@ function normalizeStudy(study: Study, company: string): Study {
   return study
 }
 
-type Handle = { db: DB; save: (db: DB) => void }
+export async function getWorkspace(): Promise<Workspace> {
+  return run(async (tx, ctx) => {
+    const [stored, tokens] = await Promise.all([readWorkspace(tx, ctx.companyId), assistantTokens(tx, ctx.companyId, ctx.actorKey)])
+    const workspace = stored ? normalizeWorkspace(stored) : defaultWorkspace()
+    return { ...workspace, sample: ctx.sample, kestrelTokensUsed: tokens }
+  })
+}
 
-const open = cache(async (): Promise<Handle> => {
-  noStore()
-  try {
-    const session = await currentSession()
-    if (session?.role === "guest") {
-      const sid = session.sid
-      return { db: loadGuest(sid), save: (db) => saveGuest(sid, db) }
-    }
-  } catch {
-    /* Called outside a request. Use the shared demo. */
-  }
-  return { db: readDb(), save: writeDb }
-})
+export async function saveWorkspace(workspace: Workspace): Promise<void> {
+  await run(async (tx, ctx) => {
+    if (ctx.sample) throw new SampleReadOnlyError()
+    await writeWorkspace(tx, ctx.companyId, workspace)
+  })
+}
 
 export async function listStudies(): Promise<Study[]> {
-  const { db } = await open()
-  const company = normalizeWorkspace(db.workspace ?? buildDemoWorkspace(undefined, demoStudies(db))).company
-  const studies = db.studies.map((study) => normalizeStudy(study, company))
-  const demos = studies.filter((study) => study.demo).sort((a, b) => DEMO_ORDER.indexOf(a.id) - DEMO_ORDER.indexOf(b.id))
-  const own = studies.filter((study) => !study.demo).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  const workspace = await getWorkspace()
+  const studies = await run((tx, ctx) => readStudies(tx, ctx.companyId))
+  const normalized = studies.map((study) => normalizeStudy(study, workspace.company))
+  const demos = normalized.filter((study) => study.demo).sort((a, b) => DEMO_ORDER.indexOf(a.id) - DEMO_ORDER.indexOf(b.id))
+  const own = normalized.filter((study) => !study.demo).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   return [...demos, ...own]
 }
 
 export async function getStudy(id: string): Promise<Study | null> {
-  const { db } = await open()
-  const study = db.studies.find((item) => item.id === id) ?? null
+  const study = await run((tx, ctx) => readStudy(tx, ctx.companyId, id))
   if (!study) return null
-  const company = normalizeWorkspace(db.workspace ?? buildDemoWorkspace(undefined, demoStudies(db))).company
-  return normalizeStudy(study, company)
+  const workspace = await getWorkspace()
+  return normalizeStudy(study, workspace.company)
 }
 
-export const SAMPLE_READ_ONLY = "Sample data is read-only. Changes here are not saved."
+/** True while the request is looking at the Sample company, which nobody can change. */
+export async function viewingSample(): Promise<boolean> {
+  return (await context()).sample
+}
 
-/** Sample studies are read-only, except in a guest's private copy of the sample. */
 export async function isReadOnlySample(study: Study): Promise<boolean> {
-  if (!study.demo) return false
-  try {
-    const session = await currentSession()
-    return session?.role !== "guest"
-  } catch {
-    return true
-  }
+  return study.demo || (await viewingSample())
 }
 
 export async function saveStudy(study: Study): Promise<void> {
-  if (await isReadOnlySample(study)) {
-    const { db } = await open()
-    const fresh = buildAppDemos().find((item) => item.id === study.id)
-    const index = db.studies.findIndex((item) => item.id === study.id)
-    if (fresh && index >= 0) db.studies[index] = fresh
-    return
-  }
-  const { db, save } = await open()
-  const index = db.studies.findIndex((item) => item.id === study.id)
-  if (index === -1) db.studies.push(study)
-  else db.studies[index] = study
-  save(db)
+  await run(async (tx, ctx) => {
+    if (ctx.sample) throw new SampleReadOnlyError()
+    await writeStudy(tx, ctx.companyId, study)
+  })
 }
 
 export async function removeStudy(id: string): Promise<void> {
-  const { db, save } = await open()
-  db.studies = db.studies.filter((study) => study.id !== id)
-  save(db)
+  await run(async (tx, ctx) => {
+    if (ctx.sample) throw new SampleReadOnlyError()
+    await deleteStudyRow(tx, ctx.companyId, id)
+  })
 }
 
+/** Adds assistant tokens for this company or guest visit, and returns the new total. */
+export async function addAssistantTokens(tokens: number): Promise<number> {
+  return run((tx, ctx) => addTokens(tx, ctx.companyId, ctx.actorKey, tokens))
+}
+
+/**
+ * Rebuilds the Sample company from the generator, so its dates follow today.
+ * Uses the admin connection. Callers must check the session is a founder's first.
+ */
 export async function resetDemos(): Promise<void> {
-  try {
-    const session = await currentSession()
-    if (session?.role === "guest") {
-      resetGuest(session.sid)
-      return
-    }
-  } catch {
-    /* Shared reset below. */
-  }
-  const db = readDb()
-  const own = db.studies.filter((study) => !study.demo && !DROP_STUDY_IDS.has(study.id))
-  const demos = buildAppDemos()
-  writeDb({ version: VERSION, studies: [...demos, ...own], workspace: buildDemoWorkspace(db.workspace, demos) })
+  const studies = buildAppDemos()
+  const workspace = buildDemoWorkspace({ company: SAMPLE_COMPANY_NAME }, studies)
+  await seedSample(database(), studies, workspace, SAMPLE_COMPANY_NAME)
 }
 
-export async function getWorkspace(): Promise<Workspace> {
-  const { db, save } = await open()
-  if (!db.workspace?.investments?.length) {
-    db.workspace = buildDemoWorkspace(db.workspace, demoStudies(db))
-    save(db)
-  }
-  return normalizeWorkspace(db.workspace)
-}
-
-export async function saveWorkspace(workspace: Workspace): Promise<void> {
-  const { db, save } = await open()
-  db.workspace = workspace
-  save(db)
-}
-
-/** The company feed. Guest sessions are not searched, so a guest link cannot be minted here. */
-export function workspaceForCalendarToken(token: string): Workspace | null {
+/** The private calendar feed. Found by its token alone, through a guarded database function. */
+export async function workspaceForCalendarToken(token: string): Promise<Workspace | null> {
   if (token.length < 32) return null
-  const workspace = normalizeWorkspace(readDb().workspace)
-  return workspace.calendarToken === token ? workspace : null
+  const stored = await runAs(database(), { userId: null }, (tx) => calendarWorkspace(tx, token))
+  return stored ? normalizeWorkspace(stored) : null
+}
+
+/** Switches a founder between their company and the Sample company. */
+export async function setSampleView(sample: boolean): Promise<void> {
+  const jar = await cookies()
+  if (sample) jar.set(SAMPLE_VIEW_COOKIE, "sample", { httpOnly: true, sameSite: "lax", path: "/", secure: process.env.NODE_ENV === "production" })
+  else jar.delete(SAMPLE_VIEW_COOKIE)
 }

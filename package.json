@@ -6,24 +6,32 @@
     "build": "next build",
     "start": "next start",
     "test": "tsx --test lib/*.test.ts",
-    "ontology:build": "tsx scripts/build-ontology.ts"
+    "ontology:build": "tsx scripts/build-ontology.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx --env-file-if-exists=.env.local scripts/db.ts migrate",
+    "db:seed": "tsx --env-file-if-exists=.env.local scripts/db.ts seed",
+    "db:company": "tsx --env-file-if-exists=.env.local scripts/db.ts company"
   },
   "dependencies": {
     "@xyflow/react": "^12.9.0",
     "bcryptjs": "^3.0.3",
+    "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
     "next": "^16.4.6",
     "pdf-lib": "^1.17.1",
+    "postgres": "^4.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"

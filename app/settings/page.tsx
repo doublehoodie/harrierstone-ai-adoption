@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { ConnectedAccounts } from "@/components/connector-list"
-import { ResetSampleData } from "@/components/client"
+import { SampleDataControls } from "@/components/client"
 import { Icon, type IconName } from "@/components/icon"
 import { SettingsForm } from "@/components/settings-form"
 import { connectableSources } from "@/lib/connectors"
@@ -52,7 +52,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               {founder && (
                 <div className="stack" style={{ marginTop: 24 }}>
                   <h3 className="font-semibold">Sample data</h3>
-                  <ResetSampleData />
+                  <SampleDataControls viewing={workspace.sample} />
                 </div>
               )}
             </section>

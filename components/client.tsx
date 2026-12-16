@@ -1,7 +1,8 @@
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useActionState, useState } from "react"
-import { createStudy, resetDemoStudies } from "@/app/actions"
+import { createStudy, resetDemoStudies, viewSampleData } from "@/app/actions"
 import { TemplatePicker } from "@/components/template-picker"
 import { useRunner } from "@/components/use-runner"
 import { chainTemplate } from "@/lib/chain-templates"
@@ -19,25 +20,44 @@ export function PrintButton() {
   )
 }
 
-export function ResetSampleData() {
+export function SampleDataControls({ viewing }: { viewing: boolean }) {
+  const router = useRouter()
   const { run, pending, error } = useRunner()
   return (
     <div className="stack">
-      <p className="text-sm text-muted">Replace the sample studies and sample portfolio with a fresh copy. Studies you created stay.</p>
-      <div>
+      <p className="text-sm text-muted">
+        {viewing
+          ? "You are viewing the sample company. It is read-only."
+          : "The sample company shows finished and live studies. It is read-only and separate from your company."}
+      </p>
+      <div className="row">
+        <button
+          type="button"
+          className="btn btn-ghost"
+          disabled={pending}
+          onClick={() =>
+            run(async () => {
+              const result = await viewSampleData(!viewing)
+              if (result.ok) router.push("/rollouts")
+              return result
+            })
+          }
+        >
+          {viewing ? "View your company" : "View sample data"}
+        </button>
         <button
           type="button"
           className="btn btn-ghost"
           disabled={pending}
           onClick={() => {
-            if (!confirm("Reset the sample studies and the sample portfolio? Studies you created stay.")) return
+            if (!confirm("Rebuild the sample company from scratch? Your own company is not touched.")) return
             run(() => resetDemoStudies())
           }}
         >
-          {pending ? "Resetting…" : "Reset sample data"}
+          {pending ? "Working…" : "Reset sample data"}
         </button>
-        {error && <p className="form-error mt-2">{error}</p>}
       </div>
+      {error && <p className="form-error">{error}</p>}
     </div>
   )
 }

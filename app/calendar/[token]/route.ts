@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic"
 
 export async function GET(_request: Request, context: { params: Promise<{ token: string }> }) {
   const { token } = await context.params
-  const workspace = workspaceForCalendarToken(token)
+  const workspace = await workspaceForCalendarToken(token)
   if (!workspace) return new Response("Not found", { status: 404, headers: feedHeaders() })
   const today = todayInZone(workspace.timeZone)
   const body = renewalFeedIcs(

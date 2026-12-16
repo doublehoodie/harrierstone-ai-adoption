@@ -1,10 +1,8 @@
 import assert from "node:assert/strict"
-import fs from "fs"
 import { afterEach, describe, it } from "node:test"
 import bcrypt from "bcryptjs"
 import { productGate, readInvite, signInvite, signSession } from "./access-token"
 import { checkFounder } from "./founder"
-import { loadGuest, saveGuest } from "./guest-store"
 
 const previous = {
   NODE_ENV: process.env.NODE_ENV,
@@ -72,20 +70,5 @@ describe("private access", () => {
     const flipped = `${token.slice(0, -1)}${token.endsWith("a") ? "b" : "a"}`
     const result = readInvite(flipped)
     assert.deepEqual(result, { ok: false, reason: "altered" })
-  })
-
-  it("keeps a guest edit off the shared demo", () => {
-    const file = "data/db.json"
-    const before = fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0
-    const guest = loadGuest("guest-edits")
-    const study = guest.studies[0]
-    assert.ok(study)
-    const original = study.name
-    study.name = "Only the guest"
-    saveGuest("guest-edits", guest)
-    assert.equal(loadGuest("guest-edits").studies[0]?.name, "Only the guest")
-    assert.equal(loadGuest("founder-view").studies.find((item) => item.id === study.id)?.name, original)
-    const after = fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0
-    assert.equal(after, before)
   })
 })

@@ -34,7 +34,7 @@ import { askKestrel, GUEST_KESTREL_CAP, kestrelTokenCap, type KestrelMessage } f
 import { currentSession } from "@/lib/session"
 import { gameplanReady, readGameplan, studyFromGameplan, type Gameplan } from "@/lib/kestrel-plan"
 import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
-import { getStudy, getWorkspace, isReadOnlySample, removeStudy, resetDemos, SAMPLE_READ_ONLY, saveStudy, saveWorkspace } from "@/lib/store"
+import { addAssistantTokens, getStudy, getWorkspace, isReadOnlySample, removeStudy, resetDemos, SAMPLE_READ_ONLY, saveStudy, saveWorkspace, setSampleView, viewingSample } from "@/lib/store"
 import { connectableSources, sourceAdapter } from "@/lib/connectors"
 import { applyContractRenewal, attachCostSource, contractAnnual, dealRevenue, defaultRate, ticketCost, upsertCostLine, validEmail } from "@/lib/cost-value"
 import { connectSpec, sourceFromChoice, sourceOptionLabel } from "@/lib/node-source"
@@ -65,6 +65,11 @@ async function edit(id: string, change: (study: Study) => ActionResult | void): 
   return result
 }
 
+/** The Sample company is read-only. Writing actions return this instead of saving. */
+async function refuseSample(): Promise<ActionResult | null> {
+  return (await viewingSample()) ? { ok: false, error: SAMPLE_READ_ONLY } : null
+}
+
 async function refuseGuest(): Promise<ActionResult | null> {
   const session = await currentSession()
   if (session?.role !== "guest") return null
@@ -90,6 +95,8 @@ function asKind(value: string): InvestmentKind | null {
 }
 
 export async function createStudy(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const name = text(formData, "name")
   const tool = text(formData, "tool")
   const population = text(formData, "population")
@@ -198,6 +205,8 @@ export async function createStudy(_prev: ActionResult | null, formData: FormData
 }
 
 export async function addTemplateCategory(name: string): Promise<ActionResult & { id?: string }> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const label = name.trim().slice(0, 40)
   if (label.length < 2) return { ok: false, error: "Name the category." }
   const workspace = await getWorkspace()
@@ -216,6 +225,8 @@ function templateTabOk(workspace: { templateCategories: { id: string }[] }, cate
 
 /** Open a canvas in this tab. The template is saved only after the chain is designed. */
 export async function startTemplateDraft(category: string): Promise<ActionResult & { studyId?: string }> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const workspace = await getWorkspace()
   if (!templateTabOk(workspace, category)) return { ok: false, error: "Pick a category." }
   const base = chainTemplate(baseTemplateForCategory(category))
@@ -244,6 +255,8 @@ export async function startTemplateDraft(category: string): Promise<ActionResult
 }
 
 export async function renameTemplate(id: string, name: string): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const label = name.trim().slice(0, 60)
   if (label.length < 2) return { ok: false, error: "Name the template." }
   const workspace = await getWorkspace()
@@ -731,6 +744,7 @@ export async function setAssumptions(_prev: ActionResult | null, formData: FormD
 }
 
 export async function deleteStudy(studyId: string, phrase: string): Promise<void> {
+  if (await viewingSample()) return
   const study = await getStudy(studyId)
   if (!study || phrase !== study.name) return
   await removeStudy(studyId)
@@ -747,12 +761,23 @@ export async function resetDemoStudies(): Promise<ActionResult> {
   return { ok: true }
 }
 
+/** A founder switches between their own company and the read-only Sample company. */
+export async function viewSampleData(sample: boolean): Promise<ActionResult> {
+  const session = await currentSession()
+  if (session?.role !== "founder") return { ok: false, error: "Only a founder can switch companies." }
+  await setSampleView(sample)
+  revalidatePath("/", "layout")
+  return { ok: true }
+}
+
 function refreshSettings() {
   revalidatePath("/settings")
   revalidatePath("/", "layout")
 }
 
 export async function updateWorkspace(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const current = await getWorkspace()
   const next = normalizeWorkspace({
     ...current,
@@ -781,6 +806,8 @@ export interface ConnectFields {
 }
 
 export async function connectNodeSource(studyId: string, nodeId: string, adapterId: string, fields: ConnectFields = {}): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const blocked = await refuseGuest()
   if (blocked) return blocked
   const source = sourceAdapter(adapterId)
@@ -869,6 +896,8 @@ export async function connectNodeSource(studyId: string, nodeId: string, adapter
 
 /** Demo: record the request. The block shows Waiting for the admin's name. */
 export async function askSomeoneToConnect(studyId: string, nodeId: string, adapterId: string, name: string, email: string): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const blocked = await refuseGuest()
   if (blocked) return blocked
   const source = sourceAdapter(adapterId)
@@ -905,6 +934,8 @@ export async function askSomeoneToConnect(studyId: string, nodeId: string, adapt
 }
 
 export async function setConnection(sourceId: string, connected: boolean, address?: string): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const blocked = await refuseGuest()
   if (blocked) return blocked
   const known = connectableSources().some((source) => source.id === sourceId)
@@ -926,6 +957,8 @@ export async function setConnection(sourceId: string, connected: boolean, addres
 }
 
 export async function setAllConnections(connected: boolean): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const blocked = await refuseGuest()
   if (blocked) return blocked
   const workspace = await getWorkspace()
@@ -955,17 +988,19 @@ export async function askKestrelAction(transcript: KestrelMessage[]): Promise<
   const workspace = await getWorkspace()
   const cap = session?.role === "guest" ? GUEST_KESTREL_CAP : kestrelTokenCap()
   const result = await askKestrel(transcript, workspace.kestrelTokensUsed, cap)
+  let tokensUsed = workspace.kestrelTokensUsed
   if (result.spent > 0) {
-    workspace.kestrelTokensUsed += result.spent
-    await saveWorkspace(workspace)
+    // Counted in its own table, so guests on the read-only sample are capped too.
+    tokensUsed = await addAssistantTokens(result.spent)
     refresh()
   }
-  const tokensUsed = workspace.kestrelTokensUsed
   if ("error" in result) return { ok: false, error: result.error, tokensUsed, tokenCap: cap }
   return { ...result.turn, tokensUsed, tokenCap: cap }
 }
 
 export async function confirmKestrel(plan: Gameplan): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const checked = readGameplan(plan)
   if ("error" in checked) return { ok: false, error: checked.error }
   if (!gameplanReady(checked.plan)) return { ok: false, error: checked.plan.questions[0] ?? "The plan still has an open question." }
@@ -1758,6 +1793,8 @@ export async function deleteCanvasNodes(studyId: string, ids: string[]): Promise
 }
 
 export async function saveChainTemplate(studyId: string, name: string): Promise<ActionResult> {
+  const sample = await refuseSample()
+  if (sample) return sample
   const blocked = await refuseGuest()
   if (blocked) return blocked
   const study = await getStudy(studyId)
