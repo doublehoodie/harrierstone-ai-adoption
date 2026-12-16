@@ -92,7 +92,7 @@ export const INK = "#0a0a0a"
 export const COMPARISON = "#8a8a8a"
 export const DOTS = "0 5"
 
-export function LegendLine({ dotted }: { dotted: boolean }) {
+export function LegendLine({ dotted, color }: { dotted: boolean; color?: string }) {
   return (
     <svg aria-hidden width="24" height="4">
       <line
@@ -100,7 +100,7 @@ export function LegendLine({ dotted }: { dotted: boolean }) {
         x2="22"
         y1="2"
         y2="2"
-        stroke={dotted ? COMPARISON : INK}
+        stroke={color ?? (dotted ? COMPARISON : INK)}
         strokeWidth="2.6"
         strokeDasharray={dotted ? DOTS : undefined}
         strokeLinecap="round"

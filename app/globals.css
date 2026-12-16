@@ -4037,3 +4037,39 @@ table.data td.num {
   word-break: break-all;
   white-space: pre-wrap;
 }
+
+.stream-chart-frame {
+  position: relative;
+}
+
+.stream-chart-tip {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 240px;
+  margin-right: 12px;
+  padding: 8px 12px;
+  border: 1px solid #e4e4e4;
+  border-radius: 8px;
+  background: #ffffff;
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+.stream-chart-tip strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.stream-team-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 4px;
+  margin-right: 8px;
+  border-radius: 2px;
+  vertical-align: middle;
+}

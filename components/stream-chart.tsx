@@ -1,7 +1,8 @@
 "use client"
 
-import { shortDate } from "@/lib/dates"
-import { COMPARISON, DOTS, INK, LegendLine } from "@/components/charts"
+import { useState } from "react"
+import { addDays, shortDate } from "@/lib/dates"
+import { DOTS, INK, LegendLine } from "@/components/charts"
 import { axisTick } from "@/lib/format"
 
 export type StreamSeriesPoint = {
@@ -11,7 +12,18 @@ export type StreamSeriesPoint = {
 
 export type StreamLine = { id: string; name: string; waiting: boolean }
 
-/** Live weekly series. First-wave teams are solid ink, waiting teams dotted gray. Legend and lines select a team. */
+/**
+ * Team colors, in a fixed order checked for color-blind separation (dataviz palette slots 1 to 6).
+ * A team keeps its color by its place in the stream's team list, so selecting one never repaints the others.
+ * Waiting teams stay dotted, so color is never the only difference.
+ */
+export const TEAM_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
+
+export function teamColor(index: number): string {
+  return TEAM_COLORS[index % TEAM_COLORS.length]
+}
+
+/** Weekly series by team, each team in its own color; teams that wait are dotted. Legend and lines select a team. */
 export function StreamChart({
   series,
   lines,
@@ -29,6 +41,7 @@ export function StreamChart({
   selectedId: string | null
   onSelect: (teamId: string) => void
 }) {
+  const [lastWeekOpen, setLastWeekOpen] = useState(false)
   if (series.length < 2) return <p className="text-sm text-muted">Not enough weeks on the stream yet.</p>
 
   const width = 720
@@ -47,9 +60,13 @@ export function StreamChart({
   const ticks = [yMax, (yMax + yMin) / 2, yMin]
   const markerIndex = marker ? series.findIndex((point) => point.period >= marker.period) : -1
   const markerX = markerIndex >= 0 ? x(markerIndex) : null
+  const lastWeek = series[series.length - 1].period
+  const lastX = x(series.length - 1)
+  const lastWeekDates = `${shortDate(lastWeek).replace(/, \d{4}$/, "")} to ${shortDate(addDays(lastWeek, 6))}`
 
   return (
     <div className="stack" style={{ gap: "0.55rem" }}>
+      <div className="stream-chart-frame">
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label} className="w-full">
         {ticks.map((tick) => (
           <g key={tick}>
@@ -73,7 +90,8 @@ export function StreamChart({
             </text>
           </g>
         )}
-        {lines.map((line) => {
+        <line x1={lastX} x2={lastX} y1={pad.t - 6} y2={height - pad.b} stroke="#5f5f5f" strokeWidth="1.5" strokeDasharray="2 4" strokeLinecap="round" />
+        {lines.map((line, lineIndex) => {
           let path = ""
           let drawing = false
           series.forEach((point, index) => {
@@ -92,11 +110,11 @@ export function StreamChart({
               key={line.id}
               d={path.trim()}
               fill="none"
-              stroke={line.waiting ? COMPARISON : INK}
-              strokeWidth={selectedId === line.id ? 3.2 : 2.2}
+              stroke={teamColor(lineIndex)}
+              strokeWidth={selectedId === line.id ? 3.4 : line.waiting ? 2.6 : 2.2}
               strokeDasharray={line.waiting ? DOTS : undefined}
               strokeLinecap="round"
-              opacity={active ? 1 : 0.28}
+              opacity={active ? 1 : 0.2}
               style={{ cursor: "pointer" }}
               onClick={() => onSelect(line.id)}
             />
@@ -108,9 +126,32 @@ export function StreamChart({
         <text x={width - pad.r} y={height - 8} textAnchor="end" fontSize="11" fill="#5f5f5f">
           {shortDate(series[series.length - 1].period)}
         </text>
+        <rect
+          x={lastX - 10}
+          y={pad.t - 6}
+          width={20}
+          height={height - pad.b - pad.t + 6}
+          fill="transparent"
+          tabIndex={0}
+          role="button"
+          aria-label={`Last week: ${lastWeekDates}`}
+          style={{ cursor: "default", outline: "none" }}
+          onMouseEnter={() => setLastWeekOpen(true)}
+          onMouseLeave={() => setLastWeekOpen(false)}
+          onFocus={() => setLastWeekOpen(true)}
+          onBlur={() => setLastWeekOpen(false)}
+        />
       </svg>
+      {lastWeekOpen && (
+        <div className="stream-chart-tip" role="tooltip" style={{ right: `${((width - lastX) / width) * 100}%`, top: `${((pad.t - 6) / height) * 100}%` }}>
+          <strong>Last week</strong>
+          <span>{lastWeekDates}</span>
+          <span className="text-muted">The Last week column shows each team&apos;s value for this week.</span>
+        </div>
+      )}
+      </div>
       <div className="row" style={{ flexWrap: "wrap", gap: "0.75rem" }}>
-        {lines.map((line) => {
+        {lines.map((line, lineIndex) => {
           const on = selectedId === line.id
           return (
             <button
@@ -120,7 +161,7 @@ export function StreamChart({
               aria-pressed={on}
               onClick={() => onSelect(line.id)}
             >
-              <LegendLine dotted={line.waiting} />
+              <LegendLine dotted={line.waiting} color={teamColor(lineIndex)} />
               {line.name}
             </button>
           )

@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { StreamChart, type StreamSeriesPoint } from "@/components/stream-chart"
+import { StreamChart, teamColor, type StreamSeriesPoint } from "@/components/stream-chart"
 import { formatPct, formatValue } from "@/lib/format"
 
 export type StreamTeamRow = {
@@ -65,6 +65,7 @@ export function StreamBoard({
               return (
                 <tr key={row.id}>
                   <td className="font-semibold">
+                    <span className="stream-team-swatch" style={{ background: teamColor(teams.indexOf(row)) }} aria-hidden />
                     {row.name}
                   </td>
                   <td className="num">{row.headcount}</td>
