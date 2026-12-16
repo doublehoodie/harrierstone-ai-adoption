@@ -113,7 +113,7 @@ function ToolStreamCard({
           updated={lastWeek ? shortDate(lastWeek) : null}
           definition={
             def
-              ? `${def.name} (${unit}). Definition from ${shortDate(def.effectiveFrom)}${def.note ? `. ${def.note}` : ""}`
+              ? `${def.name} is measured ${unit === "share" ? "as a percentage" : unit === "score" ? "as a score" : `in ${unit}`}, as defined on ${shortDate(def.effectiveFrom)}.${def.note ? ` ${def.note}` : ""}`
               : "No definition yet"
           }
         />
