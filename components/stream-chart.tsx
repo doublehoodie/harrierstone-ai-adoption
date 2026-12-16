@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { addDays, shortDate } from "@/lib/dates"
 import { DOTS, INK, LegendLine } from "@/components/charts"
+import { seriesColor } from "@/lib/chart-colors"
 import { axisTick } from "@/lib/format"
 
 export type StreamSeriesPoint = {
@@ -12,15 +13,9 @@ export type StreamSeriesPoint = {
 
 export type StreamLine = { id: string; name: string; waiting: boolean }
 
-/**
- * Team colors, in a fixed order checked for color-blind separation (dataviz palette slots 1 to 6).
- * A team keeps its color by its place in the stream's team list, so selecting one never repaints the others.
- * Waiting teams stay dotted, so color is never the only difference.
- */
-export const TEAM_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
-
+/** A team's color: its place in the stream's team list picks it. */
 export function teamColor(index: number): string {
-  return TEAM_COLORS[index % TEAM_COLORS.length]
+  return seriesColor(index)
 }
 
 /** Weekly series by team, each team in its own color; teams that wait are dotted. Legend and lines select a team. */

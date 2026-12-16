@@ -1,6 +1,7 @@
 import { shortDate } from "@/lib/dates"
 import { axisTick } from "@/lib/format"
 import type { WeekPoint } from "@/lib/analysis"
+import { GETS_IT_FIRST_COLOR, WAITS_COLOR } from "@/lib/chart-colors"
 
 export function CompareChart({
   series,
@@ -55,8 +56,8 @@ export function CompareChart({
           </text>
         </g>
       )}
-      {control && <path d={control} fill="none" stroke={COMPARISON} strokeWidth="2.6" strokeDasharray={DOTS} strokeLinecap="round" />}
-      {treatment && <path d={treatment} fill="none" stroke={INK} strokeWidth="2.4" />}
+      {control && <path d={control} fill="none" stroke={WAITS_COLOR} strokeWidth="2.6" strokeDasharray={DOTS} strokeLinecap="round" />}
+      {treatment && <path d={treatment} fill="none" stroke={GETS_IT_FIRST_COLOR} strokeWidth="2.4" strokeLinecap="round" />}
       <text x={pad.l} y={height - 6} fontSize="11" fill="#5f5f5f">
         {shortDate(series[0].period)}
       </text>
@@ -87,7 +88,7 @@ function linePath(
   return path.trim() || null
 }
 
-/** Rollout is solid ink, the comparison or baseline is dotted gray, go-live is a vertical line of dots. */
+/** Gets it first is a solid colored line, Waits a dotted one in the next color; go-live is a vertical line of ink dots. */
 export const INK = "#0a0a0a"
 export const COMPARISON = "#8a8a8a"
 export const DOTS = "0 5"
@@ -113,11 +114,11 @@ export function ChartLegend({ comparison }: { comparison: boolean }) {
   return (
     <div className="row text-sm text-muted">
       <span className="inline-flex items-center gap-2">
-        <LegendLine dotted={false} /> Gets it first
+        <LegendLine dotted={false} color={GETS_IT_FIRST_COLOR} /> Gets it first
       </span>
       {comparison && (
         <span className="inline-flex items-center gap-2">
-          <LegendLine dotted /> Waits
+          <LegendLine dotted color={WAITS_COLOR} /> Waits
         </span>
       )}
     </div>
