@@ -3,11 +3,13 @@ import { matchingStreamsForTeams } from "@/lib/always-on"
 import { templateForInvestment } from "@/lib/chain-templates"
 import { todayISO } from "@/lib/dates"
 import { formatMoney } from "@/lib/format"
-import { getWorkspace } from "@/lib/store"
+import { redirect } from "next/navigation"
+import { getWorkspace, shows } from "@/lib/store"
 import { investmentTeamIds } from "@/lib/workspace"
 
 export default async function NewStudyPage({ searchParams }: { searchParams: Promise<{ investment?: string }> }) {
   const { investment: investmentId } = await searchParams
+  if (!(await shows("study.edit"))) redirect("/rollouts")
   const workspace = await getWorkspace()
   const investment = workspace.investments.find((item) => item.id === investmentId) ?? null
   const teamIds = investment ? investmentTeamIds(investment) : []

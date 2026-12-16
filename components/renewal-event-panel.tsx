@@ -13,12 +13,14 @@ export function RenewalEventPanel({
   studies,
   closeHref,
   editHref,
+  canStartStudy,
 }: {
   investment: PortfolioInvestment
   renewalDate: string
   studies: Study[]
   closeHref: string
-  editHref: string
+  editHref: string | null
+  canStartStudy: boolean
 }) {
   const cancel = cancelBy(renewalDate, investment.noticeDays)
   const cost = investment.billing.period === "once" ? `${formatMoney(investment.costAnnual)} once` : `${formatMoney(investment.costAnnual)} a year`
@@ -49,7 +51,7 @@ export function RenewalEventPanel({
         <p className="text-sm text-muted">No study yet.</p>
       )}
       <div className="row">
-        {studies.length === 0 ? (
+        {studies.length === 0 && canStartStudy ? (
           <Link className="btn" href={`/studies/new?investment=${investment.id}`}>
             Start a study
           </Link>
@@ -58,10 +60,12 @@ export function RenewalEventPanel({
             Open baseline
           </Link>
         )}
-        <Link className="btn btn-ghost" href={editHref}>
-          Edit tool
-        </Link>
-        {studies.length === 0 && (
+        {editHref && (
+          <Link className="btn btn-ghost" href={editHref}>
+            Edit tool
+          </Link>
+        )}
+        {studies.length === 0 && canStartStudy && (
           <Link className="btn btn-ghost" href={`/baseline?investment=${investment.id}`}>
             Open baseline
           </Link>

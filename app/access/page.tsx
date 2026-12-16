@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { AccessForm } from "@/components/access-form"
+import { redirect } from "next/navigation"
 import { RedeemInvite } from "@/components/redeem-invite"
 
 export const metadata: Metadata = {
@@ -10,6 +10,7 @@ export const metadata: Metadata = {
 
 export default async function AccessPage({ searchParams }: { searchParams: Promise<{ invite?: string; expired?: string }> }) {
   const { invite, expired } = await searchParams
+  if (!invite && !expired) redirect("/signin")
   return (
     <div className="shell py-16">
       <div className="market-inner narrow">
@@ -32,15 +33,7 @@ export default async function AccessPage({ searchParams }: { searchParams: Promi
               </Link>
             </p>
           </>
-        ) : (
-          <>
-            <h1 className="page-title">Sign in</h1>
-            <p className="lede">Founders only. Guests use the link they were sent.</p>
-            <div className="mt-8">
-              <AccessForm />
-            </div>
-          </>
-        )}
+        ) : null}
       </div>
     </div>
   )

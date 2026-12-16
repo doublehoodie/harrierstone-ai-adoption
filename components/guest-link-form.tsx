@@ -1,10 +1,10 @@
 "use client"
 
 import { useActionState } from "react"
-import { createInvite } from "@/app/access/actions"
+import { createGuestLink } from "@/app/admin/actions"
 
-export function InviteForm() {
-  const [state, action, pending] = useActionState(createInvite, null)
+export function GuestLinkForm() {
+  const [state, action, pending] = useActionState(createGuestLink, null)
   return (
     <form className="contact-form" action={action}>
       <label className="field">

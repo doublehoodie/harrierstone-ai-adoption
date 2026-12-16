@@ -6,8 +6,7 @@ import { redirect } from "next/navigation"
 import { parseDate, todayInZone } from "@/lib/dates"
 import { annualCost } from "@/lib/renewals"
 import type { ActionResult } from "@/lib/result"
-import { currentSession } from "@/lib/session"
-import { getWorkspace, listStudies, SAMPLE_READ_ONLY, saveWorkspace, viewingSample } from "@/lib/store"
+import { audit, getWorkspace, guard, listStudies, saveWorkspace } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { FunctionId, InvestmentKind } from "@/lib/types"
 import type { BillingBasis, BillingPeriod, PortfolioInvestment, ToolBilling } from "@/lib/workspace"
@@ -32,7 +31,8 @@ function refreshTools() {
 }
 
 export async function saveTool(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
-  if (await viewingSample()) return { ok: false, error: SAMPLE_READ_ONLY }
+  const denied = await guard("tool.edit")
+  if (denied) return denied
   const intent = text(formData, "intent") || "save"
   const back = safeReturn(text(formData, "returnTo"))
   const workspace = await getWorkspace()
@@ -58,6 +58,7 @@ export async function saveTool(_prev: ActionResult | null, formData: FormData): 
       }
     }
     await saveWorkspace(workspace)
+    await audit(intent === "remove" ? "tool.removed" : intent === "stop" ? "tool.renewals_stopped" : "tool.renewals_resumed", existing.tool)
     refreshTools()
     redirect(back)
   }
@@ -139,13 +140,12 @@ export async function saveTool(_prev: ActionResult | null, formData: FormData): 
 }
 
 export async function enableCalendarFeed(): Promise<void> {
-  if (await viewingSample()) return
-  const session = await currentSession()
-  if (session?.role === "guest") return
+  if (await guard("company.settings")) return
   const workspace = await getWorkspace()
   if (!workspace.calendarToken) {
     workspace.calendarToken = randomBytes(32).toString("base64url")
     await saveWorkspace(workspace)
+    await audit("calendar_feed.created", null)
   }
   revalidatePath("/settings")
 }

@@ -8,10 +8,11 @@ import type { Workspace } from "@/lib/workspace"
 
 const empty: ActionResult | null = null
 
-export function SettingsForm({ workspace, mode, zones }: { workspace: Workspace; mode: "general" | "privacy"; zones: string[] }) {
+export function SettingsForm({ workspace, mode, zones, readOnly = null }: { workspace: Workspace; mode: "general" | "privacy"; zones: string[]; readOnly?: string | null }) {
   const [state, action, pending] = useActionState(updateWorkspace, empty)
   return (
     <form action={action} className="stack">
+      <fieldset disabled={readOnly != null} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
       {mode === "privacy" && <input type="hidden" name="company" value={workspace.company} />}
       {mode === "privacy" && <input type="hidden" name="practicalEffectPct" value={workspace.practicalEffectPct} />}
       {mode === "general" && <input type="hidden" name="privacyFloor" value={workspace.privacyFloor} />}
@@ -55,9 +56,16 @@ export function SettingsForm({ workspace, mode, zones }: { workspace: Workspace;
       )}
       {state && !state.ok && <p className="form-error">{state.error}</p>}
       {state?.ok && <p className="form-note">Saved.</p>}
-      <button className="btn" disabled={pending} type="submit">
-        Save
-      </button>
+      </fieldset>
+      {readOnly ? (
+        <p className="form-note">{readOnly}</p>
+      ) : (
+        <div className="row">
+          <button className="btn" disabled={pending} type="submit">
+            Save
+          </button>
+        </div>
+      )}
     </form>
   )
 }

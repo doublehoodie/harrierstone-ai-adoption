@@ -5,7 +5,7 @@ import { isPre } from "@/lib/dates"
 import { formatValue } from "@/lib/format"
 import { listOccupations } from "@/lib/ontology"
 import { weekCounts } from "@/lib/progress"
-import { getStudy, getWorkspace, isReadOnlySample } from "@/lib/store"
+import { getStudy, getWorkspace, isReadOnlySample, shows } from "@/lib/store"
 import { listTemplates } from "@/lib/templates"
 import type { Arm, Study } from "@/lib/types"
 
@@ -48,7 +48,7 @@ export default async function CanvasPage({
       postAlreadyIn={weeks.post >= 2}
       peers={workspace.benchmarkPeers}
       privacyFloor={workspace.privacyFloor}
-      readOnly={await isReadOnlySample(study)}
+      readOnly={(await isReadOnlySample(study)) || !(await shows("study.edit"))}
     />
   )
 }

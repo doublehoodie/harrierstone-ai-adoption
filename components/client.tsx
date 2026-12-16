@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import { useActionState, useState } from "react"
-import { createStudy, resetDemoStudies, viewSampleData } from "@/app/actions"
+import { createStudy, resetDemoStudies } from "@/app/actions"
 import { ConfirmDialog } from "@/components/confirm-dialog"
 import { TemplatePicker } from "@/components/template-picker"
 import { useRunner } from "@/components/use-runner"
@@ -21,32 +21,14 @@ export function PrintButton() {
   )
 }
 
-export function SampleDataControls({ viewing }: { viewing: boolean }) {
-  const router = useRouter()
+/** HarrierStone staff only: rebuild the Sample company. Moving between companies is in the header. */
+export function SampleDataControls() {
   const { run, pending, error } = useRunner()
   const [resetting, setResetting] = useState(false)
   return (
     <div className="stack">
-      <p className="text-sm text-muted">
-        {viewing
-          ? "You are viewing the sample company. It is read-only."
-          : "The sample company shows finished and live studies. It is read-only and separate from your company."}
-      </p>
+      <p className="text-sm text-muted">The Sample company is what guests and new members see. It is read-only for everyone.</p>
       <div className="row">
-        <button
-          type="button"
-          className="btn btn-ghost"
-          disabled={pending}
-          onClick={() =>
-            run(async () => {
-              const result = await viewSampleData(!viewing)
-              if (result.ok) router.push("/rollouts")
-              return result
-            })
-          }
-        >
-          {viewing ? "View your company" : "View sample data"}
-        </button>
         <button
           type="button"
           className="btn btn-ghost"
@@ -72,7 +54,7 @@ export function SampleDataControls({ viewing }: { viewing: boolean }) {
           }
         >
           <p>The sample company is rebuilt from scratch with fresh dates. Everyone viewing sample data sees the new copy.</p>
-          <p className="text-muted">Your own company is not touched.</p>
+          <p className="text-muted">Client companies are not touched.</p>
         </ConfirmDialog>
       )}
       {error && <p className="form-error">{error}</p>}

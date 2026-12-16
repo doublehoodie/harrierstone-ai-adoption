@@ -2,13 +2,13 @@ import { createHmac, timingSafeEqual } from "crypto"
 
 export const SESSION_COOKIE = "hs_session"
 
-const PRODUCT_PREFIXES = ["/studies", "/rollouts", "/baseline", "/renewals", "/settings", "/notice", "/samples"]
+const PRODUCT_PREFIXES = ["/studies", "/rollouts", "/baseline", "/renewals", "/settings", "/notice", "/samples", "/admin"]
 
+/** A guest visit from a demo link. Members sign in with Supabase Auth instead. */
 export type Session = {
-  role: "founder" | "guest"
+  role: "guest"
   sid: string
   exp: number
-  email?: string
   name?: string
 }
 
@@ -52,12 +52,12 @@ export function isProductPath(pathname: string): boolean {
   return PRODUCT_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
 }
 
-/** Where a product request should go. Null means the request may continue. */
-export function productGate(pathname: string, token: string | undefined, nodeEnv: string, now = Date.now()): "/contact" | null {
+/** Where a product request should go. Null means the request may continue: a signed-in member, a guest visit, or local development. */
+export function productGate(pathname: string, guestToken: string | undefined, nodeEnv: string, signedIn = false, now = Date.now()): "/signin" | null {
   if (!isProductPath(pathname)) return null
-  if (nodeEnv === "development") return null
-  if (verifySession(token, now)) return null
-  return "/contact"
+  if (nodeEnv === "development" || signedIn) return null
+  if (verifySession(guestToken, now)) return null
+  return "/signin"
 }
 
 export function signSession(session: Session): string {
@@ -65,7 +65,6 @@ export function signSession(session: Session): string {
     role: session.role,
     sid: session.sid,
     exp: session.exp,
-    email: session.email,
     name: session.name,
   })
 }
@@ -74,14 +73,13 @@ export function verifySession(token: string | undefined | null, now = Date.now()
   if (!token || !process.env.SESSION_SECRET) return null
   const parsed = unpack(token)
   if (!parsed) return null
-  if (parsed.role !== "founder" && parsed.role !== "guest") return null
+  if (parsed.role !== "guest") return null
   if (typeof parsed.sid !== "string" || !parsed.sid) return null
   if (typeof parsed.exp !== "number" || parsed.exp * 1000 <= now) return null
   return {
     role: parsed.role,
     sid: parsed.sid,
     exp: parsed.exp,
-    email: typeof parsed.email === "string" ? parsed.email : undefined,
     name: typeof parsed.name === "string" ? parsed.name : undefined,
   }
 }

@@ -1,13 +1,17 @@
 import { sql, type AnyColumn } from "drizzle-orm"
-import { bigint, boolean, check, index, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { bigint, bigserial, boolean, check, index, jsonb, pgPolicy, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core"
 import { anonRole, authenticatedRole } from "drizzle-orm/supabase"
 
 /**
  * Every table carries a company ID, and row-level security decides what a request can see.
  * A request reads a company if it is a member, or if the company is the Sample company.
- * It writes only to companies it is a member of, and never to the Sample company.
- * Only the admin connection (seed and sample reset) bypasses these rules.
+ * It writes only to companies it is a member of, with a role allowed to make that change, and never to the Sample company.
+ * Only the admin connection (seed, sample reset, creating client companies) bypasses these rules.
  */
+
+/** Roles a member can hold. Any number of people can hold any role; a company always keeps at least one owner. */
+export const ROLES = ["owner", "study_lead", "finance_approver", "viewer"] as const
+export type Role = (typeof ROLES)[number]
 
 /** Fixed ID, so code and seed agree on which company is the sample. */
 export const SAMPLE_COMPANY_ID = "00000000-0000-4000-8000-000000000001"
@@ -23,12 +27,19 @@ const uid = sql`(select auth.uid())`
 /** Visible companies: the sample, plus any the signed-in user belongs to. Used by every child table. */
 const visibleCompany = (column: AnyColumn) => sql`${column} in (select c.id from public.companies c)`
 
-/** Writable companies: ones the user belongs to, excluding the sample. */
-const writableCompany = (column: AnyColumn) => sql`exists (
+/** Writable companies: ones the user belongs to with one of these roles, excluding the sample. */
+const writableCompany = (column: AnyColumn, roles: readonly Role[]) => sql`exists (
   select 1 from public.memberships m
   join public.companies c on c.id = m.company_id
   where m.company_id = ${column} and m.user_id = ${uid} and not c.is_sample
+    and m.role in (${sql.raw(roles.map((role) => `'${role}'`).join(", "))})
 )`
+
+const STUDY_WRITERS = ["owner", "study_lead"] as const
+/** Finance approvers record value-rate approvals on a study, and edit tool costs in the workspace. */
+const STUDY_UPDATERS = ["owner", "study_lead", "finance_approver"] as const
+const WORKSPACE_WRITERS = ["owner", "study_lead", "finance_approver"] as const
+const OWNERS = ["owner"] as const
 
 export const companies = pgTable(
   "companies",
@@ -44,6 +55,17 @@ export const companies = pgTable(
       to: [anonRole, authenticatedRole],
       using: sql`${table.isSample} or exists (
         select 1 from public.memberships m where m.company_id = ${table.id} and m.user_id = ${uid}
+      )`,
+    }),
+    /* Checks this row's own is_sample: a policy on companies that queries companies would recurse. */
+    pgPolicy("companies_rename", {
+      for: "update",
+      to: authenticatedRole,
+      using: sql`not ${table.isSample} and exists (
+        select 1 from public.memberships m where m.company_id = ${table.id} and m.user_id = ${uid} and m.role = 'owner'
+      )`,
+      withCheck: sql`not ${table.isSample} and exists (
+        select 1 from public.memberships m where m.company_id = ${table.id} and m.user_id = ${uid} and m.role = 'owner'
       )`,
     }),
   ],
@@ -63,6 +85,7 @@ export const memberships = pgTable(
     primaryKey({ columns: [table.companyId, table.userId] }),
     index("memberships_user_idx").on(table.userId),
     check("memberships_role_check", sql`${table.role} in ('owner', 'study_lead', 'finance_approver', 'viewer')`),
+    /* Other members' rows are read through the company_members function, which avoids a policy that queries its own table. */
     pgPolicy("memberships_read_own", { for: "select", to: authenticatedRole, using: sql`${table.userId} = ${uid}` }),
   ],
 ).enableRLS()
@@ -81,12 +104,12 @@ export const workspaces = pgTable(
   },
   (table) => [
     pgPolicy("workspaces_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
-    pgPolicy("workspaces_insert", { for: "insert", to: authenticatedRole, withCheck: writableCompany(table.companyId) }),
+    pgPolicy("workspaces_insert", { for: "insert", to: authenticatedRole, withCheck: writableCompany(table.companyId, WORKSPACE_WRITERS) }),
     pgPolicy("workspaces_update", {
       for: "update",
       to: authenticatedRole,
-      using: writableCompany(table.companyId),
-      withCheck: writableCompany(table.companyId),
+      using: writableCompany(table.companyId, WORKSPACE_WRITERS),
+      withCheck: writableCompany(table.companyId, WORKSPACE_WRITERS),
     }),
   ],
 ).enableRLS()
@@ -108,14 +131,14 @@ export const studies = pgTable(
   (table) => [
     index("studies_company_idx").on(table.companyId),
     pgPolicy("studies_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
-    pgPolicy("studies_insert", { for: "insert", to: authenticatedRole, withCheck: writableCompany(table.companyId) }),
+    pgPolicy("studies_insert", { for: "insert", to: authenticatedRole, withCheck: writableCompany(table.companyId, STUDY_WRITERS) }),
     pgPolicy("studies_update", {
       for: "update",
       to: authenticatedRole,
-      using: writableCompany(table.companyId),
-      withCheck: writableCompany(table.companyId),
+      using: writableCompany(table.companyId, STUDY_UPDATERS),
+      withCheck: writableCompany(table.companyId, STUDY_UPDATERS),
     }),
-    pgPolicy("studies_delete", { for: "delete", to: authenticatedRole, using: writableCompany(table.companyId) }),
+    pgPolicy("studies_delete", { for: "delete", to: authenticatedRole, using: writableCompany(table.companyId, STUDY_WRITERS) }),
   ],
 ).enableRLS()
 
@@ -136,3 +159,79 @@ export const assistantUsage = pgTable(
   },
   (table) => [primaryKey({ columns: [table.companyId, table.actor] })],
 ).enableRLS()
+
+/**
+ * An invitation to join a company with a role. The link carries a random token; only its SHA-256 hash is stored.
+ * Owners create, list and cancel invitations. Accepting goes through the accept_invitation function,
+ * which checks the signed-in email matches.
+ */
+export const invitations = pgTable(
+  "invitations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by"),
+    invitedByEmail: text("invited_by_email"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("invitations_company_idx").on(table.companyId),
+    check("invitations_role_check", sql`${table.role} in ('owner', 'study_lead', 'finance_approver', 'viewer')`),
+    check("invitations_email_lower", sql`${table.email} = lower(${table.email})`),
+    pgPolicy("invitations_owner_read", { for: "select", to: authenticatedRole, using: writableCompany(table.companyId, OWNERS) }),
+    pgPolicy("invitations_owner_insert", {
+      for: "insert",
+      to: authenticatedRole,
+      withCheck: sql`${writableCompany(table.companyId, OWNERS)} and ${table.invitedBy} = ${uid} and ${table.acceptedAt} is null`,
+    }),
+    pgPolicy("invitations_owner_update", {
+      for: "update",
+      to: authenticatedRole,
+      using: writableCompany(table.companyId, OWNERS),
+      withCheck: writableCompany(table.companyId, OWNERS),
+    }),
+  ],
+).enableRLS()
+
+/**
+ * Who did what, when. Append-only: rows are written only by the record_audit and record_sign_in functions
+ * (or the admin connection), and nobody can change or delete them except by deleting the whole company.
+ * Owners read their company's rows.
+ */
+export const auditLog = pgTable(
+  "audit_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    actorId: uuid("actor_id"),
+    actorEmail: text("actor_email"),
+    action: text("action").notNull(),
+    target: text("target"),
+    detail: jsonb("detail").notNull().default(sql`'{}'::jsonb`),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("audit_log_company_at_idx").on(table.companyId, table.at),
+    pgPolicy("audit_log_owner_read", { for: "select", to: authenticatedRole, using: writableCompany(table.companyId, OWNERS) }),
+  ],
+).enableRLS()
+
+/** A record that a company and all its data were deleted, kept after the company is gone. No policies: admin only. */
+export const deletedCompanies = pgTable("deleted_companies", {
+  companyId: uuid("company_id").primaryKey(),
+  name: text("name").notNull(),
+  deletedBy: uuid("deleted_by"),
+  deletedByEmail: text("deleted_by_email"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
+}).enableRLS()

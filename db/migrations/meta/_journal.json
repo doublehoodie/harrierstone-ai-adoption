@@ -15,6 +15,20 @@
       "when": 1797381592431,
       "tag": "0001_grants_and_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797385950317,
+      "tag": "0002_roles_invitations_audit",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797385950742,
+      "tag": "0003_auth_functions",
+      "breakpoints": true
     }
   ]
 }

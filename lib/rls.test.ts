@@ -4,10 +4,24 @@ import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { migrate } from "drizzle-orm/pglite/migrator"
 import { sql } from "drizzle-orm"
-import { memberships, studies, workspaces } from "../db/schema"
+import { auditLog, companies, deletedCompanies, invitations, memberships, studies, workspaces } from "../db/schema"
 import {
   SAMPLE_COMPANY_ID,
+  acceptInvitation,
   addAssistantTokens,
+  companyMembers,
+  createInvitation,
+  databaseMessage,
+  deleteCompany,
+  invitationPreview,
+  openInvitations,
+  readAudit,
+  recordAudit,
+  recordSignIn,
+  removeMember,
+  renameCompany,
+  revokeInvitation,
+  setMemberRole,
   assistantTokens,
   calendarWorkspace,
   createCompany,
@@ -41,6 +55,7 @@ const SUPABASE_SHIM = `
       (current_setting('request.jwt.claims', true)::jsonb ->> 'sub')
     ), '')::uuid
   $$;
+  create table auth.users (id uuid primary key, email text, last_sign_in_at timestamptz);
   grant usage on schema auth to anon, authenticated;
   grant execute on function auth.uid() to anon, authenticated;
 `
@@ -48,6 +63,17 @@ const SUPABASE_SHIM = `
 const USER_A = "11111111-1111-4111-8111-111111111111"
 const USER_B = "22222222-2222-4222-8222-222222222222"
 const STRANGER = "33333333-3333-4333-8333-333333333333"
+const LEAD = "44444444-4444-4444-8444-444444444444"
+const FINANCE = "55555555-5555-4555-8555-555555555555"
+const VIEWER = "66666666-6666-4666-8666-666666666666"
+const EMAIL: Record<string, string> = {
+  [USER_A]: "a@one.test",
+  [USER_B]: "b@two.test",
+  [STRANGER]: "stranger@nowhere.test",
+  [LEAD]: "lead@one.test",
+  [FINANCE]: "finance@one.test",
+  [VIEWER]: "viewer@one.test",
+}
 
 function study(id: string, name: string): Study {
   const base = blankStudy({ company: "Test", name, functionId: "engineering", investmentKind: "seats", tool: "Cursor", population: "Everyone", owner: "Owner" })
@@ -62,6 +88,7 @@ let companyB = ""
 before(async () => {
   client = new PGlite()
   await client.exec(SUPABASE_SHIM)
+  for (const [id, email] of Object.entries(EMAIL)) await client.query("insert into auth.users (id, email) values ($1, $2)", [id, email])
   db = drizzle(client) as unknown as Db
   await migrate(drizzle(client), { migrationsFolder: "db/migrations" })
   const sampleWorkspace = { ...defaultWorkspace(), company: "Sample company", sample: true }
@@ -70,7 +97,20 @@ before(async () => {
   companyB = await createCompany(db, { name: "Company B", ownerUserId: USER_B, workspace: { ...defaultWorkspace(), company: "Company B" } })
   await runAs(db, { userId: USER_A }, (tx) => writeStudy(tx, companyA, study("a-study", "A's study")))
   await runAs(db, { userId: USER_B }, (tx) => writeStudy(tx, companyB, study("b-study", "B's study")))
+  await db.insert(memberships).values([
+    { companyId: companyA, userId: LEAD, role: "study_lead" },
+    { companyId: companyA, userId: FINANCE, role: "finance_approver" },
+    { companyId: companyA, userId: VIEWER, role: "viewer" },
+  ])
 })
+
+function hash(label: string): string {
+  return label.padEnd(64, "0")
+}
+
+async function invite(by: string, companyId: string, email: string, role: "owner" | "study_lead" | "finance_approver" | "viewer", label: string, expiresAt = new Date(Date.now() + 86400000)) {
+  return runAs(db, { userId: by }, (tx) => createInvitation(tx, { companyId, email, role, tokenHash: hash(label), invitedBy: by, invitedByEmail: EMAIL[by], expiresAt }))
+}
 
 after(async () => {
   await client.close()
@@ -196,5 +236,160 @@ describe("guarded functions", () => {
     await assert.rejects(runAs(db, { userId: USER_B }, (tx) => addAssistantTokens(tx, companyA, "company", 10)))
     assert.equal(await runAs(db, { userId: USER_B }, (tx) => assistantTokens(tx, companyA, "company")), 0)
     assert.equal(await runAs(db, { userId: USER_A }, (tx) => addAssistantTokens(tx, companyA, "company", 10)), 10)
+  })
+})
+
+describe("roles", () => {
+  it("study leads write studies; finance approvers update them but cannot add or delete; viewers write nothing", async () => {
+    await runAs(db, { userId: LEAD }, (tx) => writeStudy(tx, companyA, study("lead-study", "Lead's study")))
+    const current = await runAs(db, { userId: FINANCE }, (tx) => readStudy(tx, companyA, "lead-study"))
+    assert.ok(current)
+    await runAs(db, { userId: FINANCE }, (tx) => writeStudy(tx, companyA, { ...current, name: "Rate approved" }))
+    await assert.rejects(runAs(db, { userId: FINANCE }, (tx) => writeStudy(tx, companyA, study("finance-study", "No"))))
+    await runAs(db, { userId: FINANCE }, (tx) => deleteStudyRow(tx, companyA, "lead-study"))
+    await assert.rejects(runAs(db, { userId: VIEWER }, (tx) => writeStudy(tx, companyA, study("viewer-study", "No"))))
+    await runAs(db, { userId: VIEWER }, async (tx) => {
+      await tx.update(studies).set({ name: "Viewer edit" }).where(sql`${studies.id} = 'lead-study'`)
+      await deleteStudyRow(tx, companyA, "lead-study")
+    })
+    const after = await runAs(db, { userId: VIEWER }, (tx) => readStudy(tx, companyA, "lead-study"))
+    assert.equal(after?.name, "Rate approved")
+    await runAs(db, { userId: LEAD }, (tx) => deleteStudyRow(tx, companyA, "lead-study"))
+    assert.equal(await runAs(db, { userId: LEAD }, (tx) => readStudy(tx, companyA, "lead-study")), null)
+  })
+
+  it("owners, study leads and finance approvers save the workspace; viewers cannot", async () => {
+    for (const user of [LEAD, FINANCE]) {
+      await runAs(db, { userId: user }, (tx) => writeWorkspace(tx, companyA, { ...defaultWorkspace(), company: "Company A" }))
+    }
+    await assert.rejects(runAs(db, { userId: VIEWER }, (tx) => writeWorkspace(tx, companyA, { ...defaultWorkspace(), company: "Viewer" })))
+  })
+
+  it("only owners rename the company, and nobody can make it a sample", async () => {
+    await runAs(db, { userId: LEAD }, (tx) => renameCompany(tx, companyA, "Lead's name"))
+    await runAs(db, { userId: USER_A }, (tx) => renameCompany(tx, companyA, "Company A Inc"))
+    const [row] = await db.select({ name: companies.name }).from(companies).where(sql`${companies.id} = ${companyA}`)
+    assert.equal(row.name, "Company A Inc")
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.update(companies).set({ isSample: true }).where(sql`${companies.id} = ${companyA}`)))
+  })
+
+  it("every member sees who is in their company; outsiders see nobody", async () => {
+    const seen = await runAs(db, { userId: VIEWER }, (tx) => companyMembers(tx, companyA))
+    assert.deepEqual(seen.map((member) => `${member.email}:${member.role}`).sort(), [
+      "a@one.test:owner",
+      "finance@one.test:finance_approver",
+      "lead@one.test:study_lead",
+      "viewer@one.test:viewer",
+    ])
+    assert.deepEqual(await runAs(db, { userId: USER_B }, (tx) => companyMembers(tx, companyA)), [])
+  })
+
+  it("only owners change roles or remove people", async () => {
+    await assert.rejects(runAs(db, { userId: LEAD }, (tx) => setMemberRole(tx, companyA, VIEWER, "owner")))
+    await assert.rejects(runAs(db, { userId: LEAD }, (tx) => removeMember(tx, companyA, VIEWER)))
+    await assert.rejects(runAs(db, { userId: USER_B }, (tx) => setMemberRole(tx, companyA, VIEWER, "owner")))
+  })
+
+  it("has no cap on owners, and always keeps at least one", async () => {
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => setMemberRole(tx, companyA, USER_A, "viewer")), (error) => databaseMessage(error) === "A company needs at least one owner.")
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => removeMember(tx, companyA, USER_A)))
+    for (const user of [LEAD, FINANCE, VIEWER]) await runAs(db, { userId: USER_A }, (tx) => setMemberRole(tx, companyA, user, "owner"))
+    const owners = (await runAs(db, { userId: USER_A }, (tx) => companyMembers(tx, companyA))).filter((member) => member.role === "owner")
+    assert.equal(owners.length, 4)
+    await runAs(db, { userId: USER_A }, (tx) => setMemberRole(tx, companyA, USER_A, "viewer"))
+    await runAs(db, { userId: LEAD }, (tx) => setMemberRole(tx, companyA, USER_A, "owner"))
+    await runAs(db, { userId: USER_A }, async (tx) => {
+      await setMemberRole(tx, companyA, LEAD, "study_lead")
+      await setMemberRole(tx, companyA, FINANCE, "finance_approver")
+      await setMemberRole(tx, companyA, VIEWER, "viewer")
+    })
+    const log = await runAs(db, { userId: USER_A }, (tx) => readAudit(tx, companyA))
+    assert.ok(log.some((entry) => entry.action === "member.role_changed" && entry.target === "lead@one.test" && entry.detail.to === "owner"))
+  })
+})
+
+describe("invitations", () => {
+  it("only owners send and see invitations", async () => {
+    await invite(USER_A, companyA, "New@One.test", "viewer", "a1")
+    await assert.rejects(invite(LEAD, companyA, "x@one.test", "viewer", "a2"))
+    await assert.rejects(invite(USER_B, companyA, "x@one.test", "viewer", "a3"))
+    const open = await runAs(db, { userId: USER_A }, (tx) => openInvitations(tx, companyA))
+    assert.deepEqual(open.map((item) => `${item.email}:${item.role}`), ["new@one.test:viewer"])
+    assert.deepEqual(await runAs(db, { userId: LEAD }, (tx) => openInvitations(tx, companyA)), [])
+  })
+
+  it("joins the company with the invited role when the email matches, once", async () => {
+    await invite(USER_A, companyA, "stranger@nowhere.test", "finance_approver", "b1")
+    await assert.rejects(runAs(db, { userId: USER_B }, (tx) => acceptInvitation(tx, hash("b1"))), (error) => databaseMessage(error) === "This invitation was sent to a different email address.")
+    const joined = await runAs(db, { userId: STRANGER }, (tx) => acceptInvitation(tx, hash("b1")))
+    assert.equal(joined, companyA)
+    const mine = await runAs(db, { userId: STRANGER }, (tx) => memberCompanies(tx))
+    assert.deepEqual(mine.map((row) => `${row.name}:${row.role}`), ["Company A Inc:finance_approver"])
+    assert.equal(await runAs(db, { userId: STRANGER }, (tx) => acceptInvitation(tx, hash("b1"))), companyA)
+    await runAs(db, { userId: USER_A }, (tx) => removeMember(tx, companyA, STRANGER))
+    assert.deepEqual(await runAs(db, { userId: STRANGER }, (tx) => memberCompanies(tx)), [])
+  })
+
+  it("refuses expired, cancelled and unknown invitations, and visitors", async () => {
+    await invite(USER_A, companyA, "stranger@nowhere.test", "viewer", "c1", new Date(Date.now() - 1000))
+    await assert.rejects(runAs(db, { userId: STRANGER }, (tx) => acceptInvitation(tx, hash("c1"))))
+    const id = (await invite(USER_A, companyA, "stranger@nowhere.test", "viewer", "c2"))
+    assert.ok(await runAs(db, { userId: USER_A }, (tx) => revokeInvitation(tx, companyA, id)))
+    await assert.rejects(runAs(db, { userId: STRANGER }, (tx) => acceptInvitation(tx, hash("c2"))))
+    await assert.rejects(runAs(db, { userId: STRANGER }, (tx) => acceptInvitation(tx, hash("nope"))))
+    await assert.rejects(runAs(db, { userId: null }, (tx) => acceptInvitation(tx, hash("a1"))))
+  })
+
+  it("shows what a link is for, to anyone holding it", async () => {
+    const preview = await runAs(db, { userId: null }, (tx) => invitationPreview(tx, hash("a1")))
+    assert.deepEqual(preview, { companyName: "Company A Inc", role: "viewer", email: "new@one.test", state: "open" })
+    assert.equal((await runAs(db, { userId: null }, (tx) => invitationPreview(tx, hash("b1"))))?.state, "accepted")
+    assert.equal(await runAs(db, { userId: null }, (tx) => invitationPreview(tx, hash("missing"))), null)
+  })
+
+  it("an owner cannot change who an invitation is for", async () => {
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.update(invitations).set({ email: "else@one.test" }).where(sql`${invitations.tokenHash} = ${hash("a1")}`)))
+  })
+})
+
+describe("audit log", () => {
+  it("members append entries as themselves; owners read them; nobody edits or deletes them", async () => {
+    await runAs(db, { userId: LEAD }, (tx) => recordAudit(tx, companyA, "design.locked", "Lead's study", { weeks: 8 }))
+    await assert.rejects(runAs(db, { userId: USER_B }, (tx) => recordAudit(tx, companyA, "design.locked", "x")))
+    await assert.rejects(runAs(db, { userId: LEAD }, (tx) => recordAudit(tx, companyA, "Not An Action", "x")))
+    await runAs(db, { userId: LEAD }, (tx) => recordSignIn(tx, "email"))
+    const log = await runAs(db, { userId: USER_A }, (tx) => readAudit(tx, companyA))
+    const locked = log.find((entry) => entry.action === "design.locked")
+    assert.equal(locked?.actorEmail, "lead@one.test")
+    assert.ok(log.some((entry) => entry.action === "auth.sign_in" && entry.actorEmail === "lead@one.test"))
+    assert.deepEqual(await runAs(db, { userId: LEAD }, (tx) => readAudit(tx, companyA)), [])
+    assert.deepEqual(await runAs(db, { userId: USER_B }, (tx) => readAudit(tx, companyA)), [])
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.update(auditLog).set({ action: "x.y" })))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.delete(auditLog)))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.insert(auditLog).values({ companyId: companyA, action: "fake.entry" })))
+  })
+})
+
+describe("deleting a company", () => {
+  it("needs an owner and the exact name, removes everything, and keeps a record", async () => {
+    const doomed = await createCompany(db, { name: "Doomed Co", ownerUserId: USER_B, workspace: { ...defaultWorkspace(), company: "Doomed Co" } })
+    await db.insert(memberships).values({ companyId: doomed, userId: LEAD, role: "viewer" })
+    await runAs(db, { userId: USER_B }, async (tx) => {
+      await writeStudy(tx, doomed, study("doomed-study", "Doomed"))
+      await recordAudit(tx, doomed, "export.company", "Doomed Co")
+    })
+    await invite(USER_B, doomed, "someone@doomed.test", "viewer", "d1")
+    await assert.rejects(runAs(db, { userId: LEAD }, (tx) => deleteCompany(tx, doomed, "Doomed Co")))
+    await assert.rejects(runAs(db, { userId: USER_B }, (tx) => deleteCompany(tx, doomed, "Doomed")))
+    await assert.rejects(runAs(db, { userId: USER_B }, (tx) => deleteCompany(tx, SAMPLE_COMPANY_ID, "Sample company")))
+    await runAs(db, { userId: USER_B }, (tx) => deleteCompany(tx, doomed, " Doomed Co "))
+    for (const table of [studies, workspaces, invitations, auditLog, memberships]) {
+      const rows = await db.select().from(table).where(sql`${table.companyId} = ${doomed}`)
+      assert.equal(rows.length, 0)
+    }
+    const [record] = await db.select().from(deletedCompanies).where(sql`${deletedCompanies.companyId} = ${doomed}`)
+    assert.equal(record.name, "Doomed Co")
+    assert.equal(record.deletedByEmail, "b@two.test")
+    assert.ok(await runAs(db, { userId: USER_B }, (tx) => readStudy(tx, companyB, "b-study")))
   })
 })

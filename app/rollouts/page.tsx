@@ -15,7 +15,7 @@ import { shortDate, todayInZone } from "@/lib/dates"
 import { cancelBy, nextRenewal, upcomingRenewals } from "@/lib/renewals"
 import { statusLabel as studyStatusLabel, studyStatus } from "@/lib/status"
 import { formatMoney, formatPct } from "@/lib/format"
-import { getStudy, getWorkspace, listStudies } from "@/lib/store"
+import { getStudy, getWorkspace, listStudies, shows } from "@/lib/store"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Study } from "@/lib/types"
 import { investmentTeamIds, type PortfolioInvestment, type Workspace } from "@/lib/workspace"
@@ -27,7 +27,7 @@ export default async function PortfolioPage({
 }) {
   const { filter: rawFilter, investment: requested, add, edit } = await searchParams
   const filter = parseFilter(rawFilter)
-  const [workspace, studies] = await Promise.all([getWorkspace(), listStudies()])
+  const [workspace, studies, canStudy, canTool] = await Promise.all([getWorkspace(), listStudies(), shows("study.edit"), shows("tool.edit")])
   const today = todayInZone(workspace.timeZone)
   const studyById = new Map(studies.map((study) => [study.id, study]))
   const activeInvestments = workspace.investments.filter((investment) => !investment.archived)
@@ -63,9 +63,11 @@ export default async function PortfolioPage({
             <Link href="/baseline" className="btn btn-ghost btn-icon" aria-label="Baseline streams" title="Baseline streams">
               <Icon name="status" size={16} />
             </Link>
-            <Link href="/studies/new" className="btn btn-ghost">
-              New study
-            </Link>
+            {canStudy && (
+              <Link href="/studies/new" className="btn btn-ghost">
+                New study
+              </Link>
+            )}
           </div>
         </div>
 
@@ -74,14 +76,16 @@ export default async function PortfolioPage({
             <Link href="/renewals" className="kicker">
               Renewal calendar
             </Link>
-            <Link
-              href={portfolioHref(filter, selected?.investment.id, { add: "1" })}
-              className="renewal-calendar-add"
-              aria-label="Add tool"
-              title="Add tool"
-            >
-              <Icon name="plus" size={14} />
-            </Link>
+            {canTool && (
+              <Link
+                href={portfolioHref(filter, selected?.investment.id, { add: "1" })}
+                className="renewal-calendar-add"
+                aria-label="Add tool"
+                title="Add tool"
+              >
+                <Icon name="plus" size={14} />
+              </Link>
+            )}
           </div>
           {timeline.length > 0 && (
             <RenewalRail
@@ -145,8 +149,8 @@ export default async function PortfolioPage({
           </div>
         </div>
       </div>
-      {add === "1" && <ToolForm renewalDate={today} returnTo={closeHref} closeHref={closeHref} />}
-      {editing && <ToolForm investment={editing} renewalDate={editing.renewalDate} returnTo={closeHref} closeHref={closeHref} />}
+      {canTool && add === "1" && <ToolForm renewalDate={today} returnTo={closeHref} closeHref={closeHref} />}
+      {canTool && editing && <ToolForm investment={editing} renewalDate={editing.renewalDate} returnTo={closeHref} closeHref={closeHref} />}
     </div>
   )
 }

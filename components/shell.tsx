@@ -1,16 +1,34 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
-import { useEffect, useRef, useState } from "react"
-import { signOut } from "@/app/access/actions"
+import { usePathname, useRouter } from "next/navigation"
+import { useEffect, useRef, useState, useTransition } from "react"
+import { switchCompany, viewSampleData } from "@/app/actions"
+import { signOut } from "@/app/auth/actions"
 import { Icon } from "@/components/icon"
-import type { Session } from "@/lib/access-token"
+import { ROLE_LABEL } from "@/lib/permissions"
+import type { Role } from "@/lib/repo"
 
-export function Shell({ company, sample, session }: { company: string; sample: boolean; session: Session | null }) {
+export type ShellViewer = { kind: "member"; email: string; admin: boolean } | { kind: "guest"; name: string | null } | null
+
+export function Shell({
+  company,
+  sample,
+  viewer,
+  companies,
+  companyId,
+  role,
+}: {
+  company: string
+  sample: boolean
+  viewer: ShellViewer
+  companies: { id: string; name: string }[]
+  companyId: string
+  role: Role | null
+}) {
   const path = usePathname()
   const marketing = path === "/" || path.startsWith("/research") || path.startsWith("/contact")
-  const gate = path === "/access"
+  const gate = path === "/access" || path === "/signin" || path.startsWith("/invite/")
   if (path === "/" || gate) return null
 
   return (
@@ -20,20 +38,23 @@ export function Shell({ company, sample, session }: { company: string; sample: b
           <Link href="/" className="wordmark" aria-label="HarrierStone">
             <img src="/harrierstone-logo.png" alt="" className="logo" />
           </Link>
-          {!marketing && (
-            <span className="shell-company">
-              {company}
-              {sample && <span className="pill">Sample data</span>}
-              {session?.role === "guest" && session.name && <span className="pill">{session.name}</span>}
-            </span>
-          )}
+          {!marketing &&
+            (viewer?.kind === "member" ? (
+              <CompanySwitcher company={company} sample={sample} companies={companies} companyId={companyId} role={role} />
+            ) : (
+              <span className="shell-company">
+                {company}
+                {sample && <span className="pill">Sample data</span>}
+                {viewer?.kind === "guest" && viewer.name && <span className="pill">{viewer.name}</span>}
+              </span>
+            ))}
         </div>
         {marketing ? null : (
           <nav className="flex items-center gap-5 text-sm" aria-label="Product">
             <Link href="/rollouts" className="text-muted hover:text-ink">
               Portfolio
             </Link>
-            <AccountMenu session={session} />
+            <AccountMenu viewer={viewer} />
           </nav>
         )}
       </div>
@@ -41,11 +62,10 @@ export function Shell({ company, sample, session }: { company: string; sample: b
   )
 }
 
-function AccountMenu({ session }: { session: Session | null }) {
+function useMenu() {
   const path = usePathname()
   const root = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
-  const signedIn = session != null
 
   useEffect(() => {
     setOpen(false)
@@ -66,6 +86,72 @@ function AccountMenu({ session }: { session: Session | null }) {
       document.removeEventListener("keydown", onKey)
     }
   }, [open])
+
+  return { root, open, setOpen }
+}
+
+/** The company in view, and a menu to move between the member's companies and the Sample company. */
+function CompanySwitcher({
+  company,
+  sample,
+  companies,
+  companyId,
+  role,
+}: {
+  company: string
+  sample: boolean
+  companies: { id: string; name: string }[]
+  companyId: string
+  role: Role | null
+}) {
+  const router = useRouter()
+  const { root, open, setOpen } = useMenu()
+  const [pending, start] = useTransition()
+
+  function go(work: () => Promise<{ ok: boolean }>) {
+    setOpen(false)
+    start(async () => {
+      const result = await work()
+      if (result.ok) {
+        router.push("/rollouts")
+        router.refresh()
+      }
+    })
+  }
+
+  return (
+    <div className="account-menu" ref={root}>
+      <button type="button" className="shell-company shell-company-button" aria-haspopup="menu" aria-expanded={open} disabled={pending} onClick={() => setOpen((value) => !value)}>
+        {company}
+        {sample && <span className="pill">Sample data</span>}
+        <Icon name="chevron-down" size={14} />
+      </button>
+      {open && (
+        <div className="account-menu-panel account-menu-left" role="menu">
+          {role && !sample && <span className="account-menu-note">Your role: {ROLE_LABEL[role]}</span>}
+          {companies.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={!sample && item.id === companyId}
+              onClick={() => go(() => switchCompany(item.id))}
+            >
+              {item.name}
+            </button>
+          ))}
+          <button type="button" role="menuitemradio" aria-checked={sample} onClick={() => go(() => viewSampleData(true))}>
+            Sample company
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AccountMenu({ viewer }: { viewer: ShellViewer }) {
+  const { root, open, setOpen } = useMenu()
+  const signedIn = viewer != null
 
   if (!signedIn) {
     return (
@@ -92,9 +178,10 @@ function AccountMenu({ session }: { session: Session | null }) {
           <Link href="/settings" role="menuitem" onClick={() => setOpen(false)}>
             Settings
           </Link>
-          {session.role === "founder" && (
-            <Link href="/access/invites" role="menuitem" onClick={() => setOpen(false)}>
-              Invites
+          {viewer.kind === "member" && <span className="account-menu-note">{viewer.email}</span>}
+          {viewer.kind === "member" && viewer.admin && (
+            <Link href="/admin" role="menuitem" onClick={() => setOpen(false)}>
+              Admin
             </Link>
           )}
           <form action={signOut}>

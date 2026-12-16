@@ -5,7 +5,7 @@ import { RenewalMonthBar } from "@/components/renewal-month-bar"
 import { ToolForm } from "@/components/tool-form"
 import { monthKey, monthTitle, monthWeeks, parseMonth, shortDate, todayInZone } from "@/lib/dates"
 import { calendarMarks, nextRenewal } from "@/lib/renewals"
-import { getWorkspace, listStudies } from "@/lib/store"
+import { getWorkspace, listStudies, shows } from "@/lib/store"
 import type { PortfolioInvestment } from "@/lib/workspace"
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
@@ -16,7 +16,7 @@ export default async function RenewalsPage({
   searchParams: Promise<{ month?: string; add?: string; edit?: string; event?: string; on?: string }>
 }) {
   const params = await searchParams
-  const workspace = await getWorkspace()
+  const [workspace, canTool, canStudy] = await Promise.all([getWorkspace(), shows("tool.edit"), shows("study.edit")])
   const today = todayInZone(workspace.timeZone)
   const investments = workspace.investments.filter((investment) => !investment.archived)
   const parsed = parseMonth(params.month) ?? openingMonth(investments, today)
@@ -56,9 +56,11 @@ export default async function RenewalsPage({
             <Link href="/rollouts" className="btn btn-ghost">
               Back to Portfolio
             </Link>
-            <Link href={hrefFor(key, { add: "1" })} className="btn">
-              Add tool
-            </Link>
+            {canTool && (
+              <Link href={hrefFor(key, { add: "1" })} className="btn">
+                Add tool
+              </Link>
+            )}
           </div>
         </div>
 
@@ -68,9 +70,11 @@ export default async function RenewalsPage({
           {investments.length === 0 ? (
             <div className="stack">
               <p className="text-sm text-muted">No renewals yet.</p>
-              <Link className="btn" href={hrefFor(key, { add: "1" })}>
-                Add tool
-              </Link>
+              {canTool && (
+                <Link className="btn" href={hrefFor(key, { add: "1" })}>
+                  Add tool
+                </Link>
+              )}
             </div>
           ) : (
             <>
@@ -129,21 +133,22 @@ export default async function RenewalsPage({
           )}
         </div>
       </div>
-      {adding && (
+      {canTool && adding && (
         <ToolForm
           renewalDate={/^\d{4}-\d{2}-\d{2}$/.test(params.add ?? "") ? params.add! : today}
           returnTo={closeHref}
           closeHref={closeHref}
         />
       )}
-      {editing && <ToolForm investment={editing} renewalDate={editing.renewalDate} returnTo={closeHref} closeHref={closeHref} />}
+      {canTool && editing && <ToolForm investment={editing} renewalDate={editing.renewalDate} returnTo={closeHref} closeHref={closeHref} />}
       {eventTool && eventDate && (
         <RenewalEventPanel
           investment={eventTool}
           renewalDate={eventDate}
           studies={linked}
           closeHref={closeHref}
-          editHref={hrefFor(key, { edit: eventTool.id })}
+          editHref={canTool ? hrefFor(key, { edit: eventTool.id }) : null}
+          canStartStudy={canStudy}
         />
       )}
     </div>
