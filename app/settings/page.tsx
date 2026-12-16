@@ -32,8 +32,34 @@ function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
 }
 
-/** "study.deleted" reads as "Study deleted". */
+const ACTION_LABEL: Record<string, string> = {
+  "auth.sign_in": "Signed in",
+  "invite.sent": "Invited",
+  "invite.cancelled": "Cancelled an invitation",
+  "invite.accepted": "Joined",
+  "member.role_changed": "Changed a role",
+  "member.removed": "Removed a person",
+  "connection.connected": "Connected",
+  "connection.disconnected": "Disconnected",
+  "connection.connected_all": "Connected every source",
+  "connection.disconnected_all": "Disconnected every source",
+  "company.settings_changed": "Changed settings",
+  "company.exported": "Exported company data",
+  "calendar_feed.created": "Made the calendar feed link",
+  "design.locked": "Locked and went live",
+  "rate.approved": "Approved a value rate",
+  "decision.recorded": "Recorded a decision",
+  "study.ended_early": "Ended a study early",
+  "study.deleted": "Deleted a study",
+  "study.exported": "Downloaded a study",
+  "tool.removed": "Removed a tool",
+  "tool.renewals_stopped": "Stopped renewals",
+  "tool.renewals_resumed": "Resumed renewals",
+}
+
+/** A plain name for each action; an unlisted one, like "study.deleted", reads as "Study deleted". */
 function actionLabel(action: string): string {
+  if (ACTION_LABEL[action]) return ACTION_LABEL[action]
   const text = action.replace(/[._]/g, " ")
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
