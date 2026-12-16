@@ -4,6 +4,7 @@
  * the caller is checked as staff. They return counts, dates and account details, never study
  * content, tool names, results or team data: staff see how a client uses HarrierStone, not what is in it.
  */
+import { storedConnections } from "./connector/overlay"
 import { and, eq, sql } from "drizzle-orm"
 import { auditLog, companies, companyAccounts, deletedCompanies, invitations, PLANS, type Plan, type Role } from "../db/schema"
 import { rolloutFinished } from "./progress"
@@ -119,7 +120,7 @@ const CONTENT_ACTIONS = /^(study|tool|rate|decision|design|connection|calendar_f
 
 async function load(db: Db, only: string | null, today: string, cap = 0): Promise<CompanySummary[]> {
   const where = only ? sql`and c.id = ${only}::uuid` : sql``
-  const [companyRows, memberRows, inviteRows, studyRows, workspaceRows, tokenRows, activityRows] = await Promise.all([
+  const [companyRows, memberRows, inviteRows, studyRows, workspaceRows, tokenRows, activityRows, liveRows] = await Promise.all([
     db.execute(sql`
       select c.id, c.name, c.created_at, c.access_paused_at, a.plan, a.contract_start, a.contract_end, a.annual_value,
         a.invoice_ref, a.notes, a.updated_at, a.updated_by_email
@@ -146,6 +147,9 @@ async function load(db: Db, only: string | null, today: string, cap = 0): Promis
     db.execute(sql`
       select l.company_id, max(l.at) as last_at from public.audit_log l join public.companies c on c.id = l.company_id
       where not c.is_sample ${where} group by l.company_id`),
+    db.execute(sql`
+      select k.company_id, count(*)::int as live from public.connections k join public.companies c on c.id = k.company_id
+      where not c.is_sample and k.disconnected_at is null ${where} group by k.company_id`),
   ])
 
   const now = Date.now()
@@ -195,7 +199,10 @@ async function load(db: Db, only: string | null, today: string, cap = 0): Promis
       tools: tools.length,
       toolSpendAnnual: tools.reduce((total, tool) => total + (tool.billing ? annualCost(tool.billing, tool.seats) : tool.costAnnual || 0), 0),
       nextRenewal: upcomingRenewals(tools, today)[0]?.date ?? null,
-      connections: Object.values(workspace.connections).filter((connection) => connection?.connected).length,
+      // Live connections from their table, plus contracts kept in the workspace. The old demo flags don't count.
+      connections:
+        Number(allRows<{ company_id: string; live: number }>(liveRows).find((item) => item.company_id === id)?.live ?? 0) +
+        Object.entries(storedConnections(workspace.connections)).filter(([, connection]) => connection?.connected).length,
       assistantTokens: tokens,
       assistantCap: cap,
       flags: [],

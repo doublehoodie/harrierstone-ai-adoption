@@ -9,6 +9,8 @@ import { getStudy, getWorkspace, isReadOnlySample, shows } from "@/lib/store"
 import { listTemplates } from "@/lib/templates"
 import type { Arm, Study } from "@/lib/types"
 
+export const maxDuration = 60
+
 export default async function CanvasPage({
   params,
   searchParams,

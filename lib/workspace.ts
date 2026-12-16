@@ -22,7 +22,17 @@ export interface WarehouseLink {
   table: string
 }
 
+/** A live connection's sync health, for the canvas and settings. Absent on files, contracts and the Sample company. */
+export interface ConnectionHealth {
+  status: "active" | "failing"
+  lastSyncedAt: string | null
+  lastAttemptAt: string | null
+  lastError: string | null
+}
+
 export interface Connection {
+  /** Set on live connections only. */
+  health?: ConnectionHealth
   connected: boolean
   connectedAt: string | null
   address: string | null

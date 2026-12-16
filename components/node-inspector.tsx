@@ -27,6 +27,8 @@ import { Status, UploadButton, useRunner } from "@/components/use-runner"
 import { useCan, useGuest } from "@/components/viewer"
 import { CONDITION_ITEMS, conditionQuestion, layerLabel } from "@/lib/chain"
 import { sourceAdapter } from "@/lib/connectors"
+import { usableSource } from "@/lib/connector/overlay"
+import { liveAdapter } from "@/lib/connector/registry"
 import { approvalLabel, costLineAnnual, costLineSource, rateSuggestions, totalAnnual, weeklyFromAnnual } from "@/lib/cost-value"
 import { addDays, isPre, shortDate } from "@/lib/dates"
 import { formatMoney, formatValue } from "@/lib/format"
@@ -975,8 +977,10 @@ function SourceBlock({
       </section>
     )
   }
-  const options = sourceChoices(node.kind)
+  // A client company sees only sources that deliver data now; the Sample company shows the whole catalog.
+  const options = sourceChoices(node.kind).filter((choice) => study.demo || usableSource(choice.id))
   const savedValue = sourceValue(node.source)
+  const health = node.source?.connectionId ? connections[node.source.adapterId]?.health : undefined
   const [draft, setDraft] = useState<string | null>(null)
   const [pendingId, setPendingId] = useState<string | null>(null)
   const openedPreset = useRef(false)
@@ -1024,6 +1028,18 @@ function SourceBlock({
         </select>
         {saved && <Saved />}
       </label>
+      {health && (
+        <p className="text-sm">
+          <span className="status">
+            <span className={health.lastError ? "status-dot warn" : "status-dot good"} aria-hidden />
+            {health.lastError
+              ? `Sync failed${health.lastAttemptAt ? ` ${shortDate(health.lastAttemptAt)}` : ""}. ${health.lastError}`
+              : health.lastSyncedAt
+                ? `Synced ${shortDate(health.lastSyncedAt)}`
+                : "Waiting for the first sync"}
+          </span>
+        </p>
+      )}
       <SourceUpload study={study} node={node} pending={pending} run={run} />
       {node.source?.alsoAdapterId && (
         <p className="text-sm">
@@ -1300,6 +1316,10 @@ function ConnectDialog({
   const [warehouseTable, setWarehouseTable] = useState("")
   const [adminName, setAdminName] = useState("")
   const [adminEmail, setAdminEmail] = useState("")
+  const [link, setLink] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [dialogError, setDialogError] = useState<string | null>(null)
+  const live = liveAdapter(adapterId)
   function submit() {
     run(async () => {
       const result = await connectNodeSource(studyId, nodeId, adapterId, {
@@ -1313,6 +1333,7 @@ function ConnectDialog({
         warehouseRole,
         warehouseTable,
       })
+      setDialogError(result.ok ? null : result.error)
       if (result.ok) onClose()
       return result
     })
@@ -1332,6 +1353,11 @@ function ConnectDialog({
         <h2 id="connect-title" className="font-semibold">
           Connect {sourceOptionLabel(adapterId)}
         </h2>
+        {dialogError && (
+          <p className="form-error" role="alert">
+            {dialogError}
+          </p>
+        )}
         {method === "sign-in" && (
           <>
             <p className="text-sm">
@@ -1344,7 +1370,22 @@ function ConnectDialog({
         )}
         {method === "admin-key" && (
           <>
-            <p className="text-sm">{source?.keyHint?.startsWith("Connect your") ? source.keyHint : `Where to find it: ${source?.keyHint}`}</p>
+            {live ? (
+              <>
+                <ol className="data-steps">
+                  {live.setup.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ol>
+                <ul className="data-steps text-muted">
+                  {live.permissions.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="text-sm">{source?.keyHint?.startsWith("Connect your") ? source.keyHint : `Where to find it: ${source?.keyHint}`}</p>
+            )}
             <label className="field">
               <span>Key</span>
               <input className="input" type="password" value={credential} disabled={pending} autoComplete="off" onChange={(event) => setCredential(event.target.value)} />
@@ -1407,7 +1448,7 @@ function ConnectDialog({
         )}
         {method === "file" && (
           <>
-            <p className="text-sm">Upload a CSV now. Sending a file to a shared folder each week comes later.</p>
+            <p className="text-sm">Upload a file now. To send one every week, make a file drop link on the Data page.</p>
             <button className="btn" type="submit" disabled={pending}>
               Use a file
             </button>
@@ -1430,13 +1471,29 @@ function ConnectDialog({
             onClick={() =>
               run(async () => {
                 const result = await askSomeoneToConnect(studyId, nodeId, adapterId, adminName, adminEmail)
+                setDialogError(result.ok ? null : result.error)
+                if (result.ok && "link" in result) {
+                  setLink(result.link)
+                  return { ok: true }
+                }
                 if (result.ok) onClose()
                 return result
               })
             }
           >
-            Send a link
+            {live ? "Make link" : "Send a link"}
           </button>
+          {link && (
+            <div className="stack">
+              <p className="text-sm">
+                Send this link to {adminName.trim() || "them"} yourself. It works once, for a week. The block shows who it waits for until they connect.
+              </p>
+              <code className="data-code">{link}</code>
+              <button type="button" className="btn btn-ghost" onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}>
+                {copied ? "Copied" : "Copy link"}
+              </button>
+            </div>
+          )}
         </div>
         <button className="btn btn-ghost" type="button" onClick={onClose}>
           Cancel

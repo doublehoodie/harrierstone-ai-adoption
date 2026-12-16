@@ -1,8 +1,12 @@
+import { ConnectionsPanel, type ConnectionRow, type SyncLogRow } from "@/components/connections-panel"
 import { DataUpload, FileDrops, RollBackUpload, UploadErrors } from "@/components/data-upload"
+import { liveAdapter, liveAdapterIds } from "@/lib/connector/registry"
+import { liveConnections, openInvites, recentSyncRuns, type ConnectionRecord } from "@/lib/connector/store"
+import { companyContext } from "@/lib/ingest-run"
 import type { Source } from "@/db/schema"
 import { listUploads, mappedSources, type UploadRecord } from "@/lib/data-repo"
 import { listDropLinks } from "@/lib/drop"
-import { shortDate } from "@/lib/dates"
+import { shortDate, todayISO } from "@/lib/dates"
 import { SOURCE_ORDER, SOURCE_SPECS, isSource } from "@/lib/ingest"
 import { can, deniedMessage } from "@/lib/permissions"
 import { asMember, currentAccess, getWorkspace } from "@/lib/store"
@@ -20,6 +24,23 @@ function savedLine(upload: UploadRecord): string {
   return `${upload.factsSaved.toLocaleString("en-US")} values`
 }
 
+function healthLine(connection: ConnectionRecord): string {
+  if (connection.lastError) {
+    const when = connection.lastAttemptAt ? ` ${uploadedAt(connection.lastAttemptAt)}` : ""
+    return connection.status === "failing"
+      ? `Failing: the last ${connection.failures} syncs failed.${when ? ` Latest${when}.` : ""} ${connection.lastError}`
+      : `Last sync failed${when}. ${connection.lastError}`
+  }
+  return connection.lastSyncedAt ? `Synced ${uploadedAt(connection.lastSyncedAt)}` : "Waiting for the first sync"
+}
+
+function weeksLine(from: string | null, to: string | null): string {
+  if (!from || !to) return ""
+  return from === to ? `Week of ${shortDate(from)}` : `${shortDate(from)} to ${shortDate(to)}`
+}
+
+export const maxDuration = 60
+
 /** Files that feed the studies: upload, map, check, save, and roll back. */
 export default async function DataPage({ searchParams }: { searchParams: Promise<{ source?: string }> }) {
   const params = await searchParams
@@ -31,6 +52,46 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
     access.sample ? Promise.resolve([]) : asMember((tx, companyId) => listUploads(tx, companyId)),
     owner ? asMember(async (tx, companyId) => ({ links: await listDropLinks(tx, companyId), mapped: await mappedSources(tx, companyId) })) : Promise.resolve(null),
   ])
+  const live = access.sample
+    ? null
+    : await asMember(async (tx, companyId) => ({
+        connections: await liveConnections(tx, companyId),
+        runs: await recentSyncRuns(tx, companyId),
+        invites: await openInvites(tx, companyId),
+        teams: (await companyContext(tx, companyId, todayISO())).data.teams,
+      }))
+  const adapterName = (id: string) => liveAdapter(id)?.name ?? id
+  const connectionName = new Map((live?.connections ?? []).map((connection) => [connection.id, adapterName(connection.adapterId)]))
+  const connectionRows: ConnectionRow[] = (live?.connections ?? []).map((connection) => ({
+    id: connection.id,
+    name: adapterName(connection.adapterId),
+    label: connection.label,
+    keyHint: connection.keyHint,
+    failing: connection.status === "failing",
+    health: healthLine(connection),
+    lastError: connection.lastError,
+    connected: `Connected ${shortDate(connection.connectedAt)}${connection.connectedByEmail ? ` by ${connection.connectedByEmail}` : ""}${connection.connectedVia === "link" ? " through a link" : ""}.`,
+    tool: connection.settings.tool || liveAdapter(connection.adapterId)?.defaultTool || "",
+    teamByProject: connection.settings.teamByProject,
+    projects: connection.discovered.projects,
+  }))
+  const runRows: SyncLogRow[] = (live?.runs ?? []).map((run) => ({
+    id: run.id,
+    when: uploadedAt(run.startedAt),
+    name: connectionName.get(run.connectionId) ?? "Disconnected",
+    weeks: weeksLine(run.weeksFrom, run.weeksTo),
+    saved: run.status === "saved" ? `${run.valuesSaved.toLocaleString("en-US")} values` : run.status === "running" ? "" : "Nothing",
+    status: run.status,
+    error: run.error,
+    notes: run.notes,
+  }))
+  const connectedIds = new Set((live?.connections ?? []).map((connection) => connection.adapterId))
+  const available = liveAdapterIds()
+    .filter((id) => !connectedIds.has(id))
+    .map((id) => {
+      const adapter = liveAdapter(id)!
+      return { id, name: adapter.name, vendor: adapter.vendor, setup: adapter.setup, permissions: adapter.permissions }
+    })
   const dropLabel = new Map((drops?.links ?? []).map((link) => [link.id, link.label]))
   const readOnly = access.sample ? "The Sample company is read-only. Its studies already hold their data. Switch to your company to upload files." : can(access.role, "data.upload") ? null : deniedMessage(access.role)
   const mayDownload = !access.sample && can(access.role, "data.upload")
@@ -50,6 +111,23 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
           </p>
 
           <DataUpload initialSource={initial} readOnly={readOnly} />
+
+          {live && (
+            <ConnectionsPanel
+              available={available}
+              connections={connectionRows}
+              runs={runRows}
+              invites={live.invites.map((invite) => ({
+                id: invite.id,
+                name: adapterName(invite.adapterId),
+                recipient: `${invite.recipientName}, ${invite.recipientEmail}`,
+                expires: shortDate(invite.expiresAt),
+              }))}
+              teams={live.teams}
+              owner={owner}
+              canInvite={!access.sample && can(access.role, "study.edit")}
+            />
+          )}
 
           {drops && <FileDrops links={drops.links} mapped={drops.mapped} />}
 
@@ -79,7 +157,11 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
                         <td>
                           {SOURCE_SPECS[upload.source].label}
                           <span className="text-sm text-muted" style={{ display: "block" }}>
-                            {upload.via === "drop" ? `File drop${upload.dropLinkId && dropLabel.has(upload.dropLinkId) ? `: ${dropLabel.get(upload.dropLinkId)}` : ""}` : "Data page"}
+                            {upload.via === "drop"
+                              ? `File drop${upload.dropLinkId && dropLabel.has(upload.dropLinkId) ? `: ${dropLabel.get(upload.dropLinkId)}` : ""}`
+                              : upload.via === "sync"
+                                ? `Sync${upload.connectionId && connectionName.has(upload.connectionId) ? `: ${connectionName.get(upload.connectionId)}` : ""}`
+                                : "Data page"}
                           </span>
                         </td>
                         <td>
@@ -88,7 +170,9 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
                             <span className="text-sm text-muted" style={{ display: "block" }}>
                               {upload.originalDeletedAt
                                 ? "Original deleted after 90 days. Its values stay."
-                                : upload.status === "failed"
+                                : upload.via === "sync"
+                                  ? "Read from the connection. There's no file."
+                                  : upload.status === "failed"
                                   ? "The original file wasn't kept."
                                   : "Team totals only. One row per person, so the file wasn't kept."}
                             </span>

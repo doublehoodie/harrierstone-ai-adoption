@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 import { Icon, sourceIcon } from "@/components/icon"
 import { InfoButton } from "@/components/info-button"
 import { SOURCE_GROUPS, uploadAnchor, type SourceAdapter } from "@/lib/connectors"
+import { liveAdapter } from "@/lib/connector/registry"
 import type { Connection } from "@/lib/workspace"
 
 export function ConnectedAccounts({
@@ -31,14 +32,15 @@ export function ConnectedAccounts({
               {connections[source.id]?.address && <span className="connector-note">{connections[source.id]?.address}</span>}
             </div>
             <div className="connector-actions">
-              <button
-                type="button"
-                className="btn btn-ghost"
-                disabled={pending}
-                onClick={() => setTarget(source)}
-              >
-                Disconnect
-              </button>
+              {liveAdapter(source.id) && connections[source.id]?.health ? (
+                <a className="btn btn-ghost" href="/data">
+                  Manage on the Data page
+                </a>
+              ) : (
+                <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => setTarget(source)}>
+                  Disconnect
+                </button>
+              )}
             </div>
           </li>
         ))}

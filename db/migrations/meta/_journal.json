@@ -71,6 +71,20 @@
       "when": 1797454632022,
       "tag": "0009_file_drop_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797460740155,
+      "tag": "0010_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797460812336,
+      "tag": "0011_connection_grants",
+      "breakpoints": true
     }
   ]
 }

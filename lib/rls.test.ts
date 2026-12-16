@@ -4,7 +4,12 @@ import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
 import { migrate } from "drizzle-orm/pglite/migrator"
 import { sql } from "drizzle-orm"
-import { auditLog, companies, companyAccounts, deletedCompanies, dropLinks, invitations, memberships, studies, uploads, weeklyFacts, workspaces } from "../db/schema"
+import { auditLog, companies, companyAccounts, connectionInvites, connectionSecrets, connections, deletedCompanies, dropLinks, invitations, memberships, studies, syncRuns, uploads, weeklyFacts, workspaces } from "../db/schema"
+import { ConnectorError, type Http } from "./connector/http"
+import { redeemInvite } from "./connector/redeem"
+import { open as openSealed } from "./connector/secret-box"
+import { createInvite, disconnect, dueConnections, liveConnections, openInvites, recentSyncRuns } from "./connector/store"
+import { connectWithKey, syncConnection, type SyncDeps } from "./connector/sync"
 import { DROPS_PER_DAY, createDropLink, listDropLinks, receiveDrop, revokeDropLink, type DropFiles } from "./drop"
 import { hashInviteToken } from "./invite-token"
 import { cronAuthorized, expireOriginals } from "./retention"
@@ -64,6 +69,9 @@ const SUPABASE_SHIM = `
   create table auth.users (id uuid primary key, email text, last_sign_in_at timestamptz);
   grant usage on schema auth to anon, authenticated;
   grant execute on function auth.uid() to anon, authenticated;
+  -- As on Supabase: every new table in public is granted to anon and authenticated, so migrations must revoke.
+  alter default privileges in schema public grant all on tables to anon, authenticated;
+  alter default privileges in schema public grant all on sequences to anon, authenticated;
 `
 
 const USER_A = "11111111-1111-4111-8111-111111111111"
@@ -703,5 +711,141 @@ describe("daily cleanup", () => {
     assert.equal(cronAuthorized(null, secret), false)
     assert.equal(cronAuthorized("Bearer ", ""), false)
     assert.equal(cronAuthorized(`Bearer short`, "short"), false, "a short secret is refused")
+  })
+})
+
+describe("connections", () => {
+  const KEY = Buffer.alloc(32, 3)
+  const ADMIN_KEY = `sk-admin-${"k".repeat(30)}wxyz`
+  const NOW = new Date("2026-12-16T07:00:00Z")
+  const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 1000
+  const okHttp: Http = {
+    async getJson(url) {
+      const path = new URL(url).pathname.replace("/v1/organization/", "")
+      if (path === "projects") return { data: [{ id: "proj_platform", name: "Platform" }, { id: "proj_lab", name: "Lab" }], has_more: false }
+      if (path === "costs") {
+        return { data: [{ start_time: day("2026-11-30"), results: [{ amount: { value: 19.75 }, project_id: "proj_platform" }, { amount: { value: 4 }, project_id: "proj_lab" }] }], has_more: false }
+      }
+      return {
+        data: [{ start_time: day("2026-12-01"), results: [{ num_model_requests: 2, project_id: "proj_platform", user_id: "u1" }, { num_model_requests: 1, project_id: "proj_platform", user_id: "u2" }] }],
+        has_more: false,
+      }
+    },
+  }
+  const refusingHttp: Http = {
+    async getJson() {
+      throw new ConnectorError("auth", "OpenAI refused the key. Check it is the whole admin key and hasn't been revoked.")
+    },
+  }
+  const deps = (http: Http = okHttp): SyncDeps => ({ key: KEY, now: () => NOW, http: () => http })
+  const deadline = NOW.getTime() + 45_000
+  let connectionId = ""
+
+  before(async () => {
+    await runAs(db, { userId: USER_A }, (tx) =>
+      writeWorkspace(tx, companyA, { ...defaultWorkspace(), company: "Company A", teams: [{ id: "platform", name: "Platform", headcount: 20, functionId: "engineering" as const }] }),
+    )
+  })
+
+  it("an owner connects: the key is checked and sealed, and nobody reads it back", async () => {
+    const result = await connectWithKey(db, deps(), { companyId: companyA, adapterId: "openai-api", key: ADMIN_KEY, connectedBy: USER_A, connectedByEmail: EMAIL[USER_A], via: "app" })
+    assert.ok(result.ok, JSON.stringify(result))
+    connectionId = result.connectionId
+    const [secret] = await db.select().from(connectionSecrets).where(sql`connection_id = ${connectionId}::uuid`)
+    assert.ok(!secret.ciphertext.includes("kkkk"))
+    assert.equal(openSealed(secret.ciphertext, KEY), ADMIN_KEY)
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.select().from(connectionSecrets)))
+    const [mine] = await runAs(db, { userId: VIEWER }, (tx) => liveConnections(tx, companyA))
+    assert.equal(mine.keyHint, "wxyz")
+    assert.deepEqual(mine.settings.teamByProject, { proj_platform: "Platform" }, "a project named like a team is matched")
+    assert.deepEqual(await runAs(db, { userId: USER_B }, (tx) => liveConnections(tx, companyA)), [])
+    const again = await connectWithKey(db, deps(), { companyId: companyA, adapterId: "openai-api", key: ADMIN_KEY, connectedBy: USER_A, connectedByEmail: null, via: "app" })
+    assert.equal(again.ok, false)
+    const refused = await connectWithKey(db, deps(refusingHttp), { companyId: companyB, adapterId: "openai-api", key: ADMIN_KEY, connectedBy: USER_B, connectedByEmail: null, via: "app" })
+    assert.deepEqual(refused, { ok: false, error: "OpenAI refused the key. Check it is the whole admin key and hasn't been revoked." })
+  })
+
+  it("a sync saves weekly facts as the person who connected, and logs the run", async () => {
+    const outcome = await syncConnection(db, deps(), connectionId, "connect", deadline)
+    assert.ok(outcome.ok, outcome.error ?? "")
+    assert.equal(outcome.valuesSaved, 3)
+    const facts = await runAs(db, { userId: VIEWER }, (tx) => currentFacts(tx, companyA))
+    assert.ok(facts.some((fact) => fact.metric === "spend.tokens" && fact.team === "Platform" && fact.value === 19.75 && fact.tool === "OpenAI API"))
+    assert.ok(facts.some((fact) => fact.metric === "spend.tokens" && fact.team === "" && fact.value === 4))
+    assert.ok(facts.some((fact) => fact.metric === "usage.active_users" && fact.team === "Platform" && fact.value === 2))
+    const synced = (await runAs(db, { userId: USER_A }, (tx) => listUploads(tx, companyA))).filter((upload) => upload.via === "sync")
+    assert.equal(synced.length, 2)
+    assert.ok(synced.every((upload) => upload.connectionId === connectionId && upload.uploadedByEmail === EMAIL[USER_A]))
+    const [run] = await runAs(db, { userId: VIEWER }, (tx) => recentSyncRuns(tx, companyA))
+    assert.equal(run.status, "saved")
+    assert.equal(run.weeksFrom, "2026-06-22")
+    const [connection] = await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))
+    assert.equal(connection.syncedThrough, "2026-12-14")
+    assert.equal(connection.lastError, null)
+    assert.equal(await runAs(db, { userId: USER_A }, (tx) => markRolledBack(tx, companyA, synced[0].id, null)), true, "a sync can be rolled back like an upload")
+  })
+
+  it("failures back off, the third in a row marks it failing, and a good sync clears it", async () => {
+    for (const expected of [1, 2, 3]) {
+      const outcome = await syncConnection(db, deps(refusingHttp), connectionId, "schedule", deadline)
+      assert.equal(outcome.ok, false)
+      const [connection] = await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))
+      assert.equal(connection.failures, expected)
+      assert.equal(connection.status, expected >= 3 ? "failing" : "active")
+      assert.match(connection.lastError ?? "", /revoked/)
+    }
+    const [connection] = await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))
+    assert.equal(Date.parse(connection.nextSyncAt) - NOW.getTime(), 24 * 3_600_000)
+    assert.ok((await syncConnection(db, deps(), connectionId, "manual", deadline)).ok)
+    const [healed] = await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))
+    assert.equal(healed.status, "active")
+    assert.equal(healed.failures, 0)
+    assert.ok(!(await dueConnections(db, NOW)).includes(connectionId), "a fresh sync isn't due again until tomorrow")
+  })
+
+  it("stops syncing when the person who connected can no longer add data", async () => {
+    const result = await connectWithKey(db, deps(), { companyId: companyB, adapterId: "openai-api", key: ADMIN_KEY, connectedBy: STRANGER, connectedByEmail: EMAIL[STRANGER], via: "app" })
+    assert.ok(result.ok)
+    const outcome = await syncConnection(db, deps(), result.connectionId, "schedule", deadline)
+    assert.match(outcome.error ?? "", /can no longer add data/)
+    const facts = await runAs(db, { userId: USER_B }, (tx) => currentFacts(tx, companyB))
+    assert.ok(!facts.some((fact) => fact.tool === "OpenAI API"))
+  })
+
+  it("members can't write sync results; only owners disconnect, which deletes the key", async () => {
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.update(connections).set({ status: "active", lastError: null })))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.insert(syncRuns).values({ companyId: companyA, connectionId, trigger: "manual" })))
+    assert.equal(await runAs(db, { userId: LEAD }, (tx) => disconnect(tx, companyA, connectionId, null)), null)
+    assert.equal(await runAs(db, { userId: USER_A }, (tx) => disconnect(tx, companyA, connectionId, EMAIL[USER_A])), "openai-api")
+    assert.equal((await db.select().from(connectionSecrets).where(sql`connection_id = ${connectionId}::uuid`)).length, 0)
+    assert.deepEqual(await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA)), [])
+    await assert.rejects(db.update(connections).set({ disconnectedAt: null }).where(sql`id = ${connectionId}::uuid`), "disconnecting is final")
+    const outcome = await syncConnection(db, deps(), connectionId, "manual", deadline)
+    assert.equal(outcome.error, "This connection was disconnected.")
+  })
+
+  it("connect links: study leads make them, they work once, and the stored hash stays hidden", async () => {
+    const token = "c".repeat(43)
+    const make = (userId: string, hash: string, expiresAt = new Date(NOW.getTime() + 7 * 86_400_000)) =>
+      runAs(db, { userId }, (tx) =>
+        createInvite(tx, companyA, { adapterId: "openai-api", recipientName: "Sam", recipientEmail: "sam@one.test", tokenHash: hash, createdBy: userId, createdByEmail: EMAIL[userId], expiresAt }),
+      )
+    await make(LEAD, hashInviteToken(token))
+    await assert.rejects(make(VIEWER, hashInviteToken("v".repeat(43))))
+    await assert.rejects(runAs(db, { userId: USER_A }, (tx) => tx.select({ hash: connectionInvites.tokenHash }).from(connectionInvites)))
+    assert.equal((await runAs(db, { userId: USER_A }, (tx) => openInvites(tx, companyA, NOW))).length, 1)
+    assert.deepEqual(await runAs(db, { userId: VIEWER }, (tx) => openInvites(tx, companyA, NOW)), [])
+
+    const first = await redeemInvite(db, deps(), { token, key: ADMIN_KEY, deadline })
+    assert.equal(first.status, 200, first.message)
+    const [connection] = await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))
+    assert.equal(connection.connectedVia, "link")
+    assert.equal(connection.connectedByEmail, EMAIL[LEAD])
+    assert.equal((await redeemInvite(db, deps(), { token, key: ADMIN_KEY, deadline })).status, 410)
+    assert.equal((await redeemInvite(db, deps(), { token: "z".repeat(43), key: ADMIN_KEY, deadline })).status, 404)
+
+    const old = "o".repeat(43)
+    await make(LEAD, hashInviteToken(old), new Date(NOW.getTime() - 1000))
+    assert.match((await redeemInvite(db, deps(), { token: old, key: ADMIN_KEY, deadline })).message, /expired/)
   })
 })

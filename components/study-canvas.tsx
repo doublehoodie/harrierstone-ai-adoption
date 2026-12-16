@@ -115,14 +115,23 @@ function kindTone(kind: ChainNode["kind"]) {
   return KIND_TONE[kind]
 }
 
-function sourceLineFor(study: Study, node: ChainNode): string | null {
+function sourceLineFor(study: Study, node: ChainNode, connections: Record<string, SourceConnection>): string | null {
   const source = canvasSource(study, node)
   if (!source) return null
   if (!source.label || source.label === "Connect") return "Connect a source"
+  const health = node.source?.connectionId ? connections[node.source.adapterId]?.health : undefined
+  if (health?.lastError) return `Source: ${source.label}. Sync failed`
   return `Source: ${source.label}`
 }
 
-function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study: Study, report: Report): Node<LayerNodeData> {
+function toFlowNode(
+  node: ChainNode,
+  selected: boolean,
+  mode: CanvasMode,
+  study: Study,
+  report: Report,
+  connections: Record<string, SourceConnection>,
+): Node<LayerNodeData> {
   const status = liveStatusFor(node, study, report)
   const meta =
     node.kind === "condition"
@@ -142,7 +151,7 @@ function toFlowNode(node: ChainNode, selected: boolean, mode: CanvasMode, study:
       kind: node.kind,
       subtitle: node.title,
       meta,
-      sourceLabel: sourceLineFor(study, node) ?? undefined,
+      sourceLabel: sourceLineFor(study, node, connections) ?? undefined,
       secondary: false,
       status,
       mark: kindTone(node.kind).mark,
@@ -361,7 +370,7 @@ function CanvasBoard({
   }, [faceParam, graph.nodes])
 
   const initialNodes = useMemo(
-    () => canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId, mode, study, report)),
+    () => canvasNodes(graph).map((node) => toFlowNode(node, node.id === selectedId, mode, study, report, connections)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seed once
     [],
   )
@@ -373,7 +382,7 @@ function CanvasBoard({
   useEffect(() => {
     // Rebuild from the study when the chain changes. Selection and the in-flight save
     // must not do this: they run while a block is moving and would snap it backward.
-    const flow = canvasNodes(graph).map((node) => toFlowNode(node, pickedRef.current.includes(node.id), mode, study, report))
+    const flow = canvasNodes(graph).map((node) => toFlowNode(node, pickedRef.current.includes(node.id), mode, study, report, connections))
     const groups = graph.groups ?? []
     const live = draggingRef.current ? new Map(nodesRef.current.map((node) => [node.id, node.position])) : null
     const hidden = new Set(groups.filter((group) => group.collapsed).flatMap((group) => group.childIds))

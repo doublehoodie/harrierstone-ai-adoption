@@ -4,6 +4,8 @@ import { cache } from "react"
 import { unstable_noStore as noStore } from "next/cache"
 import { buildDemoWorkspace } from "./always-on-demo"
 import { defaultThreshold, ensureDefaultGroups, isBuiltinGroup, refreshGraph } from "./chain"
+import { bindLiveSources, overlayConnections, storedConnections } from "./connector/overlay"
+import { liveConnections, openInvites } from "./connector/store"
 import { currentFacts } from "./data-repo"
 import { database } from "./db"
 import { applyFacts } from "./facts"
@@ -186,6 +188,10 @@ export async function getWorkspace(): Promise<Workspace> {
   return run(async (tx, ctx) => {
     const [stored, tokens] = await Promise.all([readWorkspace(tx, ctx.companyId), assistantTokens(tx, ctx.companyId, ctx.actorKey)])
     const workspace = stored ? normalizeWorkspace(stored) : defaultWorkspace()
+    if (!ctx.sample) {
+      const [live, invites] = await Promise.all([liveConnections(tx, ctx.companyId), openInvites(tx, ctx.companyId)])
+      workspace.connections = overlayConnections(workspace.connections, live, invites)
+    }
     return { ...workspace, sample: ctx.sample, kestrelTokensUsed: tokens }
   })
 }
@@ -193,7 +199,7 @@ export async function getWorkspace(): Promise<Workspace> {
 export async function saveWorkspace(workspace: Workspace): Promise<void> {
   await run(async (tx, ctx) => {
     if (ctx.sample) throw new SampleReadOnlyError()
-    await writeWorkspace(tx, ctx.companyId, workspace)
+    await writeWorkspace(tx, ctx.companyId, { ...workspace, connections: storedConnections(workspace.connections) })
   })
 }
 
@@ -205,7 +211,7 @@ async function factsInForce(tx: Tx, ctx: Context) {
 export async function listStudies(): Promise<Study[]> {
   const workspace = await getWorkspace()
   const [studies, facts] = await run((tx, ctx) => Promise.all([readStudies(tx, ctx.companyId), factsInForce(tx, ctx)]))
-  const normalized = studies.map((study) => applyFacts(normalizeStudy(study, workspace.company), facts))
+  const normalized = studies.map((study) => bound(applyFacts(normalizeStudy(study, workspace.company), facts), workspace))
   const demos = normalized.filter((study) => study.demo).sort((a, b) => DEMO_ORDER.indexOf(a.id) - DEMO_ORDER.indexOf(b.id))
   const own = normalized.filter((study) => !study.demo).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   return [...demos, ...own]
@@ -215,7 +221,12 @@ export async function getStudy(id: string): Promise<Study | null> {
   const [study, facts] = await run((tx, ctx) => Promise.all([readStudy(tx, ctx.companyId, id), factsInForce(tx, ctx)]))
   if (!study) return null
   const workspace = await getWorkspace()
-  return applyFacts(normalizeStudy(study, workspace.company), facts)
+  return bound(applyFacts(normalizeStudy(study, workspace.company), facts), workspace)
+}
+
+/** A client company's blocks follow its real connections. Sample studies keep their catalog sources. */
+function bound(study: Study, workspace: Workspace): Study {
+  return workspace.sample || study.demo ? study : bindLiveSources(study, workspace.connections)
 }
 
 /** True while the request is looking at the Sample company, which nobody can change. */

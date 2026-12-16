@@ -4073,3 +4073,18 @@ table.data td.num {
   border-radius: 2px;
   vertical-align: middle;
 }
+
+.data-steps {
+  margin: 0;
+  padding-left: 20px;
+  list-style: decimal;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+ul.data-steps {
+  list-style: disc;
+}

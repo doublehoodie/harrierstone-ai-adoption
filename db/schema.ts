@@ -1,5 +1,5 @@
 import { sql, type AnyColumn } from "drizzle-orm"
-import { bigint, bigserial, boolean, check, date, index, jsonb, numeric, pgPolicy, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { bigint, bigserial, boolean, check, date, index, integer, jsonb, numeric, pgPolicy, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core"
 import { anonRole, authenticatedRole } from "drizzle-orm/supabase"
 
 /**
@@ -317,6 +317,150 @@ export const dropLinks = pgTable(
 ).enableRLS()
 
 /**
+ * A live connection from a company to one system, such as its OpenAI organization. The key itself sits
+ * encrypted in connection_secrets, which only the server's admin connection reads. Syncs save as the person
+ * who connected (connected_by), under row-level security, so a sync stops if that person loses their role.
+ * Everyone in the company reads the row for the health line; owners connect, change settings and disconnect.
+ */
+export const connections = pgTable(
+  "connections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    adapterId: text("adapter_id").notNull(),
+    /** The account as the system names it, such as the OpenAI organization's name. */
+    label: text("label").notNull(),
+    /** The last four characters of the key, to tell keys apart. */
+    keyHint: text("key_hint"),
+    /** Adapter settings: the tool name facts are saved under, and which team each project belongs to. */
+    settings: jsonb("settings").notNull().default(sql`'{}'::jsonb`),
+    /** What the system offered when it was connected, such as its projects. */
+    discovered: jsonb("discovered").notNull().default(sql`'{}'::jsonb`),
+    /** active, or failing after three syncs in a row failed. */
+    status: text("status").notNull().default("active"),
+    connectedBy: uuid("connected_by").notNull(),
+    connectedByEmail: text("connected_by_email"),
+    /** app, or link: finished by someone an invite link was sent to. */
+    connectedVia: text("connected_via").notNull().default("app"),
+    connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    failures: integer("failures").notNull().default(0),
+    nextSyncAt: timestamp("next_sync_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The Monday of the last week a sync covered. The next sync starts a week before it. */
+    syncedThrough: date("synced_through"),
+    disconnectedAt: timestamp("disconnected_at", { withTimezone: true }),
+    disconnectedByEmail: text("disconnected_by_email"),
+  },
+  (table) => [
+    index("connections_company_idx").on(table.companyId),
+    uniqueIndex("connections_one_live").on(table.companyId, table.adapterId).where(sql`${table.disconnectedAt} is null`),
+    check("connections_status_check", sql`${table.status} in ('active', 'failing')`),
+    check("connections_via_check", sql`${table.connectedVia} in ('app', 'link')`),
+    pgPolicy("connections_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
+    pgPolicy("connections_owner_insert", {
+      for: "insert",
+      to: authenticatedRole,
+      withCheck: sql`${writableCompany(table.companyId, OWNERS)} and ${table.connectedBy} = ${uid} and ${table.disconnectedAt} is null`,
+    }),
+    pgPolicy("connections_owner_update", {
+      for: "update",
+      to: authenticatedRole,
+      using: writableCompany(table.companyId, OWNERS),
+      withCheck: writableCompany(table.companyId, OWNERS),
+    }),
+  ],
+).enableRLS()
+
+/**
+ * A connection's key or tokens, encrypted in the app (AES-256-GCM) with a key kept outside the database.
+ * No policy and no grant: only the server's admin connection reads or writes it. Disconnecting deletes the row.
+ */
+export const connectionSecrets = pgTable("connection_secrets", {
+  connectionId: uuid("connection_id")
+    .primaryKey()
+    .references(() => connections.id, { onDelete: "cascade" }),
+  companyId: uuid("company_id")
+    .notNull()
+    .references(() => companies.id, { onDelete: "cascade" }),
+  ciphertext: text("ciphertext").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}).enableRLS()
+
+/**
+ * A single-use link for someone outside HarrierStone, such as the company's IT admin, to connect one system.
+ * Only the SHA-256 hash of the link's secret is stored. The connection runs as the person who made the link.
+ */
+export const connectionInvites = pgTable(
+  "connection_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    adapterId: text("adapter_id").notNull(),
+    recipientName: text("recipient_name").notNull(),
+    recipientEmail: text("recipient_email").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    createdBy: uuid("created_by").notNull(),
+    createdByEmail: text("created_by_email"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    connectionId: uuid("connection_id").references(() => connections.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("connection_invites_company_idx").on(table.companyId),
+    pgPolicy("connection_invites_read", { for: "select", to: authenticatedRole, using: writableCompany(table.companyId, STUDY_WRITERS) }),
+    pgPolicy("connection_invites_insert", {
+      for: "insert",
+      to: authenticatedRole,
+      withCheck: sql`${writableCompany(table.companyId, STUDY_WRITERS)} and ${table.createdBy} = ${uid} and ${table.usedAt} is null and ${table.revokedAt} is null`,
+    }),
+    pgPolicy("connection_invites_update", {
+      for: "update",
+      to: authenticatedRole,
+      using: writableCompany(table.companyId, STUDY_WRITERS),
+      withCheck: writableCompany(table.companyId, STUDY_WRITERS),
+    }),
+  ],
+).enableRLS()
+
+/** One sync of a connection: when, which weeks, how many values, or the error. Written only by the server's sync runner. */
+export const syncRuns = pgTable(
+  "sync_runs",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    /** schedule, manual (Sync now), connect or settings. */
+    trigger: text("trigger").notNull(),
+    status: text("status").notNull().default("running"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    weeksFrom: date("weeks_from"),
+    weeksTo: date("weeks_to"),
+    valuesSaved: integer("values_saved").notNull().default(0),
+    error: text("error"),
+    notes: jsonb("notes").notNull().default(sql`'[]'::jsonb`),
+  },
+  (table) => [
+    index("sync_runs_connection_idx").on(table.connectionId, table.startedAt),
+    check("sync_runs_status_check", sql`${table.status} in ('running', 'saved', 'failed')`),
+    check("sync_runs_trigger_check", sql`${table.trigger} in ('schedule', 'manual', 'connect', 'settings')`),
+    pgPolicy("sync_runs_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
+  ],
+).enableRLS()
+
+/**
  * One uploaded file. The original sits in the private uploads bucket at storage_path, unless it held
  * person-level rows, which are rolled up to teams and not kept. Rolling back sets rolled_back_at; nothing is deleted.
  */
@@ -330,7 +474,7 @@ export const uploads = pgTable(
     source: text("source").notNull(),
     fileName: text("file_name").notNull(),
     storagePath: text("storage_path"),
-    /** How it arrived: the Data page, or a file drop. */
+    /** How it arrived: the Data page (app), a file drop (drop), or a connection's sync (sync). */
     via: text("via").notNull().default("app"),
     rowsRead: bigint("rows_read", { mode: "number" }).notNull().default(0),
     factsSaved: bigint("facts_saved", { mode: "number" }).notNull().default(0),
@@ -348,6 +492,8 @@ export const uploads = pgTable(
     /** Row errors of a failed upload: { row, message }. */
     errors: jsonb("errors").notNull().default(sql`'[]'::jsonb`),
     dropLinkId: uuid("drop_link_id").references(() => dropLinks.id, { onDelete: "set null" }),
+    /** The connection whose sync saved it. */
+    connectionId: uuid("connection_id").references(() => connections.id, { onDelete: "set null" }),
     /** Set when the daily job deleted the original file after 90 days. The values stay. */
     originalDeletedAt: timestamp("original_deleted_at", { withTimezone: true }),
   },

@@ -26,6 +26,7 @@ export interface UploadRecord {
   status: "saved" | "failed"
   errors: { row: number; message: string }[]
   dropLinkId: string | null
+  connectionId: string | null
   originalDeletedAt: string | null
 }
 
@@ -47,6 +48,7 @@ function toRecord(row: typeof uploads.$inferSelect): UploadRecord {
     status: row.status === "failed" ? "failed" : "saved",
     errors: Array.isArray(row.errors) ? (row.errors as { row: number; message: string }[]) : [],
     dropLinkId: row.dropLinkId,
+    connectionId: row.connectionId,
     originalDeletedAt: row.originalDeletedAt?.toISOString() ?? null,
   }
 }
@@ -103,7 +105,7 @@ export interface NewUpload {
   source: Source
   fileName: string
   storagePath: string | null
-  via?: "app" | "drop"
+  via?: "app" | "drop" | "sync"
   rowsRead: number
   mapping: Mapping
   warnings: string[]
@@ -114,6 +116,8 @@ export interface NewUpload {
   status?: "saved" | "failed"
   errors?: { row: number; message: string }[]
   dropLinkId?: string | null
+  /** The connection whose sync saved it. */
+  connectionId?: string | null
 }
 
 /** Records the upload and writes its facts in the caller's transaction. Returns the upload's ID. */
@@ -136,6 +140,7 @@ export async function saveUpload(tx: Tx, companyId: string, input: NewUpload, fa
       status: input.status ?? "saved",
       errors: input.errors ?? [],
       dropLinkId: input.dropLinkId ?? null,
+      connectionId: input.connectionId ?? null,
     })
     .returning({ id: uploads.id })
   const uploadId = row.id

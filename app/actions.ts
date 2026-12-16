@@ -36,6 +36,9 @@ import { attachStreamBaseline, matchingStreamsForTeams } from "@/lib/always-on"
 import { addAssistantTokens, asMember, audit, currentAccess, getStudy, getWorkspace, guard, isReadOnlySample, removeStudy, resetDemos, SAMPLE_READ_ONLY, saveStudy, saveWorkspace, setActiveCompany, setSampleView } from "@/lib/store"
 import { renameCompany } from "@/lib/repo"
 import { connectableSources, sourceAdapter } from "@/lib/connectors"
+import { connectLive, makeInvite } from "@/lib/connector/app"
+import { usableSource } from "@/lib/connector/overlay"
+import { liveAdapter } from "@/lib/connector/registry"
 import { applyContractRenewal, attachCostSource, contractAnnual, dealRevenue, defaultRate, ticketCost, upsertCostLine, validEmail } from "@/lib/cost-value"
 import { connectSpec, sourceFromChoice, sourceOptionLabel } from "@/lib/node-source"
 import { fillConnection, investmentTeamIds, normalizeWorkspace, type Connection } from "@/lib/workspace"
@@ -451,6 +454,9 @@ export async function connectNodeSource(studyId: string, nodeId: string, adapter
   if (denied) return denied
   const source = sourceAdapter(adapterId)
   if (!source) return { ok: false, error: "That source is not available." }
+  // Past guard, this is a client company: only sources that really deliver data.
+  if (!usableSource(adapterId)) return { ok: false, error: `HarrierStone can't connect to ${source.name} yet. Upload its file on the Data page.` }
+  if (liveAdapter(adapterId)) return connectLiveNode(studyId, nodeId, adapterId, fields.credential ?? "")
   const spec = connectSpec(adapterId)
   const account = fields.account?.trim() ?? ""
   const credential = fields.credential?.trim() ?? ""
@@ -541,12 +547,71 @@ export async function connectNodeSource(studyId: string, nodeId: string, adapter
   return saved
 }
 
-/** Demo: record the request. The block shows Waiting for the admin's name. */
-export async function askSomeoneToConnect(studyId: string, nodeId: string, adapterId: string, name: string, email: string): Promise<ActionResult> {
+/** Connects a live source from a canvas block: checks and stores the key, runs the first sync and binds the block. Owners only. */
+async function connectLiveNode(studyId: string, nodeId: string, adapterId: string, key: string): Promise<ActionResult> {
+  const ownerOnly = await guard("company.connections")
+  if (ownerOnly) return { ok: false, error: "Only an owner can connect a new account. Ask an owner, or send someone a link to connect." }
+  const workspace = await getWorkspace()
+  if (!workspace.connections[adapterId]?.connected) {
+    const result = await connectLive(adapterId, key)
+    if (!result.ok) return result
+    if (!result.sync.ok) return bindLiveNode(studyId, nodeId, adapterId, [`Connected, but the first sync failed: ${result.sync.error}`])
+    return bindLiveNode(studyId, nodeId, adapterId, result.sync.notes)
+  }
+  return bindLiveNode(studyId, nodeId, adapterId, [])
+}
+
+async function bindLiveNode(studyId: string, nodeId: string, adapterId: string, warnings: string[]): Promise<ActionResult> {
+  const saved = await edit(studyId, (study) => {
+    if (!study.graph) refreshGraph(study)
+    const node = study.graph.nodes.find((item) => item.id === nodeId)
+    if (!node) return { ok: false, error: "That node is not on the canvas." }
+    const prior = node.source
+    if (prior?.alsoAdapterId === adapterId && prior.adapterId !== adapterId) node.source = { ...prior, alsoConnectionId: adapterId }
+    else node.source = { adapterId, connectionId: adapterId, alsoAdapterId: prior?.alsoAdapterId, alsoConnectionId: prior?.alsoConnectionId }
+    const investment = study.graph.nodes.find((item) => item.kind === "investment")
+    if (investment) attachCostSource(investment, adapterId)
+    recordPostLiveChange(study, `Source on ${node.title} set to ${sourceOptionLabel(adapterId)}`)
+  })
+  refreshSettings()
+  revalidatePath("/data")
+  if (!saved.ok) return saved
+  return warnings.length > 0 ? { ...saved, warnings } : saved
+}
+
+/**
+ * Asks someone else, such as the company's IT admin, to connect. A live connector gets a single-use link that
+ * the member copies and sends; the block shows who it waits for. A contract records the name it waits for.
+ */
+export async function askSomeoneToConnect(
+  studyId: string,
+  nodeId: string,
+  adapterId: string,
+  name: string,
+  email: string,
+): Promise<ActionResult | { ok: true; link: string }> {
   const denied = await guard("study.edit")
   if (denied) return denied
   const source = sourceAdapter(adapterId)
   if (!source) return { ok: false, error: "That source is not available." }
+  if (!usableSource(adapterId)) return { ok: false, error: `HarrierStone can't connect to ${source.name} yet. Upload its file on the Data page.` }
+  if (liveAdapter(adapterId)) {
+    const made = await makeInvite(adapterId, name, email)
+    if (!made.ok) return made
+    const person = name.trim()
+    const saved = await edit(studyId, (study) => {
+      if (!study.graph) refreshGraph(study)
+      const node = study.graph.nodes.find((item) => item.id === nodeId)
+      if (!node) return { ok: false, error: "That node is not on the canvas." }
+      const prior = node.source
+      node.source = { adapterId, waitingFor: person, alsoAdapterId: prior?.alsoAdapterId, alsoConnectionId: prior?.alsoConnectionId }
+      recordPostLiveChange(study, `Asked ${person} to connect ${sourceOptionLabel(adapterId)}`)
+    })
+    refreshSettings()
+    revalidatePath("/data")
+    if (!saved.ok) return saved
+    return { ok: true, link: made.url }
+  }
   const person = name.trim()
   if (person.length < 2) return { ok: false, error: "Name the admin." }
   if (!validEmail(email)) return { ok: false, error: "Enter the admin's email." }
@@ -578,9 +643,12 @@ export async function askSomeoneToConnect(studyId: string, nodeId: string, adapt
   })
 }
 
+const MANAGE_ON_DATA = "Connections are made and managed on the Data page."
+
 export async function setConnection(sourceId: string, connected: boolean, address?: string): Promise<ActionResult> {
   const denied = await guard("company.connections")
   if (denied) return denied
+  if (connected || liveAdapter(sourceId)) return { ok: false, error: MANAGE_ON_DATA }
   const known = connectableSources().some((source) => source.id === sourceId)
   if (!known) return { ok: false, error: "That source is not available." }
   const workspace = await getWorkspace()
@@ -605,6 +673,7 @@ export async function setConnection(sourceId: string, connected: boolean, addres
 export async function setAllConnections(connected: boolean): Promise<ActionResult> {
   const denied = await guard("company.connections")
   if (denied) return denied
+  if (connected) return { ok: false, error: MANAGE_ON_DATA }
   const workspace = await getWorkspace()
   const now = new Date().toISOString()
   for (const source of connectableSources()) {
