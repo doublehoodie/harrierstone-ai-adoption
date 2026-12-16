@@ -100,7 +100,7 @@ The goal is that any two edges that look like they should meet do meet, to the p
 **Color:**
 
 - Black, white and the neutral grays already in the theme: #0a0a0a for text, #5f5f5f for muted text, #a3a3a3 when disabled, #e4e4e4 for lines and #f4f4f4 for fills. Remove the warm beiges.
-- Green (#1d6b3c) and rust (#9d4328) appear only on status dots and the word right next to them.
+- Green (#1d6b3c) and rust (#9d4328) appear only on status dots and the word right next to them. The one exception: rust marks buttons that delete or remove (see Confirmations).
 - Canvas block kinds keep their color as a 3-pixel stripe on the left edge, never as a fill. That means the blue Investment fill and the pink Experience fill go.
 
 **Corners.** 4 pixels for buttons, inputs and chips. 8 pixels for cards, panels, menus and canvas blocks. Fully round only for status dots and the Build, Run and Report switch.
@@ -118,7 +118,7 @@ They come in two heights: 32 pixels in bars and panels, 40 in forms. Labels are 
 - The title names the action and the item: "Delete Cursor for platform engineering?"
 - The body says in one or two sentences what is lost or stops, then whether it can be undone.
 - Anything that loses data (delete a study, remove a tool) also asks the person to type the item's name before the button turns on, and the server checks the typed name again.
-- The confirm button repeats the action's label ("Delete study"). It stays black: rust is for status only, so the typed name does the protecting.
+- The confirm button repeats the action's label ("Delete study"). For delete and remove it is rust with white text, and the button that opens the dialog has rust text. Stop, end, pause, disconnect and reset keep the black button.
 - Removing blocks on the canvas is the exception, because Undo brings them back.
 
 **Chips.** Only for status ("Live", "Ended") and one category per item. At most two chips on any card, and never inside a sentence. "Sample data" stays in the header only.

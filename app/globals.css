@@ -485,6 +485,17 @@ form .btn,
   cursor: not-allowed;
 }
 
+.btn.btn-danger,
+.btn.btn-danger:hover {
+  background: var(--color-rust);
+  border-color: var(--color-rust);
+  color: #ffffff;
+}
+
+.btn.btn-ghost-danger {
+  color: var(--color-rust);
+}
+
 .btn-icon {
   width: 32px;
   height: 32px;

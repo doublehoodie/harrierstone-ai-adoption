@@ -154,7 +154,7 @@ function DeleteStudy({ study }: { study: Study }) {
       <h3 className="font-semibold">Delete study</h3>
       <p className="form-note">Removes the study, its canvas and its results from your company.</p>
       <div className="row">
-        <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>
+        <button type="button" className="btn btn-ghost btn-ghost-danger" onClick={() => setOpen(true)}>
           Delete study
         </button>
       </div>

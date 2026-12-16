@@ -237,7 +237,7 @@ export function ToolForm({
               </button>
             )}
             {editing && (
-              <button className="btn btn-ghost" type="button" disabled={pending} onClick={() => setConfirming("remove")}>
+              <button className="btn btn-ghost btn-ghost-danger" type="button" disabled={pending} onClick={() => setConfirming("remove")}>
                 Remove tool
               </button>
             )}

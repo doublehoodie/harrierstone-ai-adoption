@@ -5,13 +5,14 @@ import { createPortal } from "react-dom"
 
 /**
  * Every delete, remove, stop, end or pause goes through this dialog.
- * Pass `phrase` for anything that loses data: the button stays off until the name is typed exactly.
+ * Pass `phrase` for anything that loses data: the button stays off until the name is typed exactly, and it is red.
  */
 export function ConfirmDialog({
   title,
   children,
   confirmLabel,
   phrase,
+  danger = Boolean(phrase),
   pending = false,
   error,
   onConfirm,
@@ -21,6 +22,7 @@ export function ConfirmDialog({
   children: ReactNode
   confirmLabel: string
   phrase?: string
+  danger?: boolean
   pending?: boolean
   error?: string | null
   onConfirm: (typed: string) => void
@@ -82,7 +84,7 @@ export function ConfirmDialog({
           )}
           {error && <p className="form-error">{error}</p>}
           <div className="row">
-            <button type="submit" className="btn" disabled={!ready || pending}>
+            <button type="submit" className={danger ? "btn btn-danger" : "btn"} disabled={!ready || pending}>
               {pending ? "Working…" : confirmLabel}
             </button>
             <button
