@@ -14,6 +14,8 @@ export class ConnectorError extends Error {
     readonly status?: number,
     /** GitHub's X-Accepted-GitHub-Permissions on a refusal: the permission the request needed. */
     readonly neededPermission?: string | null,
+    /** The vendor's own reason on a refusal, from a JSON body's message, for adapters to tell cases apart. */
+    readonly vendorMessage?: string | null,
   ) {
     super(message)
   }
@@ -84,7 +86,7 @@ export function createHttp(options: HttpOptions): Http {
       const needed = response.headers.get("x-accepted-github-permissions")
       if (response.status === 401) throw new ConnectorError("auth", `${vendor} refused the key. Check it is the whole key and hasn't been revoked.`, 401)
       if (response.status === 403 && response.headers.get("x-ratelimit-remaining") !== "0") {
-        throw new ConnectorError("permission", `${vendor} says the key can't read this. Check the key was made by an admin with read access to usage and costs.`, 403, needed)
+        throw new ConnectorError("permission", `${vendor} says the key can't read this. Check the key was made by an admin with read access to usage and costs.`, 403, needed, await reason(response))
       }
       if (response.status === 429 || response.status === 403) {
         const reset = Number(response.headers.get("x-ratelimit-reset"))
@@ -100,7 +102,17 @@ export function createHttp(options: HttpOptions): Http {
         await wait(backoff[serverTries++])
         continue
       }
-      throw new ConnectorError("vendor", `${vendor} refused the request (error ${response.status}).`, response.status, needed)
+      throw new ConnectorError("vendor", `${vendor} refused the request (error ${response.status}).`, response.status, needed, await reason(response))
+    }
+  }
+
+  async function reason(response: Response): Promise<string | null> {
+    try {
+      const body = (await response.json()) as { message?: unknown; error?: { message?: unknown } }
+      const message = typeof body?.message === "string" ? body.message : typeof body?.error?.message === "string" ? body.error.message : null
+      return message ? message.slice(0, 300) : null
+    } catch {
+      return null
     }
   }
 

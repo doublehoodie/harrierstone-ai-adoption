@@ -613,13 +613,20 @@ describe("GitHub Copilot", () => {
         githubCopilotAdapter.test("777", install("Organization", () => {
           throw new ConnectorError("vendor", "x", 404)
         })),
-        /usage metrics policy/,
+        /usage metrics policy is off/,
       )
       await assert.rejects(
         githubCopilotAdapter.test("777", install("Organization", () => {
           throw new ConnectorError("permission", "x", 403, "organization_copilot_metrics=read")
         })),
         /accept the app's requested permissions.*It needs: organization_copilot_metrics=read/,
+      )
+      await assert.rejects(
+        githubCopilotAdapter.test("777", install("Organization", () => {
+          throw new ConnectorError("permission", "x", 403, "organization_copilot_metrics=read", "The 'Copilot usage metrics' policy must be enabled to use this API")
+        })),
+        /usage metrics policy is off/,
+        "GitHub's own reason wins over its permission header",
       )
       const removed = fakeHttp({ getJson: async () => { throw new ConnectorError("vendor", "x", 404) } })
       await assert.rejects(githubCopilotAdapter.test("777", removed), /removed from this GitHub organization/)
@@ -647,6 +654,10 @@ describe("GitHub Copilot", () => {
       (error: ConnectorError) => error.kind === "permission" && error.neededPermission === "members=read",
     )
     assert.deepEqual(await http([answer(403, {}, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1" }), answer(200, { ok: 1 })]).getJson("https://x", {}), { ok: 1 })
+    await assert.rejects(
+      http([answer(403, { message: "The 'Copilot usage metrics' policy must be enabled to use this API" }, { "x-accepted-github-permissions": "organization_copilot_metrics=read" })]).getJson("https://x", {}),
+      (error: ConnectorError) => /policy must be enabled/.test(error.vendorMessage ?? ""),
+    )
     await http([answer(404)]).delete("https://x", {})
     assert.equal(await http([new Response("a\nb", { status: 200 })]).getText("https://x", {}), "a\nb")
   })

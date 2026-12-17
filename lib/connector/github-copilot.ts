@@ -38,7 +38,7 @@ export interface CopilotRaw {
 type Row = Record<string, unknown>
 
 const POLICY_OFF =
-  "GitHub has no Copilot usage report for this organization. Check it has Copilot Business or Enterprise, and if it belongs to an enterprise, that the enterprise's Copilot usage metrics policy is on."
+  "GitHub's Copilot usage metrics policy is off for this organization, so it has no Copilot usage report. The organization needs Copilot Business or Enterprise, and an owner turns the policy on in the organization's Copilot policies. If the organization belongs to an enterprise, an enterprise owner turns it on there."
 
 /** Any activity: a positive count, or any feature marked used. */
 export function activeRow(row: Row): boolean {
@@ -94,6 +94,8 @@ export function daysOf(window: SyncWindow, today: string): string[] {
 }
 
 function permissionMessage(error: ConnectorError): ConnectorError {
+  // GitHub refuses with the permission header even when the permission is granted and the policy is off.
+  if (error.vendorMessage && /policy must be enabled/i.test(error.vendorMessage)) return new ConnectorError("permission", POLICY_OFF, 403)
   const needed = error.neededPermission ? ` It needs: ${error.neededPermission}.` : ""
   return new ConnectorError(
     "permission",
