@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { ConnectorError, createHttp, retryAfterMs } from "./connector/http"
+import { fakeHttp } from "./connector/fake-http"
 import { authorizeUrl, freshTokens, needsRefresh, newPkce, sameState } from "./connector/oauth"
 import { mapOpenAI, openaiAdapter, readCosts, readUsage } from "./connector/openai"
 import { anthropicAdapter, chunks, mapAnthropic, readCosts as readAnthropicCosts, readUsage as readAnthropicUsage } from "./connector/anthropic"
@@ -8,7 +9,10 @@ import { activity, claudeEnterpriseAdapter, mapClaudeEnterprise, readGroups, wee
 import { bindLiveSources, overlayConnections, storedConnections, usableSource } from "./connector/overlay"
 import { MissingKeyError, connectorKey, keyHint, open, seal } from "./connector/secret-box"
 import { defaultSettings, retryDelayHours, syncWindow } from "./connector/sync"
-import { createHash } from "node:crypto"
+import { createHash, createVerify, generateKeyPairSync } from "node:crypto"
+import { appJwt, githubAppConfig, installUrl, personCanReach } from "./connector/github-app"
+import { type CopilotRaw, activeRow, daysOf, githubCopilotAdapter, mapCopilot, readDay, readLines } from "./connector/github-copilot"
+import { checkInstall, decodeInstall, decodeResult, encodeInstall, newInstall } from "./connector/github-install"
 import { blankStudy } from "./study"
 import type { ChainNode } from "./types"
 
@@ -214,7 +218,7 @@ describe("OpenAI connector", () => {
         return pages[path].shift()
       },
     }
-    const raw = await openaiAdapter.fetch("sk-admin-test", window, http)
+    const raw = await openaiAdapter.fetch("sk-admin-test", window, fakeHttp(http))
     assert.equal(raw.costs.length, 6)
     const costUrl = new URL(asked[0])
     assert.deepEqual(costUrl.searchParams.getAll("group_by"), ["project_id"])
@@ -357,7 +361,7 @@ describe("Anthropic API connector", () => {
         return answers[parsed.pathname.replace("/v1/organizations/", "")].shift()
       },
     }
-    const raw = await anthropicAdapter.fetch("sk-ant-admin01-test", window, http)
+    const raw = await anthropicAdapter.fetch("sk-ant-admin01-test", window, fakeHttp(http))
     assert.equal(raw.costs.length, 6)
     assert.equal(asked[0].headers["anthropic-beta"], "analytics-usage-cost-2026-08-24")
     assert.equal(asked[0].headers["x-api-key"], "sk-ant-admin01-test")
@@ -422,7 +426,7 @@ describe("Claude Enterprise connector", () => {
         return { data: [{ user: { id: "u1" }, chat_metrics: { message_count: 4 } }, { user: { id: "u2" }, chat_metrics: { message_count: 0 } }], next_page: null }
       },
     }
-    const raw = await claudeEnterpriseAdapter.fetch("analytics-test-key", { from: "2026-12-07", to: "2026-12-17" }, http)
+    const raw = await claudeEnterpriseAdapter.fetch("analytics-test-key", { from: "2026-12-07", to: "2026-12-17" }, fakeHttp(http))
     assert.equal(raw.groups.length, 2)
     assert.deepEqual(raw.latest, { week: "2026-12-07", people: 1 })
     assert.equal(asked[0].searchParams.get("starting_date"), "2026-12-07")
@@ -430,5 +434,220 @@ describe("Claude Enterprise connector", () => {
     assert.equal(asked[1].searchParams.get("ending_date"), "2026-12-17")
     assert.equal(asked.length, 3, "one grouped request a week, and one company-wide count")
     assert.ok(!JSON.stringify(raw).includes("u1"), "no person's ID is kept")
+  })
+})
+
+describe("GitHub Copilot", () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
+  const pem = privateKey.export({ type: "pkcs1", format: "pem" }).toString()
+  const env = { GITHUB_APP_ID: "123", GITHUB_APP_CLIENT_ID: "Iv23test", GITHUB_APP_CLIENT_SECRET: "secret", GITHUB_APP_SLUG: "harrierstone", GITHUB_APP_PRIVATE_KEY: pem.replace(/\n/g, "\\n") }
+  const app = githubAppConfig(env)!
+  const settings = { tool: "GitHub Copilot", teamByProject: { platform: "Platform", "platform-oncall": "Platform", lab: "Lab" } }
+
+  it("reads the app's settings, and signs a short app token GitHub accepts", () => {
+    assert.ok(app, "a PEM with \\n written out still reads")
+    assert.equal(githubAppConfig({ ...env, GITHUB_APP_SLUG: "" }), null)
+    assert.equal(githubAppConfig({ ...env, GITHUB_APP_PRIVATE_KEY: "not a key" }), null)
+    const now = Date.parse("2026-12-17T10:00:00Z")
+    const [head, body, signature] = appJwt(app, now).split(".")
+    assert.deepEqual(JSON.parse(Buffer.from(head, "base64url").toString()), { alg: "RS256", typ: "JWT" })
+    const claims = JSON.parse(Buffer.from(body, "base64url").toString())
+    assert.equal(claims.iss, "Iv23test")
+    assert.equal(claims.iat, now / 1000 - 60, "a minute back, for clock drift")
+    assert.ok(claims.exp - now / 1000 <= 600, "GitHub allows ten minutes at most")
+    assert.ok(createVerify("RSA-SHA256").update(`${head}.${body}`).verify(publicKey, Buffer.from(signature, "base64url")))
+    assert.equal(installUrl(app, "abc"), "https://github.com/apps/harrierstone/installations/new?state=abc")
+  })
+
+  it("counts a person active on any count or any feature used, and joins each day's teams", () => {
+    assert.equal(activeRow({ user_initiated_interaction_count: 0, code_generation_activity_count: 0, used_chat: false }), false)
+    assert.equal(activeRow({ user_initiated_interaction_count: 3 }), true)
+    assert.equal(activeRow({ used_copilot_code_review_active: true }), true)
+    assert.deepEqual(readLines('{"a":1}\n\nnot json\n[1]\n{"b":2}\n'), [{ a: 1 }, { b: 2 }], "blank, broken and non-object lines are skipped")
+    const day = readDay("2026-12-08", [{ user_id: 1, user_initiated_interaction_count: 2 }, { user_id: 2 }], [{ user_id: 1, slug: "platform" }, { user_id: 1, slug: "platform" }, { user_id: 2, slug: "lab" }])
+    assert.deepEqual(day, { day: "2026-12-08", active: ["1"], teams: { "1": ["platform"], "2": ["lab"] } })
+    assert.deepEqual(daysOf({ from: "2026-12-14", to: "2026-12-21" }, "2026-12-17"), ["2026-12-14", "2026-12-15", "2026-12-16"], "only days before today")
+    assert.deepEqual(daysOf({ from: "2025-10-08", to: "2025-10-11" }, "2026-12-17"), ["2025-10-10"], "nothing before GitHub's first report")
+  })
+
+  it("maps distinct people per roster team per week, and explains who isn't counted", () => {
+    const raw: CopilotRaw = {
+      days: [
+        // Person 1 is in two GitHub teams matched to the same roster team: they count once.
+        { day: "2026-12-07", active: ["1", "3"], teams: { "1": ["platform", "platform-oncall"], "2": ["lab"], "3": ["design"] } },
+        { day: "2026-12-08", active: ["1", "4"], teams: { "1": ["platform"], "2": ["lab"] } },
+      ],
+      missing: ["2026-12-15"],
+    }
+    const out = mapCopilot(raw, settings, { from: "2026-12-07", to: "2026-12-14" })
+    assert.deepEqual(
+      out.facts.usage?.sort((a, b) => a.team.localeCompare(b.team)),
+      [
+        { week: "2026-12-07", team: "Lab", metric: "usage.active_users", tool: "GitHub Copilot", value: 0, n: 0 },
+        { week: "2026-12-07", team: "Platform", metric: "usage.active_users", tool: "GitHub Copilot", value: 1, n: 1 },
+      ],
+      "a matched team in the report gets a value even when nobody in it used Copilot",
+    )
+    assert.ok(out.notes.some((note) => /^3 people used GitHub Copilot in the week of Dec 7/.test(note)))
+    assert.ok(out.notes.some((note) => /^1 of them wasn't in a team GitHub reports/.test(note) && /fewer than 5/.test(note)))
+    assert.ok(out.notes.some((note) => /^1 GitHub team isn't matched/.test(note)))
+    assert.ok(out.notes.some((note) => /no report for 1 day, the latest Dec 15/.test(note)))
+  })
+
+  it("lets a person connect only an installation their own GitHub account can reach", async () => {
+    const asked: string[] = []
+    const reach = (ids: number[]) =>
+      fakeHttp({
+        async postJson(url, _headers, body) {
+          asked.push(url)
+          assert.deepEqual(body, { client_id: "Iv23test", client_secret: "secret", code: "code123" })
+          return { access_token: "ghu_person" }
+        },
+        async getJson(url, headers) {
+          assert.equal(headers.authorization, "Bearer ghu_person")
+          assert.match(url, /\/user\/installations\?per_page=100&page=1$/)
+          return { total_count: ids.length, installations: ids.map((id) => ({ id })) }
+        },
+      })
+    assert.equal(await personCanReach(app, reach([555, 777]), "code123", "777"), true)
+    assert.equal(await personCanReach(app, reach([555]), "code123", "777"), false, "a faked installation ID is refused")
+    assert.equal(await personCanReach(app, reach([777]), "code123", "777 OR 1"), false)
+    assert.equal(asked[0], "https://github.com/login/oauth/access_token")
+    const refused = fakeHttp({ postJson: async () => ({ error: "bad_verification_code" }) })
+    assert.equal(await personCanReach(app, refused, "code123", "777"), false)
+  })
+
+  it("finishes an install only from the browser that started it, with GitHub's proof", async () => {
+    const now = Date.parse("2026-12-17T10:00:00Z")
+    const start = newInstall("t".repeat(43), now)
+    assert.deepEqual(decodeInstall(encodeInstall(start), now + 60_000), start)
+    assert.equal(decodeInstall(encodeInstall(start), now + 31 * 60_000), null, "an install left half an hour is dropped")
+    assert.equal(newInstall("../../evil", now).link, null)
+    const ok = fakeHttp({ postJson: async () => ({ access_token: "ghu_person" }), getJson: async () => ({ installations: [{ id: 777 }] }) })
+    const query: { code: string | null; installationId: string | null; setupAction: string | null; state: string | null; error: string | null } = { code: "code123", installationId: "777", setupAction: "install", state: start.state, error: null }
+    assert.deepEqual(await checkInstall(app, ok, start, query), { ok: true, installationId: "777" })
+    assert.deepEqual(await checkInstall(app, ok, start, { ...query, state: null }), { ok: true, installationId: "777" }, "GitHub may not echo the state")
+    const fail = async (startValue: typeof start | null, changed: Partial<typeof query>) => {
+      const result = await checkInstall(app, ok, startValue, { ...query, ...changed })
+      assert.equal(result.ok, false)
+      return result.ok ? "" : result.message
+    }
+    assert.match(await fail(null, {}), /another browser/)
+    assert.match(await fail(start, { state: "other" }), /didn't start here/)
+    assert.match(await fail(start, { error: "access_denied" }), /cancelled/)
+    assert.match(await fail(start, { setupAction: "request", installationId: null }), /owners/)
+    assert.match(await fail(start, { code: null }), /can't confirm/)
+    assert.match(await fail(start, { installationId: "abc" }), /didn't send back an installation/)
+    assert.deepEqual(decodeResult(Buffer.from(JSON.stringify({ ok: true, message: "Connected." })).toString("base64url")), { ok: true, message: "Connected." })
+    assert.equal(decodeResult("%%%"), null)
+  })
+
+  it("fetches each day's two reports through their signed links, sending no token to the links", async () => {
+    const previous = process.env
+    process.env = { ...previous, ...env }
+    try {
+      const downloads: { url: string; headers: Record<string, string> }[] = []
+      const tokenHeaders: Record<string, string>[] = []
+      const http = fakeHttp({
+        async getJson(url, headers) {
+          const path = new URL(url).pathname
+          if (path === "/app/installations/777") return { account: { login: "acme", type: "Organization" }, suspended_at: null }
+          tokenHeaders.push(headers)
+          const day = new URL(url).searchParams.get("day")
+          if (day === "2026-12-09") throw new ConnectorError("vendor", "GitHub refused the request (error 404).", 404)
+          const kind = path.endsWith("users-1-day") ? "users" : "teams"
+          return { download_links: [`https://files.example/${kind}-${day}.ndjson?sig=1`], report_day: day }
+        },
+        async postJson(url) {
+          assert.equal(url, "https://api.github.com/app/installations/777/access_tokens")
+          return { token: "ghs_install" }
+        },
+        async getText(url, headers) {
+          downloads.push({ url, headers })
+          return url.includes("/users-")
+            ? '{"user_id":1,"user_initiated_interaction_count":4}\n{"user_id":2,"user_initiated_interaction_count":0}\n'
+            : '{"user_id":1,"slug":"platform"}\n'
+        },
+      })
+      const raw = await githubCopilotAdapter.fetch("777", { from: "2026-12-07", to: "2026-12-10" }, http)
+      assert.deepEqual(raw.missing, ["2026-12-09"])
+      assert.deepEqual(raw.days.map((day) => day.day).sort(), ["2026-12-07", "2026-12-08"])
+      assert.deepEqual(raw.days[0].active, ["1"])
+      assert.ok(downloads.every((item) => Object.keys(item.headers).length === 0), "signed links get no token")
+      assert.ok(tokenHeaders.every((headers) => headers.authorization === "Bearer ghs_install" && headers["x-github-api-version"] === "2026-03-10"))
+      assert.equal(tokenHeaders.length, 5, "two reports a day, and none for a day GitHub has no users report")
+
+      const off = fakeHttp({
+        getJson: async (url) => {
+          if (new URL(url).pathname.startsWith("/app/")) return { account: { login: "acme", type: "Organization" } }
+          throw new ConnectorError("vendor", "x", 404)
+        },
+        postJson: async () => ({ token: "ghs_install" }),
+      })
+      await assert.rejects(githubCopilotAdapter.fetch("777", { from: "2026-11-02", to: "2026-11-05" }, off), /usage metrics policy/)
+    } finally {
+      process.env = previous
+    }
+  })
+
+  it("checks a new installation: an organization, Copilot reports turned on, and its teams", async () => {
+    const previous = process.env
+    process.env = { ...previous, ...env }
+    try {
+      const install = (type: string, reports: () => unknown) =>
+        fakeHttp({
+          async getJson(url) {
+            const path = new URL(url).pathname
+            if (path.startsWith("/app/installations/")) return { account: { login: "acme", type }, suspended_at: null }
+            if (path.endsWith("/organization-28-day/latest")) return reports()
+            const page = Number(new URL(url).searchParams.get("page"))
+            return page === 1 ? [{ slug: "platform", name: "Platform" }, { slug: "lab", name: "Lab" }] : []
+          },
+          postJson: async () => ({ token: "ghs_install" }),
+        })
+      const found = await githubCopilotAdapter.test("777", install("Organization", () => ({ download_links: [] })))
+      assert.equal(found.label, "GitHub organization acme, 2 teams")
+      assert.deepEqual(found.discovered.projects, [{ id: "lab", name: "Lab" }, { id: "platform", name: "Platform" }])
+      await assert.rejects(githubCopilotAdapter.test("777", install("User", () => ({}))), /personal GitHub account/)
+      await assert.rejects(
+        githubCopilotAdapter.test("777", install("Organization", () => {
+          throw new ConnectorError("vendor", "x", 404)
+        })),
+        /usage metrics policy/,
+      )
+      await assert.rejects(
+        githubCopilotAdapter.test("777", install("Organization", () => {
+          throw new ConnectorError("permission", "x", 403, "organization_copilot_metrics=read")
+        })),
+        /accept the app's requested permissions.*It needs: organization_copilot_metrics=read/,
+      )
+      const removed = fakeHttp({ getJson: async () => { throw new ConnectorError("vendor", "x", 404) } })
+      await assert.rejects(githubCopilotAdapter.test("777", removed), /removed from this GitHub organization/)
+    } finally {
+      process.env = previous
+    }
+  })
+
+  it("reads GitHub's permission header and its rate limit on a 403, and a delete of something already gone is done", async () => {
+    const http = (responses: (Response | Error)[]) => {
+      const queue = [...responses]
+      return createHttp({
+        vendor: "GitHub",
+        fetch: (async () => {
+          const next = queue.shift()!
+          if (next instanceof Error) throw next
+          return next
+        }) as typeof fetch,
+        sleep: async () => {},
+        now: () => 0,
+      })
+    }
+    await assert.rejects(
+      http([answer(403, {}, { "x-accepted-github-permissions": "members=read" })]).getJson("https://x", {}),
+      (error: ConnectorError) => error.kind === "permission" && error.neededPermission === "members=read",
+    )
+    assert.deepEqual(await http([answer(403, {}, { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1" }), answer(200, { ok: 1 })]).getJson("https://x", {}), { ok: 1 })
+    await http([answer(404)]).delete("https://x", {})
+    assert.equal(await http([new Response("a\nb", { status: 200 })]).getText("https://x", {}), "a\nb")
   })
 })

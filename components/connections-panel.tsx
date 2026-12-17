@@ -25,6 +25,8 @@ export interface AvailableConnector {
   keyName: string
   setup: string[]
   permissions: string[]
+  /** Connected by installing HarrierStone's app on the system, not by pasting a key. */
+  app: boolean
 }
 
 export interface ConnectionRow {
@@ -32,6 +34,8 @@ export interface ConnectionRow {
   name: string
   label: string
   keyHint: string | null
+  /** Connected by installing HarrierStone's app; disconnecting removes it. */
+  app: boolean
   failing: boolean
   health: string
   lastError: string | null
@@ -69,6 +73,7 @@ export function ConnectionsPanel({
   runs,
   invites,
   teams,
+  notice,
   owner,
   canInvite,
 }: {
@@ -77,17 +82,24 @@ export function ConnectionsPanel({
   runs: SyncLogRow[]
   invites: InviteRow[]
   teams: string[]
+  /** The answer from an app install, shown once on the way back. */
+  notice: { ok: boolean; message: string } | null
   owner: boolean
   canInvite: boolean
 }) {
   return (
-    <section className="card stack">
+    <section className="card stack" id="connections">
       <div className="stack" style={{ gap: 4 }}>
         <h2 className="font-semibold">Connections</h2>
         <p className="text-sm text-muted">
           Systems HarrierStone reads on its own, once a day. Each sync saves like an upload: it shows in the upload history and can be rolled back.
         </p>
       </div>
+      {notice && (
+        <p className={notice.ok ? "text-sm" : "text-sm form-error"} role={notice.ok ? "status" : "alert"}>
+          {notice.message}
+        </p>
+      )}
       {connections.length === 0 && available.length === 0 && <p className="text-sm text-muted">Every connector HarrierStone offers is connected.</p>}
       {connections.map((connection) => (
         <ConnectionCard key={connection.id} connection={connection} teams={teams} owner={owner} />
@@ -203,7 +215,7 @@ function ConnectionCard({ connection, teams, owner }: { connection: ConnectionRo
             <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => syncNowAction(connection.id))}>
               {pending ? "Syncing…" : "Sync now"}
             </button>
-            <DisconnectConnection id={connection.id} name={connection.name} />
+            <DisconnectConnection id={connection.id} name={connection.name} app={connection.app} />
           </div>
         )}
       </div>
@@ -302,7 +314,14 @@ function NewConnection({ connector, owner, canInvite }: { connector: AvailableCo
           <li key={line}>{line}</li>
         ))}
       </ul>
-      {owner && (
+      {owner && connector.app && (
+        <div>
+          <a className="btn" href="/api/github/install">
+            Install on {connector.vendor}
+          </a>
+        </div>
+      )}
+      {owner && !connector.app && (
         <form
           className="data-upload-row"
           onSubmit={(event) => {
@@ -385,7 +404,7 @@ function NewConnection({ connector, owner, canInvite }: { connector: AvailableCo
   )
 }
 
-function DisconnectConnection({ id, name }: { id: string; name: string }) {
+function DisconnectConnection({ id, name, app }: { id: string; name: string; app: boolean }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -417,8 +436,13 @@ function DisconnectConnection({ id, name }: { id: string; name: string }) {
             })
           }
         >
-          <p>HarrierStone deletes the stored key now and stops syncing. Values already saved stay in use; roll them back in the upload history if you don&apos;t want them.</p>
-          <p>This can&apos;t be undone. Connect again with a new key to resume.</p>
+          <p>
+            {app
+              ? "HarrierStone removes its app from the organization now and stops syncing."
+              : "HarrierStone deletes the stored key now and stops syncing."}{" "}
+            Values already saved stay in use; roll them back in the upload history if you don&apos;t want them.
+          </p>
+          <p>This can&apos;t be undone. {app ? "Install the app again to resume." : "Connect again with a new key to resume."}</p>
         </ConfirmDialog>
       )}
     </>

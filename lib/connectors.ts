@@ -1,7 +1,7 @@
 export type SourceCategory = "usage" | "outcomes" | "spend" | "existing" | "org" | "mcp"
 
 /** How a company connects this source. The dialog shows only this method's fields. */
-export type ConnectMethod = "sign-in" | "admin-key" | "contract" | "warehouse" | "file"
+export type ConnectMethod = "sign-in" | "admin-key" | "app-install" | "contract" | "warehouse" | "file"
 
 export interface SourceAdapter {
   id: string
@@ -73,10 +73,10 @@ const SOURCE_LIST: Omit<SourceAdapter, "method" | "provider" | "adminRole" | "ke
     name: "GitHub Copilot",
     category: "usage",
     mode: "unconfigured",
-    note: "Org owner, read-only Copilot report.",
+    note: "Org owner installs the HarrierStone GitHub App, read-only.",
     button: "Connect GitHub",
-    access: "An organization owner with read-only access to the Copilot usage report.",
-    writes: "Team-week usage: active people, sessions, breadth, seat cost, and token cost.",
+    access: "An organization owner installs the HarrierStone GitHub App with read-only access to Copilot metrics and teams.",
+    writes: "Team-week usage: active people.",
   },
   {
     id: "cursor",
@@ -391,6 +391,16 @@ const SOURCE_LIST: Omit<SourceAdapter, "method" | "provider" | "adminRole" | "ke
     writes: "License cost for the year.",
   },
   {
+    id: "github-copilot-seats",
+    name: "GitHub Copilot seats",
+    category: "spend",
+    mode: "unconfigured",
+    note: "Seat license for GitHub Copilot.",
+    button: "Connect GitHub Copilot seats",
+    access: "The seat contract: price, seats, and renewal.",
+    writes: "License cost for the year.",
+  },
+  {
     id: "zylo",
     name: "Zylo",
     category: "spend",
@@ -540,7 +550,11 @@ const SIGN_IN: Record<string, { provider: string; adminRole: string }> = {
   "gcp-billing": { provider: "Google", adminRole: "Billing account admin" },
 }
 
-const CONTRACT = new Set(["chatgpt", "copilot-m365", "gemini", "github-copilot", "cursor-seats"])
+const CONTRACT = new Set(["chatgpt", "copilot-m365", "gemini", "github-copilot-seats", "cursor-seats"])
+/** Installed as the client's own app, such as the HarrierStone GitHub App. */
+const APP_INSTALL: Record<string, { provider: string; adminRole: string }> = {
+  "github-copilot": { provider: "GitHub", adminRole: "Organization owner" },
+}
 const WAREHOUSE = new Set(["snowflake", "bigquery", "databricks"])
 
 const KEY_HINT: Record<string, string> = {
@@ -562,6 +576,8 @@ function attachMethod(source: Omit<SourceAdapter, "method" | "provider" | "admin
   if (source.mode === "csv" || source.id.startsWith("csv-")) return { ...source, method: "file" }
   const sign = SIGN_IN[source.id]
   if (sign) return { ...source, method: "sign-in", provider: sign.provider, adminRole: sign.adminRole }
+  const app = APP_INSTALL[source.id]
+  if (app) return { ...source, method: "app-install", provider: app.provider, adminRole: app.adminRole }
   if (CONTRACT.has(source.id)) return { ...source, method: "contract" }
   if (WAREHOUSE.has(source.id)) return { ...source, method: "warehouse" }
   return { ...source, method: "admin-key", keyHint: KEY_HINT[source.id] ?? source.access ?? "The admin console for this system." }
@@ -588,6 +604,7 @@ const TOOL_VENDOR: Record<string, string> = {
   "copilot-m365": "Microsoft",
   gemini: "Google",
   "github-copilot": "GitHub",
+  "github-copilot-seats": "GitHub",
   cursor: "Anysphere",
   "claude-code": "Anthropic",
   "workday-learning": "Workday",

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { generateKeyPairSync } from "node:crypto"
+import { fakeHttp } from "./connector/fake-http"
 import { after, before, describe, it } from "node:test"
 import { PGlite } from "@electric-sql/pglite"
 import { drizzle } from "drizzle-orm/pglite"
@@ -719,7 +721,7 @@ describe("connections", () => {
   const ADMIN_KEY = `sk-admin-${"k".repeat(30)}wxyz`
   const NOW = new Date("2026-12-16T07:00:00Z")
   const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 1000
-  const okHttp: Http = {
+  const okHttp: Http = fakeHttp({
     async getJson(url) {
       const path = new URL(url).pathname.replace("/v1/organization/", "")
       if (path === "projects") return { data: [{ id: "proj_platform", name: "Platform" }, { id: "proj_lab", name: "Lab" }], has_more: false }
@@ -731,12 +733,12 @@ describe("connections", () => {
         has_more: false,
       }
     },
-  }
-  const refusingHttp: Http = {
+  })
+  const refusingHttp: Http = fakeHttp({
     async getJson() {
       throw new ConnectorError("auth", "OpenAI refused the key. Check it is the whole key and hasn't been revoked.")
     },
-  }
+  })
   const deps = (http: Http = okHttp): SyncDeps => ({ key: KEY, now: () => NOW, http: () => http })
   const deadline = NOW.getTime() + 45_000
   let connectionId = ""
@@ -826,14 +828,14 @@ describe("connections", () => {
 
   it("a long first sync runs in parts, back to back while there's time, and each part is logged", async () => {
     const asked: string[] = []
-    const claudeHttp: Http = {
+    const claudeHttp: Http = fakeHttp({
       async getJson(url) {
         const parsed = new URL(url)
         asked.push(parsed.searchParams.get("starting_date") ?? "")
         const row = { rbac_group_id: "rbac_group_platform", rbac_group_name: "Platform", distinct_user_count: 3, chat_metrics: { message_count: 7 } }
         return parsed.searchParams.has("group_by[]") ? { data: [row], next_page: null } : { data: [{ user: { id: "u1" }, chat_metrics: { message_count: 2 } }], next_page: null }
       },
-    }
+    })
     const connected = await connectWithKey(db, deps(claudeHttp), { companyId: companyA, adapterId: "claude", key: `analytics-${"k".repeat(30)}`, connectedBy: USER_A, connectedByEmail: EMAIL[USER_A], via: "app" })
     assert.ok(connected.ok, connected.ok ? "" : connected.error)
     if (!connected.ok) return
@@ -849,6 +851,49 @@ describe("connections", () => {
     assert.ok(facts.some((fact) => fact.tool === "Claude" && fact.team === "Platform" && fact.metric === "usage.active_users" && fact.week === "2026-06-22" && fact.value === 3))
     assert.ok(facts.some((fact) => fact.tool === "Claude" && fact.week === "2026-12-14"))
     assert.ok(asked.length > 26)
+  })
+
+  it("GitHub Copilot connects by installation, never by a pasted key, and saves people per team", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 })
+    const previous = process.env
+    process.env = {
+      ...previous,
+      GITHUB_APP_ID: "123",
+      GITHUB_APP_CLIENT_ID: "Iv23test",
+      GITHUB_APP_CLIENT_SECRET: "secret",
+      GITHUB_APP_SLUG: "harrierstone",
+      GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }).toString(),
+    }
+    try {
+      const githubHttp: Http = fakeHttp({
+        async getJson(url) {
+          const parsed = new URL(url)
+          if (parsed.pathname === "/app/installations/4242") return { account: { login: "acme", type: "Organization" }, suspended_at: null }
+          if (parsed.pathname.endsWith("/teams")) return parsed.searchParams.get("page") === "1" ? [{ slug: "platform", name: "Platform" }] : []
+          if (parsed.pathname.endsWith("/organization-28-day/latest")) return { download_links: [] }
+          const kind = parsed.pathname.endsWith("users-1-day") ? "users" : "teams"
+          return { download_links: [`https://files.example/${kind}.ndjson`] }
+        },
+        postJson: async () => ({ token: "ghs_install" }),
+        getText: async (url) => (url.includes("users") ? '{"user_id":1,"used_chat":true}\n{"user_id":2,"used_chat":true}\n' : '{"user_id":1,"slug":"platform"}\n'),
+      })
+      const pasted = await connectWithKey(db, deps(githubHttp), { companyId: companyA, adapterId: "github-copilot", key: ADMIN_KEY, connectedBy: USER_A, connectedByEmail: EMAIL[USER_A], via: "app" })
+      assert.equal(pasted.ok, false, "a pasted key isn't an installation")
+      const connected = await connectWithKey(db, deps(githubHttp), { companyId: companyA, adapterId: "github-copilot", key: "4242", connectedBy: USER_A, connectedByEmail: EMAIL[USER_A], via: "app" })
+      assert.ok(connected.ok, connected.ok ? "" : connected.error)
+      if (!connected.ok) return
+      assert.equal(connected.label, "GitHub organization acme, 1 team")
+      const outcome = await syncConnection(db, deps(githubHttp), connected.connectionId, "connect", deadline)
+      assert.ok(outcome.ok, outcome.error ?? "")
+      assert.equal(outcome.partial, true, "26 weeks of days run in parts of four weeks")
+      const [connection] = (await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))).filter((item) => item.id === connected.connectionId)
+      assert.deepEqual(connection.settings.teamByProject, { platform: "Platform" }, "a GitHub team named like a roster team is matched")
+      const facts = await runAs(db, { userId: VIEWER }, (tx) => currentFacts(tx, companyA))
+      assert.ok(facts.some((fact) => fact.tool === "GitHub Copilot" && fact.team === "Platform" && fact.metric === "usage.active_users" && fact.value === 1))
+      assert.ok(outcome.notes.some((note) => /2 people used GitHub Copilot/.test(note)))
+    } finally {
+      process.env = previous
+    }
   })
 
   it("connect links: study leads make them, they work once, and the stored hash stays hidden", async () => {

@@ -10,6 +10,10 @@ export class ConnectorError extends Error {
   constructor(
     readonly kind: ConnectorErrorKind,
     message: string,
+    /** The HTTP status, when the vendor answered with an error. */
+    readonly status?: number,
+    /** GitHub's X-Accepted-GitHub-Permissions on a refusal: the permission the request needed. */
+    readonly neededPermission?: string | null,
   ) {
     super(message)
   }
@@ -17,6 +21,12 @@ export class ConnectorError extends Error {
 
 export interface Http {
   getJson(url: string, headers: Record<string, string>): Promise<unknown>
+  /** POST with a JSON body, or none. */
+  postJson(url: string, headers: Record<string, string>, body?: unknown): Promise<unknown>
+  /** DELETE; a 404 counts as done. */
+  delete(url: string, headers: Record<string, string>): Promise<void>
+  /** A file as text, such as a report at a signed download link. */
+  getText(url: string, headers: Record<string, string>): Promise<string>
 }
 
 export interface HttpOptions {
@@ -57,41 +67,68 @@ export function createHttp(options: HttpOptions): Http {
     await sleep(ms)
   }
 
+  async function call(url: string, init: { method: string; headers: Record<string, string>; body?: string }, okWhen404 = false): Promise<Response | null> {
+    let serverTries = 0
+    let rateTries = 0
+    for (;;) {
+      let response: Response
+      try {
+        response = await doFetch(url, init)
+      } catch {
+        if (serverTries >= backoff.length) throw new ConnectorError("network", `HarrierStone couldn't reach ${vendor}. The next sync tries again.`)
+        await wait(backoff[serverTries++])
+        continue
+      }
+      if (response.ok) return response
+      if (okWhen404 && response.status === 404) return null
+      const needed = response.headers.get("x-accepted-github-permissions")
+      if (response.status === 401) throw new ConnectorError("auth", `${vendor} refused the key. Check it is the whole key and hasn't been revoked.`, 401)
+      if (response.status === 403 && response.headers.get("x-ratelimit-remaining") !== "0") {
+        throw new ConnectorError("permission", `${vendor} says the key can't read this. Check the key was made by an admin with read access to usage and costs.`, 403, needed)
+      }
+      if (response.status === 429 || response.status === 403) {
+        const reset = Number(response.headers.get("x-ratelimit-reset"))
+        const untilReset = Number.isFinite(reset) && reset > 0 ? reset * 1000 - now() : null
+        const asked = retryAfterMs(response.headers.get("retry-after"), now()) ?? untilReset ?? backoff[Math.min(rateTries, backoff.length - 1)]
+        if (rateTries >= 3 || asked > MAX_RATE_WAIT) throw new ConnectorError("rate_limit", `${vendor} asked HarrierStone to slow down. The next sync tries again.`, response.status)
+        rateTries++
+        await wait(Math.max(0, asked))
+        continue
+      }
+      if (response.status >= 500) {
+        if (serverTries >= backoff.length) throw new ConnectorError("vendor", `${vendor} had a problem on its side (error ${response.status}). The next sync tries again.`, response.status)
+        await wait(backoff[serverTries++])
+        continue
+      }
+      throw new ConnectorError("vendor", `${vendor} refused the request (error ${response.status}).`, response.status, needed)
+    }
+  }
+
+  async function json(response: Response): Promise<unknown> {
+    try {
+      return await response.json()
+    } catch {
+      throw new ConnectorError("bad_response", `${vendor} sent an answer HarrierStone couldn't read.`)
+    }
+  }
+
   return {
     async getJson(url, headers) {
-      let serverTries = 0
-      let rateTries = 0
-      for (;;) {
-        let response: Response
-        try {
-          response = await doFetch(url, { headers: { accept: "application/json", ...headers } })
-        } catch {
-          if (serverTries >= backoff.length) throw new ConnectorError("network", `HarrierStone couldn't reach ${vendor}. The next sync tries again.`)
-          await wait(backoff[serverTries++])
-          continue
-        }
-        if (response.ok) {
-          try {
-            return await response.json()
-          } catch {
-            throw new ConnectorError("bad_response", `${vendor} sent an answer HarrierStone couldn't read.`)
-          }
-        }
-        if (response.status === 401) throw new ConnectorError("auth", `${vendor} refused the key. Check it is the whole key and hasn't been revoked.`)
-        if (response.status === 403) throw new ConnectorError("permission", `${vendor} says the key can't read this. Check the key was made by an admin with read access to usage and costs.`)
-        if (response.status === 429) {
-          const asked = retryAfterMs(response.headers.get("retry-after"), now()) ?? backoff[Math.min(rateTries, backoff.length - 1)]
-          if (rateTries >= 3 || asked > MAX_RATE_WAIT) throw new ConnectorError("rate_limit", `${vendor} asked HarrierStone to slow down. The next sync tries again.`)
-          rateTries++
-          await wait(asked)
-          continue
-        }
-        if (response.status >= 500) {
-          if (serverTries >= backoff.length) throw new ConnectorError("vendor", `${vendor} had a problem on its side (error ${response.status}). The next sync tries again.`)
-          await wait(backoff[serverTries++])
-          continue
-        }
-        throw new ConnectorError("vendor", `${vendor} refused the request (error ${response.status}).`)
+      return json((await call(url, { method: "GET", headers: { accept: "application/json", ...headers } }))!)
+    },
+    async postJson(url, headers, body) {
+      const init = { method: "POST", headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }
+      return json((await call(url, init))!)
+    },
+    async delete(url, headers) {
+      await call(url, { method: "DELETE", headers: { accept: "application/json", ...headers } }, true)
+    },
+    async getText(url, headers) {
+      const response = (await call(url, { method: "GET", headers }))!
+      try {
+        return await response.text()
+      } catch {
+        throw new ConnectorError("bad_response", `${vendor} sent a file HarrierStone couldn't read.`)
       }
     },
   }

@@ -1,7 +1,7 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
-import { connectLive, makeInvite, syncNow } from "@/lib/connector/app"
+import { connectLive, keyForRelease, makeInvite, releaseOnVendor, syncNow } from "@/lib/connector/app"
 import { liveAdapter } from "@/lib/connector/registry"
 import { disconnect, readConnection, revokeInvite, updateSettings } from "@/lib/connector/store"
 import { companyContext } from "@/lib/ingest-run"
@@ -81,8 +81,12 @@ export async function disconnectAction(connectionId: string): Promise<{ ok: true
   if (denied) return denied
   const viewer = await currentViewer()
   const { companyId } = await currentAccess()
+  const owned = await asMember((tx) => readConnection(tx, companyId, connectionId))
+  // Read before disconnecting: the stored key is deleted with it, and GitHub's app is removed with this key.
+  const key = owned ? await keyForRelease(owned.id) : null
   const adapterId = await asMember((tx) => disconnect(tx, companyId, connectionId, viewer?.kind === "member" ? viewer.email : null))
   if (!adapterId) return { ok: false, error: "That connection is already disconnected or isn't in your company." }
+  await releaseOnVendor(adapterId, key)
   await audit("connection.disconnected", liveAdapter(adapterId)?.name ?? adapterId, {})
   refresh()
   return { ok: true }

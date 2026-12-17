@@ -109,7 +109,9 @@ export async function connectWithKey(
   const adapter = liveAdapter(input.adapterId)
   if (!adapter) return { ok: false, error: "HarrierStone can't connect to this system yet. Upload its file on the Data page." }
   const key = input.key.trim()
-  if (key.length < 20 || /\s/.test(key)) return { ok: false, error: `Paste the whole ${adapter.keyName}.` }
+  if (adapter.method === "app-install") {
+    if (!/^[1-9][0-9]{0,15}$/.test(key)) return { ok: false, error: `GitHub didn't send back a valid installation. Install the app again.` }
+  } else if (key.length < 20 || /\s/.test(key)) return { ok: false, error: `Paste the whole ${adapter.keyName}.` }
   const wrong = adapter.wrongKey?.(key)
   if (wrong) return { ok: false, error: wrong }
   let label: string
@@ -148,7 +150,7 @@ export async function connectWithKey(
   } catch (error) {
     if (error instanceof SyncRefused) return { ok: false, error: error.message }
     if (String((error as { code?: string })?.code ?? (error as { cause?: { code?: string } })?.cause?.code) === "23505") {
-      return { ok: false, error: `${adapter.name} is already connected. Disconnect it on the Data page to use a different key.` }
+      return { ok: false, error: `${adapter.name} is already connected. Disconnect it on the Data page to connect a different ${adapter.method === "app-install" ? "account" : "key"}.` }
     }
     throw error
   }

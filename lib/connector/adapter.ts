@@ -42,7 +42,8 @@ export interface LiveAdapter<Raw = unknown> {
   id: string
   name: string
   vendor: string
-  method: "admin-key"
+  /** admin-key: the client pastes a key. app-install: the client installs HarrierStone's app; the stored key is the installation ID. */
+  method: "admin-key" | "app-install"
   /** What the key is called where the client makes it, such as "OpenAI admin key". */
   keyName: string
   /** What to make, where, and what it can read. Shown before anyone enters a key. */
@@ -62,4 +63,6 @@ export interface LiveAdapter<Raw = unknown> {
   test(key: string, http: Http): Promise<{ label: string; discovered: Discovered }>
   fetch(key: string, window: SyncWindow, http: Http): Promise<Raw>
   map(raw: Raw, settings: ConnectionSettings, window: SyncWindow): AdapterOutput
+  /** Undoes the connection on the system's side, such as removing an installed app. Best effort. */
+  disconnect?(key: string, http: Http): Promise<void>
 }

@@ -1368,6 +1368,24 @@ function ConnectDialog({
             </button>
           </>
         )}
+        {method === "app-install" && live && (
+          <>
+            <ol className="data-steps">
+              {live.setup.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ol>
+            <ul className="data-steps text-muted">
+              {live.permissions.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            <p className="text-sm">After installing, you come back to the Data page. Then choose {sourceOptionLabel(adapterId)} for this block again.</p>
+            <a className="btn" href="/api/github/install">
+              Install on {live.vendor}
+            </a>
+          </>
+        )}
         {method === "admin-key" && (
           <>
             {live ? (

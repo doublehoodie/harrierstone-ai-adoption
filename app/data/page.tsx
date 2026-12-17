@@ -1,3 +1,5 @@
+import { cookies } from "next/headers"
+import { RESULT_COOKIE, decodeResult } from "@/lib/connector/github-install"
 import { ConnectionsPanel, type ConnectionRow, type SyncLogRow } from "@/components/connections-panel"
 import { DataUpload, FileDrops, RollBackUpload, UploadErrors } from "@/components/data-upload"
 import { liveAdapter, liveAdapterIds } from "@/lib/connector/registry"
@@ -42,8 +44,9 @@ function weeksLine(from: string | null, to: string | null): string {
 export const maxDuration = 60
 
 /** Files that feed the studies: upload, map, check, save, and roll back. */
-export default async function DataPage({ searchParams }: { searchParams: Promise<{ source?: string }> }) {
+export default async function DataPage({ searchParams }: { searchParams: Promise<{ source?: string; github?: string }> }) {
   const params = await searchParams
+  const notice = params.github ? decodeResult((await cookies()).get(RESULT_COOKIE)?.value) : null
   const access = await currentAccess()
   const initial: Source = params.source && isSource(params.source) ? params.source : "roster"
   const owner = !access.sample && can(access.role, "company.connections")
@@ -66,7 +69,8 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
     id: connection.id,
     name: adapterName(connection.adapterId),
     label: connection.label,
-    keyHint: connection.keyHint,
+    keyHint: liveAdapter(connection.adapterId)?.method === "app-install" ? null : connection.keyHint,
+    app: liveAdapter(connection.adapterId)?.method === "app-install",
     failing: connection.status === "failing",
     health: healthLine(connection),
     lastError: connection.lastError,
@@ -93,7 +97,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
     .filter((id) => !connectedIds.has(id))
     .map((id) => {
       const adapter = liveAdapter(id)!
-      return { id, name: adapter.name, vendor: adapter.vendor, keyName: adapter.keyName, setup: adapter.setup, permissions: adapter.permissions }
+      return { id, name: adapter.name, vendor: adapter.vendor, keyName: adapter.keyName, setup: adapter.setup, permissions: adapter.permissions, app: adapter.method === "app-install" }
     })
   const dropLabel = new Map((drops?.links ?? []).map((link) => [link.id, link.label]))
   const readOnly = access.sample ? "The Sample company is read-only. Its studies already hold their data. Switch to your company to upload files." : can(access.role, "data.upload") ? null : deniedMessage(access.role)
@@ -127,6 +131,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
                 expires: shortDate(invite.expiresAt),
               }))}
               teams={live.teams}
+              notice={notice}
               owner={owner}
               canInvite={!access.sample && can(access.role, "study.edit")}
             />

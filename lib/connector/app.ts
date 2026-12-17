@@ -5,8 +5,9 @@ import { databaseMessage } from "../repo"
 import { currentViewer, requestOrigin } from "../session"
 import { asMember, audit, currentAccess } from "../store"
 import { liveAdapter } from "./registry"
-import { connectorKey, hasConnectorKey } from "./secret-box"
-import { createInvite } from "./store"
+import { createHttp } from "./http"
+import { connectorKey, hasConnectorKey, open } from "./secret-box"
+import { connectionForSync, createInvite } from "./store"
 import { connectWithKey, realDeps, syncAsFarAsTime, type SyncOutcome, type SyncTrigger } from "./sync"
 
 /*
@@ -38,9 +39,32 @@ export async function connectLive(adapterId: string, key: string): Promise<{ ok:
     via: "app",
   })
   if (!result.ok) return result
-  await audit("connection.connected", adapter.name, { method: "admin-key" })
+  await audit("connection.connected", adapter.name, { method: adapter.method })
   const sync = await syncAsFarAsTime(database(), deps, result.connectionId, "connect", Date.now() + PAGE_SYNC_MS)
   return { ok: true, connectionId: result.connectionId, sync }
+}
+
+/** Before disconnecting: the stored key, for an adapter that undoes its side (such as removing an installed app). */
+export async function keyForRelease(connectionId: string): Promise<string | null> {
+  if (!hasConnectorKey()) return null
+  const loaded = await connectionForSync(database(), connectionId)
+  if (!loaded?.ciphertext || !liveAdapter(loaded.connection.adapterId)?.disconnect) return null
+  try {
+    return open(loaded.ciphertext, connectorKey())
+  } catch {
+    return null
+  }
+}
+
+/** After disconnecting: removes the app on the system's side. A failure is logged, not shown; the key is already gone. */
+export async function releaseOnVendor(adapterId: string, key: string | null): Promise<void> {
+  const adapter = liveAdapter(adapterId)
+  if (!key || !adapter?.disconnect) return
+  try {
+    await adapter.disconnect(key, createHttp({ vendor: adapter.vendor, deadline: Date.now() + 15_000 }))
+  } catch (error) {
+    console.error("Disconnect on the vendor's side failed", adapterId, error)
+  }
 }
 
 export async function syncNow(connectionId: string, trigger: SyncTrigger): Promise<SyncOutcome> {

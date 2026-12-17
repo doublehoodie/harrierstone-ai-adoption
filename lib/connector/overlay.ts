@@ -39,7 +39,7 @@ export function overlayConnections(stored: Record<string, Connection>, live: Con
     out[connection.adapterId] = {
       connected: true,
       connectedAt: connection.connectedAt,
-      address: connection.keyHint ? `${connection.label}, key ending ${connection.keyHint}` : connection.label,
+      address: connection.keyHint && liveAdapter(connection.adapterId)?.method !== "app-install" ? `${connection.label}, key ending ${connection.keyHint}` : connection.label,
       waitingFor: null,
       waitingEmail: null,
       contract: null,
