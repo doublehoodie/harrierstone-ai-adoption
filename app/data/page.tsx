@@ -74,6 +74,9 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
     tool: connection.settings.tool || liveAdapter(connection.adapterId)?.defaultTool || "",
     teamByProject: connection.settings.teamByProject,
     projects: connection.discovered.projects,
+    groupOne: liveAdapter(connection.adapterId)?.groupNoun.one ?? "project",
+    groupMany: liveAdapter(connection.adapterId)?.groupNoun.many ?? "projects",
+    matchNote: liveAdapter(connection.adapterId)?.matchNote ?? "",
   }))
   const runRows: SyncLogRow[] = (live?.runs ?? []).map((run) => ({
     id: run.id,
@@ -90,7 +93,7 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
     .filter((id) => !connectedIds.has(id))
     .map((id) => {
       const adapter = liveAdapter(id)!
-      return { id, name: adapter.name, vendor: adapter.vendor, setup: adapter.setup, permissions: adapter.permissions }
+      return { id, name: adapter.name, vendor: adapter.vendor, keyName: adapter.keyName, setup: adapter.setup, permissions: adapter.permissions }
     })
   const dropLabel = new Map((drops?.links ?? []).map((link) => [link.id, link.label]))
   const readOnly = access.sample ? "The Sample company is read-only. Its studies already hold their data. Switch to your company to upload files." : can(access.role, "data.upload") ? null : deniedMessage(access.role)

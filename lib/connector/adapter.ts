@@ -43,11 +43,21 @@ export interface LiveAdapter<Raw = unknown> {
   name: string
   vendor: string
   method: "admin-key"
+  /** What the key is called where the client makes it, such as "OpenAI admin key". */
+  keyName: string
   /** What to make, where, and what it can read. Shown before anyone enters a key. */
   setup: string[]
   permissions: string[]
   writes: Source[]
   defaultTool: string
+  /** What the system calls the groups matched to roster teams, such as project or workspace. */
+  groupNoun: { one: string; many: string }
+  /** Under the matching table: what happens to a group left company-wide. */
+  matchNote: string
+  /** A plain message when a key is plainly the wrong kind (another vendor's, or a regular API key), else null. */
+  wrongKey?(key: string): string | null
+  /** Most weeks one run fetches. A longer first sync continues on the next run. */
+  maxWeeksPerRun?: number
   /** Checks the key and returns what the account holds, such as its projects. */
   test(key: string, http: Http): Promise<{ label: string; discovered: Discovered }>
   fetch(key: string, window: SyncWindow, http: Http): Promise<Raw>

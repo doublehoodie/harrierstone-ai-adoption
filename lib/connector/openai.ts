@@ -170,6 +170,7 @@ export const openaiAdapter: LiveAdapter<OpenAIRaw> = {
   name: "OpenAI API",
   vendor: "OpenAI",
   method: "admin-key",
+  keyName: "OpenAI admin key",
   setup: [
     "An organization owner opens platform.openai.com, then Settings, then Admin keys.",
     "Create a new admin key and copy it. OpenAI shows it only once.",
@@ -180,6 +181,13 @@ export const openaiAdapter: LiveAdapter<OpenAIRaw> = {
   ],
   writes: ["spend", "usage"],
   defaultTool: "OpenAI API",
+  groupNoun: { one: "project", many: "projects" },
+  matchNote: "A company-wide project's cost counts for the whole company, and its people aren't counted as any team's users.",
+  wrongKey(key) {
+    if (key.startsWith("sk-ant-")) return "That's an Anthropic key. Paste an OpenAI admin key."
+    if (/^sk-(proj|svcacct)-/.test(key)) return "That's an OpenAI project key. Paste an admin key from Settings, then Admin keys."
+    return null
+  },
   async test(key, http): Promise<{ label: string; discovered: Discovered }> {
     const projects = await listProjects(key, http)
     // A cost request for one day proves the key can read costs, which project listing alone does not.

@@ -44,12 +44,25 @@ export function retryDelayHours(failures: number): number {
   return RETRY_HOURS[Math.min(Math.max(failures, 1), RETRY_HOURS.length) - 1]
 }
 
-/** The days to fetch: 26 weeks on a first or full sync, otherwise from a week before the last week covered. */
-export function syncWindow(today: string, syncedThrough: string | null, full: boolean): { from: string; to: string; lastWeek: string } {
-  const lastWeek = mondayOf(today)
-  const earliest = addDays(lastWeek, -7 * (FIRST_SYNC_WEEKS - 1))
-  const from = full || !syncedThrough ? earliest : addDays(mondayOf(syncedThrough), -7)
-  return { from: from < earliest ? earliest : from, to: addDays(today, 1), lastWeek }
+/**
+ * The days to fetch: 26 weeks on a first or full sync, otherwise from a week before the last week covered.
+ * With maxWeeks, a longer window stops after that many weeks (partial); the next run carries on from there.
+ */
+export function syncWindow(
+  today: string,
+  syncedThrough: string | null,
+  full: boolean,
+  maxWeeks?: number,
+): { from: string; to: string; lastWeek: string; partial: boolean } {
+  const currentWeek = mondayOf(today)
+  const earliest = addDays(currentWeek, -7 * (FIRST_SYNC_WEEKS - 1))
+  const start = full || !syncedThrough ? earliest : addDays(mondayOf(syncedThrough), -7)
+  const from = start < earliest ? earliest : start
+  if (maxWeeks && maxWeeks > 0) {
+    const cut = addDays(from, 7 * maxWeeks)
+    if (cut <= currentWeek) return { from, to: cut, lastWeek: addDays(cut, -7), partial: true }
+  }
+  return { from, to: addDays(today, 1), lastWeek: currentWeek, partial: false }
 }
 
 /** Plain text for the log: a connector's own message, or a general one (the detail goes to the server log). */
@@ -62,7 +75,7 @@ export function plainError(error: unknown): string {
 
 class SyncRefused extends Error {}
 
-/** Default settings: the adapter's tool name, and projects named like a roster team matched to it. */
+/** Default settings: the adapter's tool name, and groups (projects, workspaces) named like a roster team matched to it. */
 export function defaultSettings(adapter: LiveAdapter, discovered: Discovered, rosterTeams: string[]): ConnectionSettings {
   const byName = new Map(rosterTeams.map((team) => [team.trim().toLowerCase(), team.trim()]))
   const teamByProject: Record<string, string> = {}
@@ -96,7 +109,9 @@ export async function connectWithKey(
   const adapter = liveAdapter(input.adapterId)
   if (!adapter) return { ok: false, error: "HarrierStone can't connect to this system yet. Upload its file on the Data page." }
   const key = input.key.trim()
-  if (key.length < 20 || /\s/.test(key)) return { ok: false, error: `Paste the whole ${adapter.vendor} admin key.` }
+  if (key.length < 20 || /\s/.test(key)) return { ok: false, error: `Paste the whole ${adapter.keyName}.` }
+  const wrong = adapter.wrongKey?.(key)
+  if (wrong) return { ok: false, error: wrong }
   let label: string
   let discovered: Discovered
   try {
@@ -144,6 +159,19 @@ export interface SyncOutcome {
   valuesSaved: number
   error?: string
   notes: string[]
+  /** Saved only part of a long first sync; more weeks are due. */
+  partial?: boolean
+}
+
+/** Runs syncs back to back while a long first sync is partial and there's time for another part. */
+export async function syncAsFarAsTime(db: Db, deps: SyncDeps, connectionId: string, trigger: SyncTrigger, deadline: number): Promise<SyncOutcome> {
+  let total = 0
+  for (let part = 0; part < 6; part++) {
+    const outcome = await syncConnection(db, deps, connectionId, trigger, deadline)
+    total += outcome.valuesSaved
+    if (!outcome.ok || !outcome.partial || deps.now().getTime() > deadline - 20_000) return { ...outcome, valuesSaved: total }
+  }
+  return { ok: true, valuesSaved: total, notes: [], partial: true }
 }
 
 /** One sync of one connection, logged in sync_runs. Admin connection for the key and the log; facts save as the connector. */
@@ -164,7 +192,7 @@ export async function syncConnection(db: Db, deps: SyncDeps, connectionId: strin
   if (running) return { ok: false, valuesSaved: 0, error: "A sync is already running for this connection.", notes: [] }
 
   const connection = toConnection(row, adapter?.defaultTool ?? "")
-  const window = syncWindow(ISO(now), connection.syncedThrough, connection.settings.resync === true)
+  const window = syncWindow(ISO(now), connection.syncedThrough, connection.settings.resync === true, adapter?.maxWeeksPerRun)
   const [run] = await db
     .insert(syncRuns)
     .values({ companyId: row.companyId, connectionId, trigger, startedAt: now, weeksFrom: window.from, weeksTo: window.lastWeek })
@@ -218,7 +246,7 @@ export async function syncConnection(db: Db, deps: SyncDeps, connectionId: strin
     const finished = deps.now()
     const { resync: _resync, ...kept } = settings
     await db.transaction(async (tx) => {
-      await tx.update(syncRuns).set({ status: "saved", finishedAt: finished, valuesSaved: saved, notes: output.notes }).where(eq(syncRuns.id, run.id))
+      await tx.update(syncRuns).set({ status: "saved", finishedAt: finished, valuesSaved: saved, notes: window.partial ? [...output.notes, `Saved weeks up to ${shortDate(window.lastWeek)}. The next sync fetches the weeks after it.`] : output.notes }).where(eq(syncRuns.id, run.id))
       await tx
         .update(connections)
         .set({
@@ -228,12 +256,14 @@ export async function syncConnection(db: Db, deps: SyncDeps, connectionId: strin
           lastSyncedAt: finished,
           lastAttemptAt: finished,
           syncedThrough: window.lastWeek,
-          nextSyncAt: new Date(finished.getTime() + 20 * 3_600_000),
+          // A partial first sync is due again at once: the next daily run, or Sync now, fetches the following weeks.
+          nextSyncAt: window.partial ? finished : new Date(finished.getTime() + 20 * 3_600_000),
           settings: kept,
         })
         .where(eq(connections.id, connectionId))
     })
-    return { ok: true, valuesSaved: saved, notes: output.notes }
+    const notes = window.partial ? [...output.notes, `Saved weeks up to ${shortDate(window.lastWeek)}. The next sync fetches the weeks after it.`] : output.notes
+    return { ok: true, valuesSaved: saved, notes, partial: window.partial }
   } catch (error) {
     const message = plainError(error)
     const finished = deps.now()

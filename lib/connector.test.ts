@@ -3,6 +3,8 @@ import { describe, it } from "node:test"
 import { ConnectorError, createHttp, retryAfterMs } from "./connector/http"
 import { authorizeUrl, freshTokens, needsRefresh, newPkce, sameState } from "./connector/oauth"
 import { mapOpenAI, openaiAdapter, readCosts, readUsage } from "./connector/openai"
+import { anthropicAdapter, chunks, mapAnthropic, readCosts as readAnthropicCosts, readUsage as readAnthropicUsage } from "./connector/anthropic"
+import { activity, claudeEnterpriseAdapter, mapClaudeEnterprise, readGroups, weeksOf } from "./connector/claude-enterprise"
 import { bindLiveSources, overlayConnections, storedConnections, usableSource } from "./connector/overlay"
 import { MissingKeyError, connectorKey, keyHint, open, seal } from "./connector/secret-box"
 import { defaultSettings, retryDelayHours, syncWindow } from "./connector/sync"
@@ -229,10 +231,21 @@ describe("OpenAI connector", () => {
 
 describe("sync schedule", () => {
   it("fetches 26 weeks the first time, and from a week before the last one after that", () => {
-    assert.deepEqual(syncWindow("2026-12-16", null, false), { from: "2026-06-22", to: "2026-12-17", lastWeek: "2026-12-14" })
-    assert.deepEqual(syncWindow("2026-12-16", "2026-12-07", false), { from: "2026-11-30", to: "2026-12-17", lastWeek: "2026-12-14" })
+    assert.deepEqual(syncWindow("2026-12-16", null, false), { from: "2026-06-22", to: "2026-12-17", lastWeek: "2026-12-14", partial: false })
+    assert.deepEqual(syncWindow("2026-12-16", "2026-12-07", false), { from: "2026-11-30", to: "2026-12-17", lastWeek: "2026-12-14", partial: false })
     assert.equal(syncWindow("2026-12-16", "2026-12-07", true).from, "2026-06-22", "changed settings fetch every week again")
     assert.equal(syncWindow("2026-12-16", "2025-01-06", false).from, "2026-06-22", "never more than 26 weeks")
+  })
+
+  it("splits a long first sync into parts when a connector asks, and carries on from the last week saved", () => {
+    const first = syncWindow("2026-12-16", null, false, 13)
+    assert.deepEqual(first, { from: "2026-06-22", to: "2026-09-21", lastWeek: "2026-09-14", partial: true })
+    const second = syncWindow("2026-12-16", first.lastWeek, false, 13)
+    assert.equal(second.from, "2026-09-07", "each part repeats the last week saved, as daily syncs do")
+    assert.deepEqual([second.lastWeek, second.partial], ["2026-11-30", true])
+    const third = syncWindow("2026-12-16", second.lastWeek, false, 13)
+    assert.deepEqual([third.from, third.lastWeek, third.partial], ["2026-11-23", "2026-12-14", false])
+    assert.equal(syncWindow("2026-12-16", "2026-12-07", false, 13).partial, false, "a daily sync is never split")
   })
 
   it("waits longer after each failure in a row", () => {
@@ -266,5 +279,156 @@ describe("real sources only, outside the Sample company", () => {
     assert.equal(a.source?.waitingFor, "Sam")
     assert.equal(b.source, undefined)
     assert.equal(c.source?.csv, true)
+  })
+})
+
+/*
+ * Anthropic answers below follow the shapes in Anthropic's API reference (Usage and Cost Analytics API, beta,
+ * and the Analytics API users report). IDs are made up and no real names or emails appear; replace them with
+ * recorded answers once a real organization is connected.
+ */
+const A_COST = {
+  data: [
+    { starting_at: "2026-12-07T00:00:00Z", ending_at: "2026-12-08T00:00:00Z", group: { workspace_id: "wrkspc_eng" }, cost: { amount: "41280.000000", currency: "USD", list_amount: "51600.000000", requests: 128 } },
+    { starting_at: "2026-12-08T00:00:00Z", ending_at: "2026-12-09T00:00:00Z", group: { workspace_id: null }, cost: { amount: "1000.000000", currency: "USD", list_amount: "1000.000000", requests: 3 } },
+    { starting_at: "2026-12-14T00:00:00Z", ending_at: "2026-12-15T00:00:00Z", group: { workspace_id: "wrkspc_eng" }, cost: { amount: "250.500000", currency: "USD", list_amount: "250.500000", requests: 2 } },
+  ],
+  has_more: false,
+  next_page: null,
+}
+const actor = (id: string) => ({ type: "user_actor", user_id: id, email_address: `${id}@example.test`, name: "Test person", deleted: false })
+const A_USAGE = {
+  data: [
+    { starting_at: "2026-12-07T00:00:00Z", group: { workspace_id: "wrkspc_eng", actor: actor("user_a"), actor_type: "user_actor" }, usage: { requests: 40, total_tokens: 1000 } },
+    { starting_at: "2026-12-08T00:00:00Z", group: { workspace_id: "wrkspc_eng", actor: actor("user_a"), actor_type: "user_actor" }, usage: { requests: 2, total_tokens: 10 } },
+    { starting_at: "2026-12-08T00:00:00Z", group: { workspace_id: "wrkspc_eng", actor: actor("user_b"), actor_type: "user_actor" }, usage: { requests: 1, total_tokens: 10 } },
+    { starting_at: "2026-12-08T00:00:00Z", group: { workspace_id: "wrkspc_eng", actor: { type: "api_actor", api_key_id: "apikey_x" }, actor_type: "api_actor" }, usage: { requests: 900, total_tokens: 10 } },
+    { starting_at: "2026-12-09T00:00:00Z", group: { workspace_id: null, actor: actor("user_c"), actor_type: "user_actor" }, usage: { requests: 5, total_tokens: 10 } },
+  ],
+  has_more: false,
+  next_page: null,
+}
+
+describe("Anthropic API connector", () => {
+  const window = { from: "2026-12-07", to: "2026-12-17" }
+  const settings = { tool: "Anthropic API", teamByProject: { wrkspc_eng: "Engineering" } }
+
+  it("turns cents into dollars per week and team, with unmatched and default workspaces company-wide", () => {
+    const output = mapAnthropic({ costs: readAnthropicCosts(A_COST.data), usage: [] }, settings, window)
+    assert.deepEqual(output.facts.spend, [
+      { week: "2026-12-07", team: "Engineering", metric: "spend.tokens", tool: "Anthropic API", value: 412.8, n: null },
+      { week: "2026-12-07", team: "", metric: "spend.tokens", tool: "Anthropic API", value: 10, n: null },
+      { week: "2026-12-14", team: "Engineering", metric: "spend.tokens", tool: "Anthropic API", value: 2.51, n: null },
+    ])
+    assert.match(output.notes[0], /1 workspace isn't matched/)
+  })
+
+  it("counts people once a week per team, and leaves out API keys and IDs", () => {
+    const output = mapAnthropic({ costs: [], usage: readAnthropicUsage(A_USAGE.data) }, settings, window)
+    assert.deepEqual(output.facts.usage, [{ week: "2026-12-07", team: "Engineering", metric: "usage.active_users", tool: "Anthropic API", value: 2, n: 2 }])
+    assert.ok(!JSON.stringify(output).includes("user_a"), "no person's ID is kept")
+  })
+
+  it("says plainly when only API keys made requests", () => {
+    const keysOnly = readAnthropicUsage([A_USAGE.data[3]])
+    const output = mapAnthropic({ costs: [], usage: keysOnly }, settings, window)
+    assert.deepEqual(output.facts.usage, [])
+    assert.match(output.notes.join(" "), /API keys rather than signed-in people/)
+  })
+
+  it("refuses cost in another currency instead of saving the wrong amount", () => {
+    assert.throws(() => readAnthropicCosts([{ ...A_COST.data[0], cost: { amount: "100", currency: "EUR" } }]), /currency/)
+  })
+
+  it("asks in parts of at most 31 days, never before January 1, 2026, with the beta header, following pages", async () => {
+    assert.deepEqual(chunks({ from: "2025-12-15", to: "2026-02-10" }), [
+      { from: "2026-01-01", to: "2026-02-01" },
+      { from: "2026-02-01", to: "2026-02-10" },
+    ])
+    const asked: { url: URL; headers: Record<string, string> }[] = []
+    const answers: Record<string, unknown[]> = {
+      "analytics/cost": [{ ...A_COST, has_more: true, next_page: "cursor_2" }, A_COST],
+      "analytics/usage": [A_USAGE],
+    }
+    const http = {
+      async getJson(url: string, headers: Record<string, string>) {
+        const parsed = new URL(url)
+        asked.push({ url: parsed, headers })
+        return answers[parsed.pathname.replace("/v1/organizations/", "")].shift()
+      },
+    }
+    const raw = await anthropicAdapter.fetch("sk-ant-admin01-test", window, http)
+    assert.equal(raw.costs.length, 6)
+    assert.equal(asked[0].headers["anthropic-beta"], "analytics-usage-cost-2026-08-24")
+    assert.equal(asked[0].headers["x-api-key"], "sk-ant-admin01-test")
+    assert.equal(asked[0].url.searchParams.get("time_bucket_width"), "1d")
+    assert.deepEqual(asked[0].url.searchParams.getAll("group_by[]"), ["workspace_id"])
+    assert.equal(asked[1].url.searchParams.get("page"), "cursor_2")
+    assert.deepEqual(asked[2].url.searchParams.getAll("group_by[]"), ["workspace_id", "actor"])
+  })
+
+  it("names the wrong kind of key before asking Anthropic", () => {
+    assert.equal(anthropicAdapter.wrongKey?.("sk-ant-admin01-abc"), null)
+    assert.match(anthropicAdapter.wrongKey?.("sk-ant-api03-abc") ?? "", /regular API key/)
+    assert.match(anthropicAdapter.wrongKey?.("sk-admin-abc") ?? "", /isn't an Anthropic Admin API key/)
+    assert.match(openaiAdapter.wrongKey?.("sk-ant-admin01-abc") ?? "", /Anthropic key/)
+  })
+})
+
+describe("Claude Enterprise connector", () => {
+  const groupRow = (id: string, name: string, people: number, messages: number) => ({
+    user: null,
+    rbac_group_id: id,
+    rbac_group_name: name,
+    distinct_user_count: people,
+    web_search_count: 0,
+    chat_metrics: { message_count: messages, distinct_conversation_count: 0 },
+    claude_code_metrics: { core_metrics: { commit_count: 0, pull_request_count: 0, lines_of_code: { added_count: 0, removed_count: 0 }, distinct_session_count: 0 } },
+  })
+
+  it("counts any kind of activity, from chat to Claude Code", () => {
+    assert.equal(activity(groupRow("g", "G", 3, 0)), 0)
+    assert.equal(activity(groupRow("g", "G", 3, 5)), 5)
+    assert.equal(activity({ claude_code_metrics: { core_metrics: { distinct_session_count: 2 } } }), 2)
+  })
+
+  it("saves people per week for matched groups, adds groups matched to one team, and notes the rest", () => {
+    const groups = [
+      ...readGroups("2026-12-07", [groupRow("rbac_group_eng", "Engineering", 12, 300), groupRow("rbac_group_platform", "Platform", 4, 20), groupRow("rbac_group_sales", "Sales", 9, 50)]),
+      ...readGroups("2026-12-14", [groupRow("rbac_group_eng", "Engineering", 3, 0)]),
+    ]
+    const settings = { tool: "Claude", teamByProject: { rbac_group_eng: "Engineering", rbac_group_platform: "Engineering" } }
+    const output = mapClaudeEnterprise({ groups, latest: { week: "2026-12-07", people: 40 } }, settings, { from: "2026-12-07", to: "2026-12-17" })
+    assert.deepEqual(output.facts.usage, [
+      { week: "2026-12-07", team: "Engineering", metric: "usage.active_users", tool: "Claude", value: 16, n: 16 },
+      { week: "2026-12-14", team: "Engineering", metric: "usage.active_users", tool: "Claude", value: 0, n: 0 },
+    ])
+    assert.match(output.notes[0], /40 people used Claude in the week of Dec 7/)
+    assert.match(output.notes[1], /1 group isn't matched/)
+  })
+
+  it("asks one rolled-up week at a time, grouped by claude.ai group, from January 1, 2026", async () => {
+    assert.deepEqual(weeksOf({ from: "2025-12-29", to: "2026-01-14" }), [
+      { week: "2025-12-29", from: "2026-01-01", to: "2026-01-05" },
+      { week: "2026-01-05", from: "2026-01-05", to: "2026-01-12" },
+      { week: "2026-01-12", from: "2026-01-12", to: "2026-01-14" },
+    ])
+    const asked: URL[] = []
+    const http = {
+      async getJson(url: string) {
+        const parsed = new URL(url)
+        asked.push(parsed)
+        if (parsed.searchParams.has("group_by[]")) return { data: [groupRow("rbac_group_eng", "Engineering", 2, 9)], next_page: null }
+        return { data: [{ user: { id: "u1" }, chat_metrics: { message_count: 4 } }, { user: { id: "u2" }, chat_metrics: { message_count: 0 } }], next_page: null }
+      },
+    }
+    const raw = await claudeEnterpriseAdapter.fetch("analytics-test-key", { from: "2026-12-07", to: "2026-12-17" }, http)
+    assert.equal(raw.groups.length, 2)
+    assert.deepEqual(raw.latest, { week: "2026-12-07", people: 1 })
+    assert.equal(asked[0].searchParams.get("starting_date"), "2026-12-07")
+    assert.equal(asked[0].searchParams.get("ending_date"), "2026-12-14")
+    assert.equal(asked[1].searchParams.get("ending_date"), "2026-12-17")
+    assert.equal(asked.length, 3, "one grouped request a week, and one company-wide count")
+    assert.ok(!JSON.stringify(raw).includes("u1"), "no person's ID is kept")
   })
 })

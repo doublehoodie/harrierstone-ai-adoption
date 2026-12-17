@@ -3,7 +3,7 @@ import { can } from "../permissions"
 import { memberCompanies, runAs, type Db } from "../repo"
 import { liveAdapter } from "./registry"
 import { inviteByHash } from "./store"
-import { auditAs, claimInvite, connectWithKey, syncConnection, type SyncDeps } from "./sync"
+import { auditAs, claimInvite, connectWithKey, syncAsFarAsTime, type SyncDeps } from "./sync"
 
 /*
  * A connect link: someone without a HarrierStone account, such as the company's IT admin, enters a key for one
@@ -52,7 +52,7 @@ export async function redeemInvite(db: Db, deps: SyncDeps, input: { token: strin
   if (!result.ok) return { status: 400, ok: false, message: result.error }
   const name = liveAdapter(invite.adapterId)?.name ?? invite.adapterId
   await auditAs(db, invite.createdBy, invite.companyId, "connection.connected", name, { method: "admin-key", via: "link", by: invite.recipientEmail })
-  const sync = await syncConnection(db, deps, result.connectionId, "connect", input.deadline)
+  const sync = await syncAsFarAsTime(db, deps, result.connectionId, "connect", input.deadline)
   const after = sync.ok
     ? "The first sync finished. You can close this page."
     : "The first sync didn't finish. HarrierStone tries again tomorrow, and the people using it can see why."

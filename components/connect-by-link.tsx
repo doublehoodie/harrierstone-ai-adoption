@@ -3,7 +3,7 @@
 import { useState } from "react"
 
 /** The key form on a connect link. Posts to the link's own address; the key never goes in the URL. */
-export function ConnectByLink({ token, vendor }: { token: string; vendor: string }) {
+export function ConnectByLink({ token, keyName }: { token: string; keyName: string }) {
   const [key, setKey] = useState("")
   const [pending, setPending] = useState(false)
   const [answer, setAnswer] = useState<{ ok: boolean; message: string } | null>(null)
@@ -32,7 +32,7 @@ export function ConnectByLink({ token, vendor }: { token: string; vendor: string
   return (
     <form className="stack" onSubmit={submit}>
       <label className="field">
-        <span>{vendor} admin key</span>
+        <span>{keyName}</span>
         <input className="input" type="password" autoComplete="off" value={key} disabled={pending} onChange={(event) => setKey(event.target.value)} />
       </label>
       {answer && <p className="form-error">{answer.message}</p>}

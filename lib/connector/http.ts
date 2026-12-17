@@ -77,8 +77,8 @@ export function createHttp(options: HttpOptions): Http {
             throw new ConnectorError("bad_response", `${vendor} sent an answer HarrierStone couldn't read.`)
           }
         }
-        if (response.status === 401) throw new ConnectorError("auth", `${vendor} refused the key. Check it is the whole admin key and hasn't been revoked.`)
-        if (response.status === 403) throw new ConnectorError("permission", `${vendor} says the key can't read this. Use an admin key with read access to usage and costs.`)
+        if (response.status === 401) throw new ConnectorError("auth", `${vendor} refused the key. Check it is the whole key and hasn't been revoked.`)
+        if (response.status === 403) throw new ConnectorError("permission", `${vendor} says the key can't read this. Check the key was made by an admin with read access to usage and costs.`)
         if (response.status === 429) {
           const asked = retryAfterMs(response.headers.get("retry-after"), now()) ?? backoff[Math.min(rateTries, backoff.length - 1)]
           if (rateTries >= 3 || asked > MAX_RATE_WAIT) throw new ConnectorError("rate_limit", `${vendor} asked HarrierStone to slow down. The next sync tries again.`)

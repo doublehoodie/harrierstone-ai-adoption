@@ -9,7 +9,7 @@ import { ConnectorError, type Http } from "./connector/http"
 import { redeemInvite } from "./connector/redeem"
 import { open as openSealed } from "./connector/secret-box"
 import { createInvite, disconnect, dueConnections, liveConnections, openInvites, recentSyncRuns } from "./connector/store"
-import { connectWithKey, syncConnection, type SyncDeps } from "./connector/sync"
+import { connectWithKey, syncAsFarAsTime, syncConnection, type SyncDeps } from "./connector/sync"
 import { DROPS_PER_DAY, createDropLink, listDropLinks, receiveDrop, revokeDropLink, type DropFiles } from "./drop"
 import { hashInviteToken } from "./invite-token"
 import { cronAuthorized, expireOriginals } from "./retention"
@@ -734,7 +734,7 @@ describe("connections", () => {
   }
   const refusingHttp: Http = {
     async getJson() {
-      throw new ConnectorError("auth", "OpenAI refused the key. Check it is the whole admin key and hasn't been revoked.")
+      throw new ConnectorError("auth", "OpenAI refused the key. Check it is the whole key and hasn't been revoked.")
     },
   }
   const deps = (http: Http = okHttp): SyncDeps => ({ key: KEY, now: () => NOW, http: () => http })
@@ -762,7 +762,7 @@ describe("connections", () => {
     const again = await connectWithKey(db, deps(), { companyId: companyA, adapterId: "openai-api", key: ADMIN_KEY, connectedBy: USER_A, connectedByEmail: null, via: "app" })
     assert.equal(again.ok, false)
     const refused = await connectWithKey(db, deps(refusingHttp), { companyId: companyB, adapterId: "openai-api", key: ADMIN_KEY, connectedBy: USER_B, connectedByEmail: null, via: "app" })
-    assert.deepEqual(refused, { ok: false, error: "OpenAI refused the key. Check it is the whole admin key and hasn't been revoked." })
+    assert.deepEqual(refused, { ok: false, error: "OpenAI refused the key. Check it is the whole key and hasn't been revoked." })
   })
 
   it("a sync saves weekly facts as the person who connected, and logs the run", async () => {
@@ -824,6 +824,33 @@ describe("connections", () => {
     assert.equal(outcome.error, "This connection was disconnected.")
   })
 
+  it("a long first sync runs in parts, back to back while there's time, and each part is logged", async () => {
+    const asked: string[] = []
+    const claudeHttp: Http = {
+      async getJson(url) {
+        const parsed = new URL(url)
+        asked.push(parsed.searchParams.get("starting_date") ?? "")
+        const row = { rbac_group_id: "rbac_group_platform", rbac_group_name: "Platform", distinct_user_count: 3, chat_metrics: { message_count: 7 } }
+        return parsed.searchParams.has("group_by[]") ? { data: [row], next_page: null } : { data: [{ user: { id: "u1" }, chat_metrics: { message_count: 2 } }], next_page: null }
+      },
+    }
+    const connected = await connectWithKey(db, deps(claudeHttp), { companyId: companyA, adapterId: "claude", key: `analytics-${"k".repeat(30)}`, connectedBy: USER_A, connectedByEmail: EMAIL[USER_A], via: "app" })
+    assert.ok(connected.ok, connected.ok ? "" : connected.error)
+    if (!connected.ok) return
+    const outcome = await syncAsFarAsTime(db, deps(claudeHttp), connected.connectionId, "connect", deadline)
+    assert.ok(outcome.ok, outcome.error ?? "")
+    assert.equal(outcome.partial, false)
+    const runs = (await runAs(db, { userId: VIEWER }, (tx) => recentSyncRuns(tx, companyA))).filter((run) => run.connectionId === connected.connectionId)
+    assert.equal(runs.length, 3, "26 weeks in parts of 13, each part repeating the last week saved")
+    const [connection] = (await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))).filter((item) => item.id === connected.connectionId)
+    assert.equal(connection.syncedThrough, "2026-12-14")
+    assert.equal(Date.parse(connection.nextSyncAt) - NOW.getTime(), 20 * 3_600_000, "once complete, the next sync is tomorrow")
+    const facts = await runAs(db, { userId: VIEWER }, (tx) => currentFacts(tx, companyA))
+    assert.ok(facts.some((fact) => fact.tool === "Claude" && fact.team === "Platform" && fact.metric === "usage.active_users" && fact.week === "2026-06-22" && fact.value === 3))
+    assert.ok(facts.some((fact) => fact.tool === "Claude" && fact.week === "2026-12-14"))
+    assert.ok(asked.length > 26)
+  })
+
   it("connect links: study leads make them, they work once, and the stored hash stays hidden", async () => {
     const token = "c".repeat(43)
     const make = (userId: string, hash: string, expiresAt = new Date(NOW.getTime() + 7 * 86_400_000)) =>
@@ -838,7 +865,7 @@ describe("connections", () => {
 
     const first = await redeemInvite(db, deps(), { token, key: ADMIN_KEY, deadline })
     assert.equal(first.status, 200, first.message)
-    const [connection] = await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))
+    const [connection] = (await runAs(db, { userId: USER_A }, (tx) => liveConnections(tx, companyA))).filter((item) => item.adapterId === "openai-api")
     assert.equal(connection.connectedVia, "link")
     assert.equal(connection.connectedByEmail, EMAIL[LEAD])
     assert.equal((await redeemInvite(db, deps(), { token, key: ADMIN_KEY, deadline })).status, 410)

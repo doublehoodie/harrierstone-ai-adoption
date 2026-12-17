@@ -7,7 +7,7 @@ import { asMember, audit, currentAccess } from "../store"
 import { liveAdapter } from "./registry"
 import { connectorKey, hasConnectorKey } from "./secret-box"
 import { createInvite } from "./store"
-import { connectWithKey, realDeps, syncConnection, type SyncOutcome, type SyncTrigger } from "./sync"
+import { connectWithKey, realDeps, syncAsFarAsTime, type SyncOutcome, type SyncTrigger } from "./sync"
 
 /*
  * Connector work done for the signed-in member. Callers run guard(...) first; these add who is asking,
@@ -39,13 +39,13 @@ export async function connectLive(adapterId: string, key: string): Promise<{ ok:
   })
   if (!result.ok) return result
   await audit("connection.connected", adapter.name, { method: "admin-key" })
-  const sync = await syncConnection(database(), deps, result.connectionId, "connect", Date.now() + PAGE_SYNC_MS)
+  const sync = await syncAsFarAsTime(database(), deps, result.connectionId, "connect", Date.now() + PAGE_SYNC_MS)
   return { ok: true, connectionId: result.connectionId, sync }
 }
 
 export async function syncNow(connectionId: string, trigger: SyncTrigger): Promise<SyncOutcome> {
   if (!hasConnectorKey()) return { ok: false, valuesSaved: 0, error: NO_KEY, notes: [] }
-  return syncConnection(database(), realDeps(connectorKey()), connectionId, trigger, Date.now() + PAGE_SYNC_MS)
+  return syncAsFarAsTime(database(), realDeps(connectorKey()), connectionId, trigger, Date.now() + PAGE_SYNC_MS)
 }
 
 export async function makeInvite(adapterId: string, name: string, email: string): Promise<{ ok: true; url: string } | Fail> {

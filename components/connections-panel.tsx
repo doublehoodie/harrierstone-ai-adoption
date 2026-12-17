@@ -14,7 +14,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog"
 
 /*
  * Live connections on the Data page: what is connected and how its syncs went, and for owners the controls to
- * connect, match projects to teams, sync, disconnect, or send someone a single-use link to connect.
+ * connect, match projects or groups to teams, sync, disconnect, or send someone a single-use link to connect.
  * Times arrive formatted from the server, so the page reads the same on both sides.
  */
 
@@ -22,6 +22,7 @@ export interface AvailableConnector {
   id: string
   name: string
   vendor: string
+  keyName: string
   setup: string[]
   permissions: string[]
 }
@@ -38,6 +39,10 @@ export interface ConnectionRow {
   tool: string
   teamByProject: Record<string, string>
   projects: { id: string; name: string }[]
+  /** What the system calls its groups: project, workspace, group. */
+  groupOne: string
+  groupMany: string
+  matchNote: string
 }
 
 export interface SyncLogRow {
@@ -209,7 +214,7 @@ function ConnectionCard({ connection, teams, owner }: { connection: ConnectionRo
       )}
       {owner && (
         <details>
-          <summary className="text-sm">Match projects to teams</summary>
+          <summary className="text-sm">Match {connection.groupMany} to teams</summary>
           <form
             className="stack"
             style={{ marginTop: 12 }}
@@ -224,13 +229,13 @@ function ConnectionCard({ connection, teams, owner }: { connection: ConnectionRo
             </label>
             <p className="form-note">Studies of a tool by this name read these values. Use the name your studies use.</p>
             {connection.projects.length === 0 ? (
-              <p className="text-sm text-muted">The account has no projects yet.</p>
+              <p className="text-sm text-muted">The account has no {connection.groupMany} yet.</p>
             ) : (
               <div className="work-table-wrap">
                 <table className="work admin-table">
                   <thead>
                     <tr>
-                      <th>Project</th>
+                      <th>{connection.groupOne.charAt(0).toUpperCase() + connection.groupOne.slice(1)}</th>
                       <th>Team</th>
                     </tr>
                   </thead>
@@ -259,7 +264,7 @@ function ConnectionCard({ connection, teams, owner }: { connection: ConnectionRo
                 </table>
               </div>
             )}
-            <p className="form-note">A company-wide project&apos;s cost counts for the whole company, and its people aren&apos;t counted as any team&apos;s users.</p>
+            <p className="form-note">{connection.matchNote}</p>
             <div>
               <button type="submit" className="btn" disabled={pending}>
                 Save and sync again
@@ -312,11 +317,11 @@ function NewConnection({ connector, owner, canInvite }: { connector: AvailableCo
           }}
         >
           <label className="field">
-            <span>{connector.vendor} admin key</span>
+            <span>{connector.keyName}</span>
             <input className="input" type="password" autoComplete="off" value={key} disabled={pending} onChange={(event) => setKey(event.target.value)} />
           </label>
           <button type="submit" className="btn" disabled={pending || key.trim().length === 0}>
-            {pending ? "Connecting…" : `Connect ${connector.vendor}`}
+            {pending ? "Connecting…" : `Connect ${connector.name}`}
           </button>
         </form>
       )}

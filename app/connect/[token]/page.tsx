@@ -45,7 +45,7 @@ export default async function ConnectPage({ params }: { params: Promise<{ token:
               </ul>
               <p className="text-sm text-muted">The key is encrypted before it's stored, never shown again, and deleted when the company disconnects. This link works once.</p>
             </section>
-            <ConnectByLink token={token} vendor={adapter.vendor} />
+            <ConnectByLink token={token} keyName={adapter.keyName} />
           </>
         )}
       </div>
