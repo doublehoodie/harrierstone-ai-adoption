@@ -102,6 +102,16 @@ async function main() {
       const owner = await accountFor(email("owner-email"))
       const id = await createCompany(db, { name, ownerUserId: owner, workspace: { ...defaultWorkspace(), company: name } })
       console.log(`Created ${name} (${id}). Its owner can sign in now.`)
+    } else if (task === "staff") {
+      // A HarrierStone staff account: sign-in only, no company. /admin opens once the address is in PLATFORM_ADMIN_EMAILS.
+      const address = email("email")
+      await accountFor(address)
+      const listed = (process.env.PLATFORM_ADMIN_EMAILS ?? "").split(",").map((item) => item.trim().toLowerCase())
+      console.log(
+        listed.includes(address)
+          ? `${address} can sign in, and is a platform admin in this env file.`
+          : `${address} can sign in. Add it to PLATFORM_ADMIN_EMAILS in Vercel to open the admin page.`,
+      )
     } else if (task === "owner") {
       const to = await accountFor(email("email"))
       const from = (arg("from") ?? process.env.FOUNDER_USER_ID ?? "").trim()
@@ -111,7 +121,7 @@ async function main() {
       const moved = await moveMemberships(db, from, to)
       console.log(moved > 0 ? `Moved ${companies.map((item) => item.name).join(", ")} to the new account.` : "Nothing to move: the stand-in owner has no companies (already moved?).")
     } else {
-      throw new Error("Usage: tsx scripts/db.ts migrate | seed | company --name <name> --owner-email <email> | owner --email <email>")
+      throw new Error("Usage: tsx scripts/db.ts migrate | seed | company --name <name> --owner-email <email> | staff --email <email> | owner --email <email>")
     }
   } finally {
     await client.end()
