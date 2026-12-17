@@ -18,8 +18,8 @@ export const CONDITION_ITEMS = [
   { id: "access", title: "Access", kind: "fact", question: "Can people get access?" },
   { id: "training", title: "Training offered", kind: "fact", question: "Is training offered?" },
   { id: "policy", title: "Clear AI policy", kind: "fact", question: "Is there a clear policy for using it?" },
-  { id: "manager", title: "Manager support", kind: "rated", question: "My manager supports me using [tool]." },
-  { id: "time", title: "Time to learn", kind: "rated", question: "I have time at work to learn [tool]." },
+  { id: "manager", title: "Manager support", kind: "rated", question: "My manager has supported my use of [tool]." },
+  { id: "time", title: "Time to learn", kind: "rated", question: "I've had the time I need at work to learn [tool]." },
 ] as const
 
 export type ConditionId = (typeof CONDITION_ITEMS)[number]["id"]

@@ -1,4 +1,5 @@
 import type { Source } from "../db/schema"
+import { CHECKIN_QUESTIONS } from "./checkin"
 import { normalizeHeader } from "./csv"
 import { addDays, mondayOf, shortDate } from "./dates"
 import { FUNCTION_LABEL } from "./templates"
@@ -174,14 +175,14 @@ export const SOURCE_SPECS: Record<Source, SourceSpec> = {
       TEAM,
       { key: "invited", label: "Invited", required: true, kind: "count", aliases: ["invited", "sent", "recipients"], help: "People asked to reply that week." },
       { key: "replies", label: "Replies", required: true, kind: "count", aliases: ["replies", "responses", "responded", "completed"], help: "People who replied." },
-      ...[1, 2, 3, 4, 5, 6].map(
-        (index): FieldSpec => ({
-          key: `q${index}`,
-          label: `Question ${index} average`,
+      ...CHECKIN_QUESTIONS.map(
+        (question): FieldSpec => ({
+          key: `q${question.number}`,
+          label: `Question ${question.number} average`,
           required: false,
           kind: "number",
-          aliases: [`q${index}`, `question_${index}`, `item_${index}`, `q${index}_average`],
-          help: "The team's average answer, from 1 to 5.",
+          aliases: [`q${question.number}`, `question_${question.number}`, `item_${question.number}`, `q${question.number}_average`],
+          help: `The team's average answer from 1 (strongly disagree) to 5 (strongly agree), as answered: "${question.text}"${question.reverse ? " Don't reverse it. HarrierStone does." : ""}`,
         }),
       ),
     ],
@@ -550,7 +551,7 @@ export function checkTable(source: Source, table: RawTable, input: Mapping, ctx:
       const invited = number("invited")
       const replies = number("replies")
       if (invited != null && replies != null && replies > invited) rowErrors.push(`Replies (${replies}) are more than people invited (${invited}).`)
-      const scores = [1, 2, 3, 4, 5, 6].map((item) => {
+      const scores = CHECKIN_QUESTIONS.map(({ number: item }) => {
         const value = number(`q${item}`)
         if (value != null && (value < 1 || value > 5)) rowErrors.push(`Question ${item} average is ${value}. Use a number from 1 to 5.`)
         return value

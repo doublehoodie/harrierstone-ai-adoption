@@ -167,7 +167,9 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
                           <span className="text-sm text-muted" style={{ display: "block" }}>
                             {upload.via === "drop"
                               ? `File drop${upload.dropLinkId && dropLabel.has(upload.dropLinkId) ? `: ${dropLabel.get(upload.dropLinkId)}` : ""}`
-                              : upload.via === "sync"
+                              : upload.via === "checkin"
+                                ? "HarrierStone check-in"
+                                : upload.via === "sync"
                                 ? `Sync${upload.connectionId && connectionName.has(upload.connectionId) ? `: ${connectionName.get(upload.connectionId)}` : ""}`
                                 : "Data page"}
                           </span>
@@ -178,7 +180,9 @@ export default async function DataPage({ searchParams }: { searchParams: Promise
                             <span className="text-sm text-muted" style={{ display: "block" }}>
                               {upload.originalDeletedAt
                                 ? "Original deleted after 90 days. Its values stay."
-                                : upload.via === "sync"
+                                : upload.via === "checkin"
+                                  ? "Group totals from a closed check-in. There's no file."
+                                  : upload.via === "sync"
                                   ? "Read from the connection. There's no file."
                                   : upload.status === "failed"
                                   ? "The original file wasn't kept."

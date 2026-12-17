@@ -575,3 +575,123 @@ export const weeklyFacts = pgTable(
     pgPolicy("weekly_facts_insert", { for: "insert", to: authenticatedRole, withCheck: writableCompany(table.companyId, DATA_WRITERS) }),
   ],
 ).enableRLS()
+
+/*
+ * Stage 6a: email check-ins. No policy and no grant on any of these: only the server's admin connection
+ * reads or writes them, after the app has checked the member's role. Email addresses are sealed with the
+ * connector key, and answers carry a group, never a person.
+ */
+
+/** One person on a study's check-in list. Deleted 30 days after the study's last wave closes. */
+export const checkinRecipients = pgTable(
+  "checkin_recipients",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    studyId: text("study_id")
+      .notNull()
+      .references(() => studies.id, { onDelete: "cascade" }),
+    teamId: text("team_id").notNull(),
+    /** The address, sealed. */
+    emailSealed: text("email_sealed").notNull(),
+    /** A keyed hash of the address, to keep one row per person and to honor a stop request on a new list. */
+    emailHash: text("email_hash").notNull(),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Who uploaded the list. Scheduled waves are recorded as sent by them. */
+    addedBy: uuid("added_by").notNull(),
+    addedByEmail: text("added_by_email"),
+    optedOutAt: timestamp("opted_out_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("checkin_recipients_one_person").on(table.studyId, table.emailHash),
+    index("checkin_recipients_company_idx").on(table.companyId),
+  ],
+).enableRLS()
+
+/** One send of a study's check-in: the baseline, an optional mid-point, or the follow-up. */
+export const checkinWaves = pgTable(
+  "checkin_waves",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    studyId: text("study_id")
+      .notNull()
+      .references(() => studies.id, { onDelete: "cascade" }),
+    slot: text("slot").notNull(),
+    kind: text("kind").notNull(),
+    /** Monday of the send week. Results are filed under it. */
+    week: date("week").notNull(),
+    tool: text("tool").notNull().default(""),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+    closesAt: timestamp("closes_at", { withTimezone: true }).notNull(),
+    remindOn: date("remind_on"),
+    remindedAt: timestamp("reminded_at", { withTimezone: true }),
+    /** Set when the closed wave's group totals are saved as facts. */
+    resultsSavedAt: timestamp("results_saved_at", { withTimezone: true }),
+    uploadId: uuid("upload_id").references(() => uploads.id, { onDelete: "set null" }),
+    sentBy: uuid("sent_by").notNull(),
+    sentByEmail: text("sent_by_email"),
+  },
+  (table) => [
+    uniqueIndex("checkin_waves_one_slot").on(table.studyId, table.slot),
+    index("checkin_waves_company_idx").on(table.companyId),
+    check("checkin_waves_slot_check", sql`${table.slot} in ('baseline', 'mid', 'final')`),
+    check("checkin_waves_kind_check", sql`${table.kind} in ('baseline', 'followup')`),
+  ],
+).enableRLS()
+
+/**
+ * One person's link for one wave. Only the hash of the link's secret is stored. It records that a reply came
+ * in, on which day, so reminders skip that person; the answers themselves are stored apart, with no link back.
+ */
+export const checkinInvites = pgTable(
+  "checkin_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    waveId: uuid("wave_id")
+      .notNull()
+      .references(() => checkinWaves.id, { onDelete: "cascade" }),
+    recipientId: uuid("recipient_id").references(() => checkinRecipients.id, { onDelete: "set null" }),
+    teamId: text("team_id").notNull(),
+    arm: text("arm").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    /** The link's secret, sealed, so a reminder can send the same link. Deleted with the wave's recipients. */
+    tokenSealed: text("token_sealed"),
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    answeredOn: date("answered_on"),
+  },
+  (table) => [
+    index("checkin_invites_wave_idx").on(table.waveId),
+    check("checkin_invites_arm_check", sql`${table.arm} in ('treatment', 'control')`),
+  ],
+).enableRLS()
+
+/** One answer to one question. A random ID and no time, so answers can't be lined up with the reply order. */
+export const checkinAnswers = pgTable(
+  "checkin_answers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    waveId: uuid("wave_id")
+      .notNull()
+      .references(() => checkinWaves.id, { onDelete: "cascade" }),
+    teamId: text("team_id").notNull(),
+    arm: text("arm").notNull(),
+    question: integer("question").notNull(),
+    value: integer("value").notNull(),
+  },
+  (table) => [
+    index("checkin_answers_wave_idx").on(table.waveId),
+    check("checkin_answers_question_check", sql`${table.question} between 1 and 8`),
+    check("checkin_answers_value_check", sql`${table.value} between 1 and 5`),
+  ],
+).enableRLS()

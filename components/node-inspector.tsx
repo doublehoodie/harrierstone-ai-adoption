@@ -8,7 +8,6 @@ import {
   approveValueRate,
   askSomeoneToConnect,
   connectNodeSource,
-  launchPulse,
   markNotice,
   quoteValueRate,
   recordOwnerDecision,
@@ -20,6 +19,7 @@ import {
   uploadAgents,
   uploadOrg,
 } from "@/app/actions"
+import { CheckInReplies, CheckInSending } from "@/components/checkin-panel"
 import { InfoButton } from "@/components/info-button"
 import { NoticeBody } from "@/components/notice"
 import { OntologyFullView, RoleMatchView } from "@/components/role-match"
@@ -36,9 +36,9 @@ import { sourceChoices, sourceFaceLabel, sourceOptionLabel, sourceValue } from "
 import { roleBalance, teamSlots } from "@/lib/org"
 import type { Occupation } from "@/lib/ontology"
 import { weekCounts } from "@/lib/progress"
-import { getTemplate } from "@/lib/templates"
 import type { Report } from "@/lib/analysis"
 import type { CanvasMode } from "@/lib/status"
+import { CHECKIN_INTRO, CHECKIN_QUESTIONS, checkInGroups, fillTool, type CheckInPanel } from "@/lib/checkin"
 import type { ChainNode, Study, Team } from "@/lib/types"
 import type { Connection } from "@/lib/workspace"
 
@@ -49,6 +49,7 @@ export function NodeInspector({
   mode,
   occupations,
   connections,
+  checkin = null,
 }: {
   study: Study
   node: ChainNode
@@ -56,6 +57,7 @@ export function NodeInspector({
   mode: CanvasMode
   occupations: Occupation[]
   connections: Record<string, Connection>
+  checkin?: CheckInPanel | null
 }) {
   const { run, pending, error, warnings } = useRunner()
   const [saved, setSaved] = useState<string | null>(null)
@@ -84,7 +86,8 @@ export function NodeInspector({
       )}
 
       {runMode && node.kind === "use" && <GroupConditions study={study} teamId={node.teamId ?? ""} pending={pending} run={run} />}
-      {runMode && node.kind === "experience" && <ExperienceRun study={study} node={node} pending={pending} run={run} />}
+      {runMode && node.kind === "experience" && <CheckInReplies study={study} node={node} panel={checkin} />}
+      {node.kind === "experience" && <CheckInSending study={study} node={node} panel={checkin} pending={pending} run={run} />}
       {runMode && node.kind !== "experience" && <RunStatus study={study} node={node} report={report} />}
 
       <Status error={error} warnings={warnings} />
@@ -1578,85 +1581,34 @@ function GroupConditions({
   )
 }
 
-function ExperienceRun({
-  study,
-  node,
-  pending,
-  run,
-}: {
-  study: Study
-  node: ChainNode
-  pending: boolean
-  run: (work: () => Promise<{ ok: true; warnings?: string[] } | { ok: false; error: string } | void>) => void
-}) {
-  const wave = study.pulses[study.pulses.length - 1]
-  const groups = checkInGroups(study).filter((group) => !node.audienceTeamIds || node.audienceTeamIds.includes(group.id))
-  const invited = wave?.invited || groups.reduce((sum, group) => sum + group.headcount, 0)
-  const rate = wave && wave.invited > 0 ? Math.round((wave.responses / wave.invited) * 100) : null
-  const channel = node.channel ?? wave?.channel ?? "email"
-  return (
-    <section className="stack">
-      <p className="kicker">Status</p>
-      {groups.map((group) => {
-        if (group.headcount < study.privacyFloor) {
-          return (
-            <p key={group.id} className="text-sm">
-              <strong>{group.name}.</strong> Hidden
-            </p>
-          )
-        }
-        const replies = wave ? Math.round(wave.responses * (group.headcount / Math.max(1, invited))) : 0
-        return (
-          <p key={group.id} className="text-sm">
-            <strong>{group.name}.</strong> {wave ? `${replies} of ${group.headcount} replies` : "No replies yet"}
-          </p>
-        )
-      })}
-      <p className="text-sm">
-        <span className="kicker">Response rate</span>
-        <br />
-        {rate == null ? "No replies yet" : `${rate}%`}
-      </p>
-      <p className="text-sm">
-        <span className="kicker">Next send</span>
-        <br />
-        {nextSend(study, node)}
-      </p>
-      <button type="button" className="btn btn-ghost" disabled={pending} onClick={() => run(() => launchPulse(study.id, channel))}>
-        Add check-in results
-      </button>
-    </section>
-  )
-}
-
 function CheckInPreview({ study, node, questions }: { study: Study; node: ChainNode; questions: string[] }) {
   const channel = node.channel ?? "email"
   const sender = node.senderName || study.owner
   return (
     <article className="card stack text-sm">
-      <p>From {sender}</p>
+      <p>From {sender} via HarrierStone</p>
       <p>{channel === "slack" ? "Slack message" : "Email"}</p>
+      <p>{CHECKIN_INTRO}</p>
       {questions.map((question, index) => (
         <p key={question}>
           {index + 1}. {question}
         </p>
       ))}
-      <p>Reply from 1, strongly disagree, to 5, strongly agree.</p>
+      <p>Each answer runs from strongly disagree to strongly agree, and any question can be skipped.</p>
+      <p>
+        <a href={`/checkin/preview/${encodeURIComponent(study.id)}`} target="_blank" rel="noreferrer">
+          Open the reply page
+        </a>
+      </p>
     </article>
   )
 }
 
+/** The approved questions, with who is asked the ones about the tool. */
 function checkInQuestions(study: Study): string[] {
-  const tool = study.tool || "the tool"
-  const pulse = getTemplate(study.functionId).pulse.map((item) => item.text.replaceAll("[tool]", tool))
-  const rated = CONDITION_ITEMS.filter((item) => item.kind === "rated").map((item) => conditionQuestion(item.id, tool))
-  return [...pulse, ...rated]
-}
-
-function checkInGroups(study: Study): Team[] {
-  const eligible = study.teams.filter((team) => team.headcount >= study.privacyFloor)
-  const assigned = eligible.filter((team) => team.arm === "treatment" || team.arm === "control")
-  return assigned.length > 0 ? assigned : eligible
+  return CHECKIN_QUESTIONS.map(
+    (question) => `${fillTool(question.text, study.tool)}${question.audience === "tool" ? " (the group with the tool, after go-live)" : ""}`,
+  )
 }
 
 function rolloutGroups(study: Study): Team[] {
@@ -1682,16 +1634,6 @@ function factSummary(node: ChainNode): string {
   if (marks.every((mark) => mark.met === true)) return "Yes"
   if (marks.every((mark) => mark.met === false)) return "No"
   return "Answers differ"
-}
-
-function nextSend(study: Study, node: ChainNode): string {
-  const rollout = study.design.rolloutDate
-  const baseline = node.baselineSendOn || addDays(rollout, -7)
-  if (!study.pulses.some((wave) => wave.kind === "baseline")) return shortDate(baseline)
-  if (study.pulses.some((wave) => wave.kind === "followup")) return "No send scheduled"
-  const posts = Math.max(1, study.design.plannedPostWeeks)
-  const week = node.followUpWeek === "mid" ? Math.max(1, Math.round((posts - 1) / 2)) : posts - 1
-  return shortDate(addDays(rollout, week * 7))
 }
 
 function BlurField({

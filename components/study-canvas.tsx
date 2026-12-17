@@ -65,6 +65,7 @@ import {
   type CanvasFace,
 } from "@/lib/chain"
 import type { Report } from "@/lib/analysis"
+import type { CheckInPanel } from "@/lib/checkin"
 import type { Occupation } from "@/lib/ontology"
 import { baselineReady, weekCounts } from "@/lib/progress"
 import { canonicalMode, defaultMode, type CanvasMode } from "@/lib/status"
@@ -97,7 +98,9 @@ function liveStatusFor(node: ChainNode, study: Study, report: Report): string | 
     return "Trend recorded"
   }
   if (node.kind === "experience") {
-    const rate = study.pulses[0] ? study.pulses[0].responses / Math.max(1, study.pulses[0].invited) : 0
+    const latest = study.pulses[study.pulses.length - 1]
+    if (!latest || latest.invited === 0) return "No check-in replies yet"
+    const rate = latest.responses / latest.invited
     const pct = Math.round(rate * 100)
     return rate >= 0.4 ? `Check-in replies: ${pct}%` : `Check-in replies: ${pct}% (below 40%)`
   }
@@ -229,6 +232,7 @@ function CanvasBoard({
   occupations,
   templates,
   connections,
+  checkin = null,
   balance,
   postAlreadyIn,
   peers = [],
@@ -240,6 +244,7 @@ function CanvasBoard({
   occupations: Occupation[]
   templates: Template[]
   connections: Record<string, SourceConnection>
+  checkin?: CheckInPanel | null
   balance: string | null
   postAlreadyIn: boolean
   peers?: BenchmarkPeer[]
@@ -721,7 +726,7 @@ function CanvasBoard({
       onAdd={groupAddLabel(study, selectedGroup.id) ? () => openGroupAdd(selectedGroup.id) : undefined}
     />
   ) : selected ? (
-    <MemoNodeInspector study={study} node={selected} report={report} mode={mode} occupations={occupations} connections={connections} />
+    <MemoNodeInspector study={study} node={selected} report={report} mode={mode} occupations={occupations} connections={connections} checkin={checkin} />
   ) : (
     <p className="text-sm text-muted">Nothing selected</p>
   )
@@ -920,6 +925,7 @@ export function StudyCanvas(props: {
   occupations: Occupation[]
   templates: Template[]
   connections: Record<string, SourceConnection>
+  checkin?: CheckInPanel | null
   balance: string | null
   postAlreadyIn: boolean
   peers?: BenchmarkPeer[]

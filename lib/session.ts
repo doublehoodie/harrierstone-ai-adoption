@@ -62,6 +62,11 @@ export function newSid(): string {
   return randomBytes(16).toString("base64url")
 }
 
+/** The site's address outside a request, such as in the daily job: SITE_URL, or the live site. */
+export function siteOrigin(): string {
+  return process.env.SITE_URL?.trim().replace(/\/+$/, "") || "https://www.harrierstone.com"
+}
+
 /** The site's own address, for links in email. SITE_URL wins, so a forged Host header cannot change a link. */
 export async function requestOrigin(): Promise<string> {
   const fixed = process.env.SITE_URL?.trim().replace(/\/+$/, "")

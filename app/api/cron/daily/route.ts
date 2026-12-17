@@ -1,4 +1,7 @@
 import { database } from "@/lib/db"
+import { runCheckIns } from "@/lib/checkin-store"
+import { mailConfigured, sendCheckInEmails } from "@/lib/mail"
+import { siteOrigin } from "@/lib/session"
 import { dueConnections } from "@/lib/connector/store"
 import { connectorKey, hasConnectorKey } from "@/lib/connector/secret-box"
 import { realDeps, syncConnection } from "@/lib/connector/sync"
@@ -7,14 +10,17 @@ import { KEEP_PENDING_HOURS, allCompanyIds, cronAuthorized, expireOriginals } fr
 
 /*
  * Runs once a day from Vercel Cron (vercel.json), which sends CRON_SECRET as a bearer token.
- * Syncs every connection that is due, then deletes files checked on the Data page but never saved, after a day,
- * and original files after 90 days. Connections left when time runs out are first in line the next day.
+ * Syncs every connection that is due, then runs check-ins (sends due waves and reminders, saves closed waves,
+ * deletes old lists), then deletes files checked on the Data page but never saved, after a day, and original
+ * files after 90 days. Work left when time runs out is first in line the next day.
  */
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
 
-/** Stop starting syncs this long before Vercel's limit, so cleanup still runs. */
-const SYNC_BUDGET_MS = 40_000
+/** Stop starting syncs this long before Vercel's limit, so check-ins and cleanup still run. */
+const SYNC_BUDGET_MS = 30_000
+/** Check-ins stop here, leaving time for cleanup. */
+const CHECKIN_BUDGET_MS = 48_000
 
 export async function GET(request: Request) {
   if (!cronAuthorized(request.headers.get("authorization"), process.env.CRON_SECRET)) {
@@ -39,6 +45,16 @@ export async function GET(request: Request) {
   }
 
   const now = new Date()
+  let checkins = null
+  if (hasConnectorKey()) {
+    try {
+      checkins = await runCheckIns(db, { key: connectorKey(), send: sendCheckInEmails, origin: siteOrigin(), canSend: mailConfigured() }, now, started + CHECKIN_BUDGET_MS)
+      if (!mailConfigured()) console.error("Daily job: RESEND_API_KEY or MAIL_FROM is not set, so no check-in email was sent.")
+    } catch (error) {
+      console.error("Daily job: check-ins failed", error)
+    }
+  }
+
   const originals = await expireOriginals(db, now, removeFiles)
   let pending = 0
   const before = new Date(now.getTime() - KEEP_PENDING_HOURS * 3_600_000)
@@ -47,6 +63,9 @@ export async function GET(request: Request) {
     await removeFiles(stale)
     pending += stale.length
   }
-  console.log(`Daily job: ${synced} connections synced, ${failed} failed. Cleanup: ${originals} originals past 90 days, ${pending} unsaved files deleted.`)
-  return Response.json({ ok: true, synced, failed, originals, pending })
+  const checkinLine = checkins
+    ? ` Check-ins: ${checkins.sent} waves sent, ${checkins.emailed} emails, ${checkins.reminded} reminders, ${checkins.closed} waves closed, ${checkins.purged} addresses deleted.`
+    : ""
+  console.log(`Daily job: ${synced} connections synced, ${failed} failed.${checkinLine} Cleanup: ${originals} originals past 90 days, ${pending} unsaved files deleted.`)
+  return Response.json({ ok: true, synced, failed, checkins, originals, pending })
 }

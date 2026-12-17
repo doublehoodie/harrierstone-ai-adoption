@@ -1060,7 +1060,8 @@ function spendFor(study: Study, treatment: Team[]) {
 
 function pulseRows(study: Study, floor: number): PulseRow[] {
   const baseline = study.pulses.find((wave) => wave.kind === "baseline")
-  const follow = study.pulses.find((wave) => wave.kind === "followup")
+  // The latest follow-up, when a mid-point was sent too.
+  const follow = study.pulses.filter((wave) => wave.kind === "followup").pop()
   const keys = new Map<string, PulseRow>()
   for (const wave of [baseline, follow]) {
     if (!wave) continue

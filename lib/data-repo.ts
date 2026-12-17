@@ -105,7 +105,7 @@ export interface NewUpload {
   source: Source
   fileName: string
   storagePath: string | null
-  via?: "app" | "drop" | "sync"
+  via?: "app" | "drop" | "sync" | "checkin"
   rowsRead: number
   mapping: Mapping
   warnings: string[]

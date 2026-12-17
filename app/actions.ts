@@ -27,7 +27,7 @@ import { applyChainTemplate, applySavedTemplate, baseTemplateForCategory, chainT
 import { applyStarter, isStudyQuestion } from "@/lib/starters"
 import { studyStatus } from "@/lib/status"
 import { applyTemplateMetrics, blankStudy, slug } from "@/lib/study"
-import { fileNextDay, writePulse } from "@/lib/synthetic"
+import { fileNextDay } from "@/lib/synthetic"
 import { askKestrel, GUEST_KESTREL_CAP, kestrelTokenCap, type KestrelMessage } from "@/lib/kestrel"
 import { currentViewer } from "@/lib/session"
 import type { Capability } from "@/lib/permissions"
@@ -293,21 +293,6 @@ export async function acceptRole(studyId: string, roleId: string): Promise<Actio
 function paused(study: Study): ActionResult | null {
   if (!study.pausedAt) return null
   return { ok: false, error: "Collection is paused. Resume it from the rollout settings." }
-}
-
-export async function launchPulse(studyId: string, channel: "email" | "slack"): Promise<ActionResult> {
-  return await edit(studyId, (study) => {
-    const held = paused(study)
-    if (held) return held
-    if (study.teams.length === 0) return { ok: false, error: "Import an org before sending a pulse." }
-    const kind = study.pulses.some((wave) => wave.kind === "baseline") ? "followup" : "baseline"
-    writePulse(study, kind, todayISO(), 0.58, channel)
-    recordPostLiveChange(study, "Employee check-in sent")
-    return {
-      ok: true,
-      warnings: ["This wave is simulated. Response counts are not from a real send. Connect email or Slack before relying on them."],
-    }
-  })
 }
 
 export async function markNotice(studyId: string): Promise<ActionResult> {

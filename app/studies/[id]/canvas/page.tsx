@@ -5,7 +5,12 @@ import { isPre } from "@/lib/dates"
 import { formatValue } from "@/lib/format"
 import { listOccupations } from "@/lib/ontology"
 import { weekCounts } from "@/lib/progress"
-import { getStudy, getWorkspace, isReadOnlySample, shows } from "@/lib/store"
+import type { CheckInPanel } from "@/lib/checkin"
+import { checkInStatus } from "@/lib/checkin-store"
+import { hasConnectorKey } from "@/lib/connector/secret-box"
+import { database } from "@/lib/db"
+import { mailConfigured } from "@/lib/mail"
+import { currentAccess, getStudy, getWorkspace, isReadOnlySample, shows } from "@/lib/store"
 import { listTemplates } from "@/lib/templates"
 import type { Arm, Study } from "@/lib/types"
 
@@ -39,6 +44,27 @@ export default async function CanvasPage({
     balance = `Before the rollout, Gets it first was at ${formatValue(treat, metric.unit)} ${metric.unit === "share" ? "" : metric.unit} and Waits at ${formatValue(control, metric.unit)} ${metric.unit === "share" ? "" : metric.unit}.`
   }
   const workspace = await getWorkspace()
+  const access = await currentAccess()
+  let checkin: CheckInPanel | null = null
+  if (!access.sample && access.role && study.showExperience !== false) {
+    const status = await checkInStatus(database(), access.companyId, study.id)
+    checkin = {
+      mailReady: mailConfigured(),
+      storeReady: hasConnectorKey(),
+      recipients: status.recipients,
+      stopped: status.stopped,
+      waves: status.waves.map((wave) => ({
+        slot: wave.slot,
+        sentAt: wave.sentAt,
+        closesAt: wave.closesAt,
+        invited: wave.invited,
+        emailed: wave.emailed,
+        replied: wave.replied,
+        resultsSaved: wave.resultsSavedAt != null,
+        byTeam: wave.byTeam,
+      })),
+    }
+  }
   return (
     <StudyCanvas
       study={study}
@@ -46,6 +72,7 @@ export default async function CanvasPage({
       occupations={listOccupations()}
       templates={listTemplates()}
       connections={workspace.connections}
+      checkin={checkin}
       balance={balance}
       postAlreadyIn={weeks.post >= 2}
       peers={workspace.benchmarkPeers}

@@ -364,8 +364,9 @@ export function writePulse(
     for (const arm of ["treatment", "control"] as const) {
       const head = counted.filter((team) => team.arm === arm).reduce((sum, team) => sum + team.headcount, 0)
       const n = Math.round(responses * (head / invited))
-      const base = item.construct === "Cognitive load" ? 3.5 : 3.45
-      const bump = arm === "treatment" && kind === "followup" ? (item.construct === "Cognitive load" ? -0.3 : 0.25) : 0
+      // Scores are on the good end already: a reversed question's average is flipped before it is shown.
+      const base = 3.45
+      const bump = arm === "treatment" && kind === "followup" ? 0.25 : 0
       if (n < study.privacyFloor) {
         if (n > 0) suppressed.push({ arm, construct: item.construct, n })
         continue

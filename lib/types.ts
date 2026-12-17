@@ -147,6 +147,8 @@ export interface PulseItem {
   id: string
   text: string
   construct: string
+  /** Agreeing is the bad end, so the average is shown as 6 minus the raw average. */
+  reverse?: boolean
 }
 
 export interface PulseScore {
@@ -515,7 +517,7 @@ export interface Study {
   /** Set while collection is paused. */
   pausedAt?: string | null
   /** Rows stored in the study that uploaded facts cover while it is read. Put back before saving; never stored. */
-  shadowedByFacts?: { outcomes: OutcomePoint[]; usage: UsagePoint[]; checkIns: CheckIn[] }
+  shadowedByFacts?: { outcomes: OutcomePoint[]; usage: UsagePoint[]; checkIns: CheckIn[]; pulses?: PulseWave[]; ratings?: boolean }
   /** Set when the study is closed before the planned window ends. */
   endedEarlyAt?: string | null
   /** The study this one was copied from. */

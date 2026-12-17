@@ -324,7 +324,7 @@ describe("demo studies", () => {
       assert.equal(wave.items.length, 6)
       assert.deepEqual(
         wave.items.map((item) => item.construct),
-        ["Quality", "Effectiveness", "Cognitive load", "Autonomy", "Usefulness", "Confidence"],
+        ["Quality", "Little unnecessary work", "Effort fits the work", "Autonomy", "Usefulness", "Confidence"],
       )
       assert.ok(wave.items.some((item) => item.text.includes(northwind.tool)))
     }

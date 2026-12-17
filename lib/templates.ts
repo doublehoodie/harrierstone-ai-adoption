@@ -1,42 +1,8 @@
+import { PULSE_ITEMS } from "./checkin"
 import type { FunctionId, Metric, PulseItem, Template, TemplateMetric } from "./types"
 
-/** Fixed across waves. [tool] is filled in when a wave is written. */
-const experienceExtras = (): PulseItem[] => [
-  {
-    id: "useful",
-    construct: "Usefulness",
-    text: "How useful is [tool] for your work?",
-  },
-  {
-    id: "confidence",
-    construct: "Confidence",
-    text: "I'm confident using [tool] for my core tasks.",
-  },
-]
-
-const sharedPulse = (work: string): PulseItem[] => [
-  {
-    id: "quality",
-    construct: "Quality",
-    text: `The ${work} I finished this week met the bar I hold for quality.`,
-  },
-  {
-    id: "flow",
-    construct: "Effectiveness",
-    text: `I could finish core ${work} without avoidable waiting.`,
-  },
-  {
-    id: "load",
-    construct: "Cognitive load",
-    text: "My work this week took more mental effort than it needed to.",
-  },
-  {
-    id: "autonomy",
-    construct: "Autonomy",
-    text: "I had real discretion over how I did my work.",
-  },
-  ...experienceExtras(),
-]
+/** Every function asks the same approved check-in (lib/checkin.ts). [tool] is filled in when a wave is written. */
+const sharedPulse = (): PulseItem[] => PULSE_ITEMS.map((item) => ({ ...item }))
 
 function m(metric: TemplateMetric): TemplateMetric {
   return metric
@@ -49,7 +15,7 @@ const engineering: Template = {
   blurb: "Cycle time, throughput, and whether changes hold up after they ship.",
   primaryMetricId: "eng.cycle_time",
   defaultWeeklyLoadedCost: 4500,
-  pulse: sharedPulse("engineering work"),
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "eng.cycle_time",
@@ -97,29 +63,7 @@ const support: Template = {
   blurb: "How long customers wait, whether the answer holds, and what a resolved ticket costs.",
   primaryMetricId: "sup.resolution",
   defaultWeeklyLoadedCost: 1900,
-  pulse: [
-    {
-      id: "quality",
-      construct: "Quality",
-      text: "The replies I sent this week were ones I would stand behind.",
-    },
-    {
-      id: "flow",
-      construct: "Effectiveness",
-      text: "I could resolve routine tickets without avoidable waiting.",
-    },
-    {
-      id: "load",
-      construct: "Cognitive load",
-      text: "My queue this week took more mental effort than it needed to.",
-    },
-    {
-      id: "autonomy",
-      construct: "Autonomy",
-      text: "I had real discretion over how I handled a ticket.",
-    },
-    ...experienceExtras(),
-  ],
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "sup.resolution",
@@ -179,29 +123,7 @@ const hr: Template = {
   blurb: "Time to fill, whether new hires stay, and how fast internal HR cases close.",
   primaryMetricId: "hr.time_to_fill",
   defaultWeeklyLoadedCost: 2800,
-  pulse: [
-    {
-      id: "quality",
-      construct: "Quality",
-      text: "The people work I finished this week was work I would stand behind.",
-    },
-    {
-      id: "flow",
-      construct: "Effectiveness",
-      text: "I could finish core people-team tasks without avoidable waiting.",
-    },
-    {
-      id: "load",
-      construct: "Cognitive load",
-      text: "My work this week took more mental effort than it needed to.",
-    },
-    {
-      id: "autonomy",
-      construct: "Autonomy",
-      text: "I had real discretion over how I handled a case.",
-    },
-    ...experienceExtras(),
-  ],
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "hr.time_to_fill",
@@ -237,7 +159,7 @@ const sales: Template = {
   blurb: "Whether deals are won, how long they take, and pipeline created per rep.",
   primaryMetricId: "sales.win_rate",
   defaultWeeklyLoadedCost: 3200,
-  pulse: sharedPulse("sales work"),
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "sales.win_rate",
@@ -285,7 +207,7 @@ const finance: Template = {
   blurb: "Close length, manual touches, and volume processed per person.",
   primaryMetricId: "fin.close",
   defaultWeeklyLoadedCost: 3000,
-  pulse: sharedPulse("finance work"),
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "fin.close",
@@ -321,7 +243,7 @@ const marketing: Template = {
   blurb: "How long a campaign takes, how much ships, and what a qualified lead costs.",
   primaryMetricId: "mkt.cycle",
   defaultWeeklyLoadedCost: 2600,
-  pulse: sharedPulse("marketing work"),
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "mkt.cycle",
@@ -357,7 +279,7 @@ const it: Template = {
   blurb: "How fast tickets close, and how many each person closes.",
   primaryMetricId: "it.resolution",
   defaultWeeklyLoadedCost: 2200,
-  pulse: sharedPulse("IT work"),
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "it.resolution",
@@ -393,7 +315,7 @@ const legal: Template = {
   blurb: "How long a contract waits for review, and how many each person reviews.",
   primaryMetricId: "legal.cycle",
   defaultWeeklyLoadedCost: 3500,
-  pulse: sharedPulse("legal work"),
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "legal.cycle",
@@ -429,7 +351,7 @@ const procurement: Template = {
   blurb: "How long a purchase request waits, and how many each person processes.",
   primaryMetricId: "proc.cycle",
   defaultWeeklyLoadedCost: 2400,
-  pulse: sharedPulse("procurement work"),
+  pulse: sharedPulse(),
   metrics: [
     m({
       id: "proc.cycle",
