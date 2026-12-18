@@ -1,5 +1,6 @@
 import { LimitNote } from "@/components/limit-note"
 import type { Report } from "@/lib/analysis"
+import { MODEL_NAME } from "@/lib/chain"
 import { shortDate } from "@/lib/dates"
 import { formatChange, formatNumber, formatPct, formatRange, formatValue, plural } from "@/lib/format"
 import { RANGE_LIMIT } from "@/lib/limits"
@@ -71,7 +72,7 @@ export function MethodSteps({ study, report }: { study: Study; report: Report })
         </table>
         <LimitNote limit={RANGE_LIMIT} />
         <p className="text-sm text-muted">
-          Method version {report.methodVersion}. The{" "}
+          Worked out with {MODEL_NAME}. The{" "}
           <a className="underline" href={`/studies/${study.id}/calculations`}>
             calculations workbook
           </a>{" "}
@@ -82,9 +83,16 @@ export function MethodSteps({ study, report }: { study: Study; report: Report })
   )
 }
 
+const SHOWN = ["reading", "final", "change", "unit", "rangeLow", "rangeHigh", "weeksAfter"] as const
+
 /** What the reading was, and from when. */
 export function ReadingHistory({ history }: { history: StoredReading[] }) {
-  if (history.length === 0) return null
+  // Method updates are stored too. One that changed nothing a reader sees is left out.
+  const shown = history.filter((row, index) => {
+    const older = history[index + 1]
+    return !older || SHOWN.some((key) => row[key] !== older[key])
+  })
+  if (shown.length === 0) return null
   return (
     <section>
       <h3 className="section-title">Reading history</h3>
@@ -97,18 +105,16 @@ export function ReadingHistory({ history }: { history: StoredReading[] }) {
               <th>Change</th>
               <th>95% range</th>
               <th>Weeks after go-live</th>
-              <th>Method</th>
             </tr>
           </thead>
           <tbody>
-            {history.map((row) => (
+            {shown.map((row) => (
               <tr key={row.id}>
                 <td>{shortDate(row.recordedAt)}</td>
                 <td>{row.final || row.reading === "cant_tell" ? READING[row.reading] : `${READING[row.reading]} so far`}</td>
                 <td className="num">{row.change == null || row.unit == null ? "Not measured yet." : formatChange(row.change, row.unit)}</td>
                 <td className="num">{row.rangeLow == null || row.rangeHigh == null || row.unit == null ? "No range yet." : formatRange(row.rangeLow, row.rangeHigh, row.unit)}</td>
                 <td className="num">{row.weeksAfter}</td>
-                <td className="num">{row.methodVersion}</td>
               </tr>
             ))}
           </tbody>

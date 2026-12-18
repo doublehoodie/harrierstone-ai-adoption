@@ -2,7 +2,7 @@
 
 Version 2.0. Written for an independent statistics reviewer. Not yet reviewed.
 
-Every report, PDF and workbook shows the method version. Each stored reading keeps the version it was made with. The code is in `lib/estimate.ts` (arithmetic), `lib/method.ts` (constants) and `lib/analysis.ts` (rules). Worked examples with the arithmetic written out are in `lib/known-answers.test.ts`.
+Customers see this method as the Quarry model, with no version number. Each stored reading and recorded decision keeps the version it was made with. The code is in `lib/estimate.ts` (arithmetic), `lib/method.ts` (constants) and `lib/analysis.ts` (rules). Worked examples with the arithmetic written out are in `lib/known-answers.test.ts`.
 
 ## What a study answers
 
@@ -123,4 +123,4 @@ Each construct is measured with one question, so its reliability cannot be estim
 | Version | Date | What changed |
 | --- | --- | --- |
 | 2.0 | December 18, 2026 | Range built from the weekly gap with a correction for week-to-week resemblance. Reshuffle check added. Detectable change no longer uses an adjustment for small groups. Readings before the planned end are marked "so far". Adoption segments use written rules in place of clustering |
-| 1 | Before December 18, 2026 | Range built from four separate blocks of week means. Not labelled in reports |
+| 1 | Before December 18, 2026 | Range built from four separate blocks of week means. Not stored with readings |

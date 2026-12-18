@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs"
 import { analyze, calculation } from "./analysis"
+import { modelHeading } from "./chain"
 import { T_TABLE } from "./estimate"
 import { MAX_RESEMBLANCE, MAX_SPLIT_SHARE, MIN_SPLITS, SEGMENT_RULE_LINES } from "./method"
 import type { Study } from "./types"
@@ -17,7 +18,7 @@ export async function workbookBuffer(study: Study): Promise<Uint8Array> {
   readme.columns = [{ width: 28 }, { width: 110 }]
   const lines: [string, string][] = [
     ["What this file is", "The rows behind the outcome, and the arithmetic the product used. Change a number on Rows and the formulas on Weeks and Estimate follow."],
-    ["Method version", report.methodVersion],
+    ["Method", modelHeading()],
     ["Reading", report.title],
     ["In one sentence", report.lede],
     ["Privacy floor", `A team under ${calc.floor} people is left out. An outcome row with n under ${calc.floor} is left out. A week whose included n sums to under ${calc.floor} is left out.`],

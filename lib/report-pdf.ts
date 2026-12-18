@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib"
 import { analyze } from "./analysis"
-import { modelHeading, useLabel } from "./chain"
+import { MODEL_NAME, modelHeading, useLabel } from "./chain"
 import { formatDelta, formatMoney, formatPct, formatRange, formatValue, plural } from "./format"
 import { RANGE_LIMIT } from "./limits"
 import { FUNCTION_LABEL } from "./templates"
@@ -139,7 +139,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   writer.paragraph(`The reading stays Can't tell yet when the metric or the groups were changed after they were confirmed, when the groups were locked after measurement data was in, when everyone got it at once, when the groups were already moving apart before go-live, when the reshuffle check fails, when there are too few weeks, or when the range includes the bar. Groups under ${study.privacyFloor} are hidden before any of this runs.`)
   if (report.power) writer.paragraph(report.power.note)
   writer.paragraph("The calculations workbook repeats every row. On its Estimate sheet, column B is a formula and column C is the number in this report. They should match.")
-  writer.paragraph(`Method version ${report.methodVersion}.`)
+  writer.paragraph(`Worked out with ${MODEL_NAME}.`)
 
   writer.footer()
   const bytes = await doc.save()
