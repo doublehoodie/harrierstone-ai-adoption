@@ -10,3 +10,7 @@ data/db.json
 raw/
 OntologyThesis/
 *.pem
+
+# Demo recording scratch
+scripts/demo/.capture/
+scripts/demo/.*.mjs
