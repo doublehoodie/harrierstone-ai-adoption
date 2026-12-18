@@ -1,6 +1,8 @@
+import { LimitNote } from "@/components/limit-note"
 import type { Report } from "@/lib/analysis"
 import { shortDate } from "@/lib/dates"
 import { formatChange, formatNumber, formatPct, formatRange, formatValue, plural } from "@/lib/format"
+import { RANGE_LIMIT } from "@/lib/limits"
 import type { StoredReading } from "@/lib/readings"
 import type { Study } from "@/lib/types"
 
@@ -67,6 +69,7 @@ export function MethodSteps({ study, report }: { study: Study; report: Report })
             ))}
           </tbody>
         </table>
+        <LimitNote limit={RANGE_LIMIT} />
         <p className="text-sm text-muted">
           Method version {report.methodVersion}. The{" "}
           <a className="underline" href={`/studies/${study.id}/calculations`}>

@@ -6,6 +6,8 @@ import { Suspense, useCallback, useEffect, useState, type ReactNode } from "reac
 import { endStudyNow, lockAndGoLive, saveChainTemplate, startFollowUp } from "@/app/actions"
 import { ChecklistPanel } from "@/components/checklist-panel"
 import { ConfirmDialog } from "@/components/confirm-dialog"
+import { LimitNote } from "@/components/limit-note"
+import { teamLimit } from "@/lib/limits"
 import { StudySettings } from "@/components/study-settings"
 import { Icon } from "@/components/icon"
 import { Status, useRunner } from "@/components/use-runner"
@@ -290,6 +292,7 @@ function WorkspaceInner({
             ) : (
               <>
                 <h2 id="lock-dialog-title" className="font-semibold">Lock and go live</h2>
+                <LimitNote limit={teamLimit(study, "setup")} />
                 <div>
                   <p className="kicker">What locks</p>
                   <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">

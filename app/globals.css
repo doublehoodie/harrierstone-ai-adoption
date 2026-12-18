@@ -2455,6 +2455,38 @@ fieldset.stack {
   line-height: 20px;
 }
 
+.limit-note {
+  max-width: 720px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.limit-note summary {
+  width: fit-content;
+  color: #5f5f5f;
+  cursor: pointer;
+}
+
+.limit-note summary:hover {
+  text-decoration: underline;
+}
+
+.limit-note > :not(summary) {
+  margin: 8px 0 0;
+}
+
+.decision-record {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 480px;
+}
+
+.decision-record > .stack {
+  width: 100%;
+}
+
 .studio {
   --studio-ink: #0a0a0a;
   --studio-muted: #5f5f5f;

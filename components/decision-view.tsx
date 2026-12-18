@@ -1,6 +1,8 @@
 import type { Effect, Report } from "@/lib/analysis"
 import { ChainView } from "@/components/chain-view"
 import { ChartLegend, CompareChart } from "@/components/charts"
+import { DecisionRecord } from "@/components/decision-record"
+import { LimitNote } from "@/components/limit-note"
 import { MethodSteps } from "@/components/method-steps"
 import { InfoButton } from "@/components/info-button"
 import { shortDate } from "@/lib/dates"
@@ -10,7 +12,6 @@ import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Study } from "@/lib/types"
 
 export function DecisionBanner({ report, study }: { report: Report; study: Study }) {
-  const decided = Boolean(report.ownerDecision)
   return (
     <section className="banner stack" style={{ gap: "1rem" }}>
       <div>
@@ -19,16 +20,11 @@ export function DecisionBanner({ report, study }: { report: Report; study: Study
           <div className="stack" style={{ gap: "0.35rem", minWidth: "12rem" }}>
             <p className="text-sm text-muted">Reading</p>
             <h2 className={readingClass(report.primary, report.settled)}>{report.readingLabel}</h2>
+            <LimitNote limit={report.teamLimit} />
           </div>
           <div className="stack" style={{ gap: "0.35rem", minWidth: "12rem" }}>
             <p className="text-sm text-muted">Decision</p>
-            <h2 className={decided ? undefined : "text-muted"}>{report.ownerDecision ? report.decisionLabel : "No decision yet"}</h2>
-            {report.ownerDecision && (
-              <p className="text-sm text-muted">
-                {report.ownerDecision.by} on {shortDate(report.ownerDecision.at)}
-              </p>
-            )}
-            {report.ownerDecision?.reason && <p className="text-sm">{report.ownerDecision.reason}</p>}
+            <DecisionRecord study={study} report={report} large />
           </div>
         </div>
         <p className="max-w-3xl text-[1.05rem] leading-relaxed mt-3">{report.lede}</p>

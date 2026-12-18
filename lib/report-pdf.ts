@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { analyze } from "./analysis"
 import { modelHeading, useLabel } from "./chain"
 import { formatDelta, formatMoney, formatPct, formatRange, formatValue, plural } from "./format"
+import { RANGE_LIMIT } from "./limits"
 import { FUNCTION_LABEL } from "./templates"
 import type { Study } from "./types"
 
@@ -25,9 +26,8 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   writer.kicker(study.company)
   writer.line("Function", FUNCTION_LABEL[study.functionId])
   writer.line("Tool or agent", study.tool)
-  const tone =
-    report.decision !== "inconclusive" && report.primary?.detectable ? (report.primary.favorable ? UP : DOWN) : INK
-  writer.heading(report.title, 22, report.settled ? tone : INK)
+  const tone = report.settled && report.primary?.detectable ? (report.primary.favorable ? UP : DOWN) : INK
+  writer.heading(report.title, 22, tone)
   writer.paragraph(report.lede)
   if (report.endedEarly) writer.paragraph(report.endedEarly)
   if (report.postLiveChanges.length > 0) {
@@ -62,6 +62,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
     writer.bullet(`${link.title}: ${word}. ${link.note}`)
   }
   for (const reason of report.reasons) writer.bullet(reason)
+  if (report.teamLimit) writer.bullet([report.teamLimit.summary, ...report.teamLimit.detail].join(" "))
 
   if (study.demo) writer.paragraph("These are sample numbers. Replace them with an admin export or CSV.")
   else if (study.origin.outcomes === "synthetic") writer.paragraph("Some of these numbers are sample data. Replace them with an admin export or CSV.")
@@ -133,6 +134,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
 
   writer.heading("How this was calculated", 14)
   writer.paragraph("Each week has a gap: Gets it first minus Waits. The number is the average gap after go-live minus the average gap before. Each week counts equally. Inside a week, each team counts by the number of observations on that row. A row under the privacy floor is left out, and a week is left out when the included observations add up to less than the floor. The range is how much the weekly gap moves, and it is wider when a week resembles the one before it. It is not proof the tool caused the change.")
+  if (report.primary?.ciLow != null) writer.paragraph(RANGE_LIMIT.detail.join(" "))
   if (report.reshuffleNote) writer.paragraph(report.reshuffleNote)
   writer.paragraph(`The reading stays Can't tell yet when the metric or the groups were changed after they were confirmed, when the groups were locked after measurement data was in, when everyone got it at once, when the groups were already moving apart before go-live, when the reshuffle check fails, when there are too few weeks, or when the range includes the bar. Groups under ${study.privacyFloor} are hidden before any of this runs.`)
   if (report.power) writer.paragraph(report.power.note)

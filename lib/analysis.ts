@@ -3,13 +3,13 @@ import { approvalLabel, rateBlocksChain } from "./cost-value"
 import { isPost, isPre } from "./dates"
 import { avg, detectableChange, fitWeeks, reshuffle, sampleVar, type Fit, type Reshuffle, type TeamWeeks, type WeekMean } from "./estimate"
 import { endedEarlyLine } from "./lifecycle"
+import { teamLimit, type Limit } from "./limits"
 import { METHOD_VERSION, segmentOf } from "./method"
-import { weekCounts, windowClosed } from "./progress"
+import { rolloutFinished, weekCounts, windowClosed } from "./progress"
 import { formatChange, formatDelta, formatMoney, formatNumber, formatPct, formatRange, formatValue, hiddenLine, plural } from "./format"
 import type {
   Arm,
   Confidence,
-  Decision,
   Direction,
   Metric,
   OutcomePoint,
@@ -100,8 +100,9 @@ export interface Report {
   reshuffle: Reshuffle | null
   /** The reshuffle check in one sentence, or null when there is no group that waits. */
   reshuffleNote: string | null
+  /** Set when a reading rests on too few teams to check whether the split explains it. */
+  teamLimit: Limit | null
   /** @deprecated Use reading. Kept for older tests and callers. */
-  decision: Decision
   reading: Reading
   readingLabel: string
   /** Owner-recorded decision, or null when none is on file. */
@@ -249,16 +250,6 @@ function goalProgressFor(study: Study, primary: Effect | null): { progress: numb
   const raw = (now - start) / span
   const progress = Math.max(0, Math.min(1, raw))
   return { progress, line: `${Math.round(progress * 100)}% of the way to your goal` }
-}
-
-function legacyDecision(reading: Reading, owner: OwnerDecision | null): Decision {
-  if (owner) {
-    if (owner.choice === "keep" || owner.choice === "expand" || owner.choice === "cut") return owner.choice
-    return "inconclusive"
-  }
-  if (reading === "cleared_bar") return "keep"
-  if (reading === "below_bar") return "cut"
-  return "inconclusive"
 }
 
 export function analyze(study: Study): Report {
@@ -427,12 +418,11 @@ export function analyze(study: Study): Report {
   const autoMapRate = study.roles.length ? autoMapped / study.roles.length : null
   const costs = costsFor(study, treatment, comparison ? control : [])
   const reading = readingFor(study, primary, spend, rules)
-  const final = !rules.includes("window_open")
+  const final = rolloutFinished(study)
   const soFar = !final && reading !== "cant_tell"
   const readingLabel = soFar ? `${READING_LABEL[reading]} so far` : READING_LABEL[reading]
   const ownerDecision = study.ownerDecision ?? null
   const decisionLabel = ownerDecision ? OWNER_CHOICE_LABEL[ownerDecision.choice] : "No decision yet"
-  const decision = legacyDecision(reading, ownerDecision)
   const goal = goalProgressFor(study, primary)
   const chain = readChain(study, {
     reading,
@@ -450,7 +440,7 @@ export function analyze(study: Study): Report {
     bar: barAmount(study, primary),
     reshuffle: shuffled,
     reshuffleNote: shuffled ? reshuffleSentence(shuffled) : null,
-    decision,
+    teamLimit: shuffled && !shuffled.enough && (reading === "cleared_bar" || reading === "below_bar") ? teamLimit(study, "report", shuffled.splits) : null,
     reading,
     readingLabel,
     ownerDecision,

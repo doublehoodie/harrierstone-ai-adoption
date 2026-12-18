@@ -1,5 +1,7 @@
 "use client"
 
+import { LimitNote } from "@/components/limit-note"
+import { teamLimit } from "@/lib/limits"
 import { Handle, Position } from "@xyflow/react"
 import { useEffect, useRef, useState } from "react"
 import { saveInspector } from "@/app/actions"
@@ -120,6 +122,7 @@ export function GroupInspector({
         </button>
       )}
       {members.length === 0 && <p className="text-sm text-muted">Nothing in this group yet.</p>}
+      {group.kind === "people" && !locked && <LimitNote limit={teamLimit(study, "setup")} />}
       {members.length > 0 && group.kind === "people" && (
         <table className="group-table">
           <thead>

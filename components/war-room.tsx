@@ -7,6 +7,7 @@ import { formatChange, formatRange, readingClass } from "@/lib/format"
 import { rolloutWindow, weekCounts } from "@/lib/progress"
 import type { Report } from "@/lib/analysis"
 import type { Study } from "@/lib/types"
+import { LimitNote } from "./limit-note"
 import { Status, useRunner } from "./use-runner"
 
 export function WarRoom({ study, report, home = false }: { study: Study; report: Report; home?: boolean }) {
@@ -32,6 +33,7 @@ export function WarRoom({ study, report, home = false }: { study: Study; report:
           )}{" "}
           {primary?.did != null && <span className="pill">{report.readingLabel}</span>}
         </p>
+        <LimitNote limit={report.teamLimit} />
         {home && (
           <p className="text-sm text-muted">{`${weekCounts(study).post} of ${study.design.plannedPostWeeks} weeks in`}</p>
         )}

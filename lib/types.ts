@@ -19,9 +19,6 @@ export type Origin = "none" | "synthetic" | "upload"
 
 export type Exposure = "high" | "medium" | "low"
 
-/** @deprecated Prefer Reading for the estimate and OwnerDecision for the recorded choice. Kept for older reports. */
-export type Decision = "keep" | "expand" | "cut" | "inconclusive"
-
 /** Reading against the bar the owner set before go-live. */
 export type Reading = "cleared_bar" | "below_bar" | "cant_tell" | "not_fairly_tested"
 
@@ -31,8 +28,24 @@ export type OwnerChoice = "keep" | "expand" | "cut" | "change" | "extend"
 export interface OwnerDecision {
   choice: OwnerChoice
   reason: string
+  /** The signed-in person who recorded it. */
   by: string
   at: string
+  /** What the reading said at that moment. Missing on decisions recorded before December 18, 2026. */
+  evidence?: DecisionEvidence
+}
+
+export interface DecisionEvidence {
+  reading: string
+  /** False when the planned weeks were not all in. */
+  final: boolean
+  methodVersion: string
+  metric: string | null
+  unit: string | null
+  change: number | null
+  rangeLow: number | null
+  rangeHigh: number | null
+  weeksAfter: number
 }
 
 /** Optional outcome level the owner hopes to reach. Never changes the reading. */
@@ -470,6 +483,8 @@ export interface Study {
   goal?: StudyGoal | null
   /** Decision the owner recorded. Absent means No decision yet. */
   ownerDecision?: OwnerDecision | null
+  /** Decisions that were later changed, oldest first. */
+  earlierDecisions?: OwnerDecision[]
   /** Linked layers for this study. */
   graph: StudyGraph
   /** Employee check-in block. Omitted means on. */

@@ -19,6 +19,8 @@ import {
 import { occupation } from "@/lib/ontology"
 import { installOrg } from "@/lib/org"
 import { requiredChecklistGaps } from "@/lib/checklist"
+import { analyze } from "@/lib/analysis"
+import { recordDecision } from "@/lib/decision"
 import { applyGoLive, buildFollowUp, endStudyEarly, lockedDesignError, rateAddedLine, recordPostLiveChange } from "@/lib/lifecycle"
 import { rolloutFinished } from "@/lib/progress"
 import type { ActionResult } from "@/lib/result"
@@ -1601,24 +1603,18 @@ export async function endStudyNow(studyId: string): Promise<ActionResult> {
 }
 
 export async function recordOwnerDecision(studyId: string, choice: string, reason: string): Promise<ActionResult> {
-  const allowed = ["keep", "expand", "cut", "change", "extend"] as const
-  if (!allowed.includes(choice as (typeof allowed)[number])) return { ok: false, error: "Pick Keep, Expand, Cut, Change the rollout, or Extend the study." }
-  const note = reason.trim()
-  if (note.length < 8) return { ok: false, error: "Write a one-sentence reason." }
-  const decided: { name?: string } = {}
+  const viewer = await currentViewer()
+  const decided: { name?: string; from?: string } = {}
   const result = await edit(studyId, (study) => {
-    if (!study.design.locked) return { ok: false, error: "Lock and go live before recording a decision." }
+    // The person recording it, not the study's owner, who may be someone else.
+    if (viewer?.kind !== "member") return { ok: false, error: "Sign in to record a decision." }
+    const from = study.ownerDecision?.choice
+    const error = recordDecision(study, analyze(study), { choice, reason, by: viewer.email, at: new Date().toISOString() })
+    if (error) return { ok: false, error }
     decided.name = study.name
-    const at = todayISO()
-    study.ownerDecision = {
-      choice: choice as (typeof allowed)[number],
-      reason: note,
-      by: study.owner,
-      at,
-    }
-    recordPostLiveChange(study, `Decision recorded: ${choice}. ${note}`)
+    decided.from = from
   }, "study.decide")
-  if (result.ok && decided.name) await audit("decision.recorded", decided.name, { choice })
+  if (result.ok && decided.name) await audit("decision.recorded", decided.name, decided.from ? { choice, from: decided.from } : { choice })
   return result
 }
 

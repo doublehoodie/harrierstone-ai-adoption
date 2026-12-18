@@ -46,6 +46,8 @@ With no waiting group, the gap is the first group's own level. The change is sho
 
 Version 2.0 is closer to 5% at both ends. It is still too narrow when weeks strongly resemble each other, and no correction can fully fix that with this few weeks.
 
+The misses come mostly from studies where the resemblance is real but the data does not show it. When the estimate of r is 0.5 or more the range is widened enough that it rarely misses. So the report does not flag high resemblance as a warning. It shows the same short note under every range, with the error rates above.
+
 ## The reading
 
 Rules apply in this order.
@@ -70,7 +72,7 @@ Clearing the bar is stricter than leaving out zero, because the test is against 
 The weekly range does not cover the choice of which teams went first. This check does. It recomputes the change for every way to split the same teams with the same number going first, and counts those at least as large in the same direction, the real split included. Above 5,000 ways, a fixed draw of 5,000 is used.
 
 - With 20 or more ways, more than 10% at least as large withholds Cleared the bar.
-- With fewer than 20 ways (for example two teams against two, which has six), the check cannot separate chance from change. The report says so and the reading is **not** withheld.
+- With fewer than 20 ways (for example two teams against two, which has six), the check cannot separate chance from change. The setup screens warn about this before the groups are locked, the report repeats it under the reading, and the reading is **not** withheld.
 - It never affects Below the bar, where a change near zero is supposed to look ordinary.
 
 This is a permutation test. Strictly it assumes teams could have been assigned either way, and in most companies they were chosen, not drawn at random.

@@ -3,6 +3,7 @@
 import { ChartLegend, CompareChart } from "@/components/charts"
 import { ChainView } from "@/components/chain-view"
 import { AfterGoLive, DecisionView } from "@/components/decision-view"
+import { DecisionRecord } from "@/components/decision-record"
 import { InfoButton } from "@/components/info-button"
 import { MethodSteps, ReadingHistory } from "@/components/method-steps"
 import { WarRoom } from "@/components/war-room"
@@ -80,6 +81,12 @@ export function StudioRead({
           </section>
         )}
         <MethodSteps study={study} report={report} />
+        {report.ownerDecision && (
+          <section className="card stack">
+            <h2 className="font-semibold">Decision</h2>
+            <DecisionRecord study={study} report={report} />
+          </section>
+        )}
         <ReadingHistory history={history} />
         <BenchmarkCard study={study} report={report} benchmark={benchmark} />
       </div>

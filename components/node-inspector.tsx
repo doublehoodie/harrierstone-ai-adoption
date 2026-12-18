@@ -10,7 +10,6 @@ import {
   connectNodeSource,
   markNotice,
   quoteValueRate,
-  recordOwnerDecision,
   requestFinanceRate,
   saveInspector,
   setCustomRole,
@@ -23,6 +22,7 @@ import { CheckInReplies, CheckInSending } from "@/components/checkin-panel"
 import { InfoButton } from "@/components/info-button"
 import { NoticeBody } from "@/components/notice"
 import { OntologyFullView, RoleMatchView } from "@/components/role-match"
+import { DecisionRecord } from "@/components/decision-record"
 import { Status, UploadButton, useRunner } from "@/components/use-runner"
 import { useCan, useGuest } from "@/components/viewer"
 import { CONDITION_ITEMS, conditionQuestion, layerLabel } from "@/lib/chain"
@@ -751,9 +751,6 @@ function ExperienceSetup({
 }
 
 function VerdictReading({ study, report }: { study: Study; report: Report }) {
-  const { run, pending } = useRunner()
-  const [choice, setChoice] = useState(report.ownerDecision?.choice ?? "keep")
-  const [reason, setReason] = useState(report.ownerDecision?.reason ?? "")
   return (
     <>
       <p className="kicker">Reading</p>
@@ -770,36 +767,7 @@ function VerdictReading({ study, report }: { study: Study; report: Report }) {
       {report.chain.valueLine && <p className="text-sm">{report.chain.valueLine}</p>}
       {report.goalLine && <p className="text-sm">{report.goalLine}</p>}
       <p className="kicker">Decision</p>
-      {report.ownerDecision ? (
-        <>
-          <p className="font-semibold">{report.decisionLabel}</p>
-          <p className="text-sm">
-            {report.ownerDecision.by} on {report.ownerDecision.at.slice(0, 10)}
-          </p>
-          <p className="text-sm">{report.ownerDecision.reason}</p>
-        </>
-      ) : (
-        <>
-          <p className="text-sm text-muted">No decision yet</p>
-          <label className="field">
-            <span>Choice</span>
-            <select className="input" value={choice} disabled={pending} onChange={(event) => setChoice(event.target.value as typeof choice)}>
-              <option value="keep">Keep</option>
-              <option value="expand">Expand</option>
-              <option value="cut">Cut</option>
-              <option value="change">Change the rollout</option>
-              <option value="extend">Extend the study</option>
-            </select>
-          </label>
-          <label className="field">
-            <span>Reason</span>
-            <input className="input" value={reason} disabled={pending} onChange={(event) => setReason(event.target.value)} />
-          </label>
-          <button type="button" className="btn" disabled={pending} onClick={() => run(() => recordOwnerDecision(study.id, choice, reason))}>
-            Record decision
-          </button>
-        </>
-      )}
+      <DecisionRecord study={study} report={report} />
       <Link className="text-link" href={`/studies/${study.id}/canvas?mode=report`}>
         Open the report
       </Link>
