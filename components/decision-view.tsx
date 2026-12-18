@@ -1,8 +1,10 @@
 import type { Effect, Report } from "@/lib/analysis"
 import { ChainView } from "@/components/chain-view"
 import { ChartLegend, CompareChart } from "@/components/charts"
+import { MethodSteps } from "@/components/method-steps"
 import { InfoButton } from "@/components/info-button"
 import { shortDate } from "@/lib/dates"
+import { SEGMENT_RULE_LINES } from "@/lib/method"
 import { formatChange, formatDelta, formatMoney, formatPct, formatRange, formatValue, plural, readingClass } from "@/lib/format"
 import { FUNCTION_LABEL } from "@/lib/templates"
 import type { Study } from "@/lib/types"
@@ -16,7 +18,7 @@ export function DecisionBanner({ report, study }: { report: Report; study: Study
         <div className="row" style={{ gap: "2rem", alignItems: "flex-start", flexWrap: "wrap" }}>
           <div className="stack" style={{ gap: "0.35rem", minWidth: "12rem" }}>
             <p className="text-sm text-muted">Reading</p>
-            <h2 className={readingClass(report.primary, report.reading === "cleared_bar" || report.reading === "below_bar")}>{report.readingLabel}</h2>
+            <h2 className={readingClass(report.primary, report.settled)}>{report.readingLabel}</h2>
           </div>
           <div className="stack" style={{ gap: "0.35rem", minWidth: "12rem" }}>
             <p className="text-sm text-muted">Decision</p>
@@ -90,18 +92,20 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
           <>
             <ChartLegend comparison={report.comparison && primary.series.some((point) => point.control != null)} />
             <CompareChart series={primary.series} unit={primary.unit} rollout={study.design.rolloutDate} />
-            <EffectTable effects={[primary]} mark={report.reading === "cleared_bar" || report.reading === "below_bar"} />
+            <EffectTable effects={[primary]} mark={report.settled} />
           </>
         ) : (
           <p className="text-muted">Needs weeks before and after go-live</p>
         )}
       </section>
 
+      <MethodSteps study={study} report={report} />
+
       {report.effects.length > 1 && (
         <section>
           <h3 className="section-title">The other metrics</h3>
           <div className="card">
-            <EffectTable effects={report.effects.filter((effect) => !effect.primary)} mark={report.reading === "cleared_bar" || report.reading === "below_bar"} />
+            <EffectTable effects={report.effects.filter((effect) => !effect.primary)} mark={report.settled} />
           </div>
         </section>
       )}
@@ -157,7 +161,8 @@ export function DecisionView({ study, report, reportPage = false }: { study: Stu
             lines={[
               "Who used it, at the team. It explains the rollout. The primary metric is the result.",
               "Teams that use a tool more may already have been different.",
-              "Segments need usage for at least three teams, or a segment file.",
+              ...SEGMENT_RULE_LINES,
+              "Segments need usage for at least three teams.",
             ]}
           />
         </div>
@@ -310,7 +315,7 @@ function EffectTable({ effects, mark }: { effects: Effect[]; mark: boolean }) {
 function readEffect(effect: Effect, settled: boolean): string {
   if (effect.did == null) return "Not enough weeks"
   if (!effect.detectable) return "Range includes no change"
-  if (!settled) return "Range still straddles the bar"
+  if (!settled) return "Range leaves out no change"
   return effect.favorable ? "Agreed direction" : "Other direction"
 }
 

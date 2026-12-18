@@ -27,7 +27,7 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   writer.line("Tool or agent", study.tool)
   const tone =
     report.decision !== "inconclusive" && report.primary?.detectable ? (report.primary.favorable ? UP : DOWN) : INK
-  writer.heading(report.title, 22, report.rules.includes("window_open") ? INK : tone)
+  writer.heading(report.title, 22, report.settled ? tone : INK)
   writer.paragraph(report.lede)
   if (report.endedEarly) writer.paragraph(report.endedEarly)
   if (report.postLiveChanges.length > 0) {
@@ -132,10 +132,12 @@ export async function reportPdf(study: Study): Promise<Uint8Array> {
   }
 
   writer.heading("How this was calculated", 14)
-  writer.paragraph("The number is the change for Gets it first minus the change for Waits over the same weeks. Each week counts equally. Inside a week, each team counts by the number of observations on that row. A row under the privacy floor is left out, and a week is left out when the included observations add up to less than the floor. The range is how much those weekly results bounced. It is not proof the tool caused the change.")
-  writer.paragraph(`The reading stays a description when the metric or the groups were changed after they were confirmed, when everyone got it at once, when the range still includes both no change and the smallest change worth paying for, or when the groups are too small to see that change. Groups under ${study.privacyFloor} are hidden before any of this runs.`)
+  writer.paragraph("Each week has a gap: Gets it first minus Waits. The number is the average gap after go-live minus the average gap before. Each week counts equally. Inside a week, each team counts by the number of observations on that row. A row under the privacy floor is left out, and a week is left out when the included observations add up to less than the floor. The range is how much the weekly gap moves, and it is wider when a week resembles the one before it. It is not proof the tool caused the change.")
+  if (report.reshuffleNote) writer.paragraph(report.reshuffleNote)
+  writer.paragraph(`The reading stays Can't tell yet when the metric or the groups were changed after they were confirmed, when the groups were locked after measurement data was in, when everyone got it at once, when the groups were already moving apart before go-live, when the reshuffle check fails, when there are too few weeks, or when the range includes the bar. Groups under ${study.privacyFloor} are hidden before any of this runs.`)
   if (report.power) writer.paragraph(report.power.note)
   writer.paragraph("The calculations workbook repeats every row. On its Estimate sheet, column B is a formula and column C is the number in this report. They should match.")
+  writer.paragraph(`Method version ${report.methodVersion}.`)
 
   writer.footer()
   const bytes = await doc.save()

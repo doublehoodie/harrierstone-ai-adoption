@@ -4,11 +4,13 @@ import { ChartLegend, CompareChart } from "@/components/charts"
 import { ChainView } from "@/components/chain-view"
 import { AfterGoLive, DecisionView } from "@/components/decision-view"
 import { InfoButton } from "@/components/info-button"
+import { MethodSteps, ReadingHistory } from "@/components/method-steps"
 import { WarRoom } from "@/components/war-room"
 import type { Report } from "@/lib/analysis"
 import { peerBenchmark, type BenchmarkResult } from "@/lib/always-on"
 import { formatChange, formatRange } from "@/lib/format"
 import { liveLabel, rolloutFinished, rolloutWindow, weekCounts } from "@/lib/progress"
+import type { StoredReading } from "@/lib/readings"
 import type { Study } from "@/lib/types"
 import type { BenchmarkPeer } from "@/lib/workspace"
 
@@ -16,11 +18,13 @@ import type { BenchmarkPeer } from "@/lib/workspace"
 export function StudioRead({
   study,
   report,
+  history = [],
   peers = [],
   privacyFloor = 5,
 }: {
   study: Study
   report: Report
+  history?: StoredReading[]
   peers?: BenchmarkPeer[]
   privacyFloor?: number
 }) {
@@ -34,6 +38,7 @@ export function StudioRead({
     return (
       <div className="studio-read">
         <DecisionView study={study} report={report} reportPage />
+        <ReadingHistory history={history} />
         <BenchmarkCard study={study} report={report} benchmark={benchmark} />
       </div>
     )
@@ -74,6 +79,8 @@ export function StudioRead({
             </p>
           </section>
         )}
+        <MethodSteps study={study} report={report} />
+        <ReadingHistory history={history} />
         <BenchmarkCard study={study} report={report} benchmark={benchmark} />
       </div>
     )

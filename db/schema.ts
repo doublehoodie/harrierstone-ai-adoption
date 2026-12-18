@@ -1,5 +1,5 @@
 import { sql, type AnyColumn } from "drizzle-orm"
-import { bigint, bigserial, boolean, check, date, index, integer, jsonb, numeric, pgPolicy, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core"
+import { bigint, bigserial, boolean, check, date, doublePrecision, index, integer, jsonb, numeric, pgPolicy, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core"
 import { anonRole, authenticatedRole } from "drizzle-orm/supabase"
 
 /**
@@ -573,6 +573,46 @@ export const weeklyFacts = pgTable(
     check("weekly_facts_monday", sql`extract(isodow from ${table.week}) = 1`),
     pgPolicy("weekly_facts_read", { for: "select", to: [anonRole, authenticatedRole], using: visibleCompany(table.companyId) }),
     pgPolicy("weekly_facts_insert", { for: "insert", to: authenticatedRole, withCheck: writableCompany(table.companyId, DATA_WRITERS) }),
+  ],
+).enableRLS()
+
+/**
+ * What a study's reading was, and when. A row is added only when the published result or the method version changes,
+ * so the rows are the study's history. Members can read them. Only the server's admin connection adds them, and
+ * the migration takes every other right away.
+ */
+export const studyReadings = pgTable(
+  "study_readings",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    studyId: text("study_id")
+      .notNull()
+      .references(() => studies.id, { onDelete: "cascade" }),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    methodVersion: text("method_version").notNull(),
+    reading: text("reading").notNull(),
+    /** Where the chain broke, or null when there is no reading to explain. */
+    chainReason: text("chain_reason"),
+    /** False while the planned weeks were still coming in. */
+    final: boolean("final").notNull(),
+    metric: text("metric"),
+    unit: text("unit"),
+    change: doublePrecision("change"),
+    rangeLow: doublePrecision("range_low"),
+    rangeHigh: doublePrecision("range_high"),
+    bar: doublePrecision("bar"),
+    weeksBefore: integer("weeks_before").notNull(),
+    weeksAfter: integer("weeks_after").notNull(),
+    /** SHA-256 of the data and settings the result was worked out from. */
+    inputHash: text("input_hash").notNull(),
+  },
+  (table) => [
+    index("study_readings_study_idx").on(table.studyId, table.recordedAt),
+    check("study_readings_reading_check", sql`${table.reading} in ('cleared_bar', 'below_bar', 'cant_tell', 'not_fairly_tested')`),
+    pgPolicy("study_readings_read", { for: "select", to: authenticatedRole, using: visibleCompany(table.companyId) }),
   ],
 ).enableRLS()
 

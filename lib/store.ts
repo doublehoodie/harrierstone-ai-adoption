@@ -3,13 +3,12 @@ import { cookies } from "next/headers"
 import { cache } from "react"
 import { unstable_noStore as noStore } from "next/cache"
 import { buildDemoWorkspace } from "./always-on-demo"
-import { defaultThreshold, ensureDefaultGroups, isBuiltinGroup, refreshGraph } from "./chain"
 import { bindLiveSources, overlayConnections, storedConnections } from "./connector/overlay"
 import { liveConnections, openInvites } from "./connector/store"
 import { currentFacts } from "./data-repo"
 import { database } from "./db"
 import { applyFacts } from "./facts"
-import { ensureTeamRoles } from "./org"
+import { normalizeStudy } from "./normalize-study"
 import { can, deniedMessage, type Capability } from "./permissions"
 import {
   SAMPLE_COMPANY_ID,
@@ -154,34 +153,6 @@ export async function asMember<T>(work: (tx: Tx, companyId: string) => Promise<T
 async function run<T>(work: (tx: Tx, ctx: Context) => Promise<T>): Promise<T> {
   const ctx = await context()
   return runAs(database(), ctx.actor, (tx) => work(tx, ctx))
-}
-
-const LEGACY_USE_PREFIX = "Use · "
-
-/** The company is the account's. A value stored on an older study is ignored. */
-function normalizeStudy(study: Study, company: string): Study {
-  study.company = company
-  if (!study.useThreshold) {
-    study.useThreshold = defaultThreshold(study.investmentKind)
-    if (study.design.locked) study.useThreshold.confirmed = true
-  }
-  if (!Number.isFinite(study.design.plannedBaselineWeeks) || study.design.plannedBaselineWeeks < 2) {
-    study.design.plannedBaselineWeeks = 4
-  }
-  if (study.design.baselineMode !== "past" && study.design.baselineMode !== "forward") {
-    study.design.baselineMode = "past"
-  }
-  if (study.question === undefined) study.question = null
-  if (!study.graph?.nodes) refreshGraph(study)
-  else {
-    const builtins = (study.graph.groups ?? []).some((group) => isBuiltinGroup(group))
-    ensureDefaultGroups(study.graph, builtins ? new Set(study.graph.nodes.map((node) => node.id)) : undefined)
-  }
-  for (const team of study.teams) ensureTeamRoles(team)
-  for (const node of study.graph.nodes) {
-    if (node.kind === "use" && node.title.startsWith(LEGACY_USE_PREFIX)) node.title = node.title.slice(LEGACY_USE_PREFIX.length)
-  }
-  return study
 }
 
 export async function getWorkspace(): Promise<Workspace> {

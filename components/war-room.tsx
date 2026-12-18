@@ -26,7 +26,7 @@ export function WarRoom({ study, report, home = false }: { study: Study; report:
           {primary?.did == null ? (
             "No reading yet."
           ) : (
-            <span className={readingClass(primary, report.reading === "cleared_bar" || report.reading === "below_bar")}>
+            <span className={readingClass(primary, report.settled)}>
               {`${primary.name} is ${formatChange(primary.did, primary.unit)} so far${primary.ciLow != null && primary.ciHigh != null ? ` (95% range ${formatRange(primary.ciLow, primary.ciHigh, primary.unit)})` : ""}.`}
             </span>
           )}{" "}

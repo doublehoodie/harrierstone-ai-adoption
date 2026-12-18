@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation"
+import { after } from "next/server"
 import { StudyCanvas } from "@/components/study-canvas"
 import { analyze } from "@/lib/analysis"
 import { isPre } from "@/lib/dates"
@@ -10,7 +11,8 @@ import { checkInStatus } from "@/lib/checkin-store"
 import { hasConnectorKey } from "@/lib/connector/secret-box"
 import { database } from "@/lib/db"
 import { mailConfigured } from "@/lib/mail"
-import { currentAccess, getStudy, getWorkspace, isReadOnlySample, shows } from "@/lib/store"
+import { asMember, currentAccess, getStudy, getWorkspace, isReadOnlySample, shows } from "@/lib/store"
+import { readingHistory, recordReading, type StoredReading } from "@/lib/readings"
 import { listTemplates } from "@/lib/templates"
 import type { Arm, Study } from "@/lib/types"
 
@@ -65,6 +67,15 @@ export default async function CanvasPage({
       })),
     }
   }
+  let history: StoredReading[] = []
+  if (!access.sample && access.role && study.design.locked) {
+    // A missing history never takes the study down with it.
+    history = await asMember((tx, companyId) => readingHistory(tx, companyId, study.id)).catch((error) => {
+      console.error("Reading history not loaded", error)
+      return []
+    })
+    after(() => recordReading(database(), access.companyId, study, report).catch((error) => console.error("Reading not stored", error)))
+  }
   return (
     <StudyCanvas
       study={study}
@@ -73,6 +84,7 @@ export default async function CanvasPage({
       templates={listTemplates()}
       connections={workspace.connections}
       checkin={checkin}
+      history={history}
       balance={balance}
       postAlreadyIn={weeks.post >= 2}
       peers={workspace.benchmarkPeers}

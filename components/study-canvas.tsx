@@ -66,6 +66,7 @@ import {
 } from "@/lib/chain"
 import type { Report } from "@/lib/analysis"
 import type { CheckInPanel } from "@/lib/checkin"
+import type { StoredReading } from "@/lib/readings"
 import type { Occupation } from "@/lib/ontology"
 import { baselineReady, weekCounts } from "@/lib/progress"
 import { canonicalMode, defaultMode, type CanvasMode } from "@/lib/status"
@@ -233,6 +234,7 @@ function CanvasBoard({
   templates,
   connections,
   checkin = null,
+  history = [],
   balance,
   postAlreadyIn,
   peers = [],
@@ -245,6 +247,7 @@ function CanvasBoard({
   templates: Template[]
   connections: Record<string, SourceConnection>
   checkin?: CheckInPanel | null
+  history?: StoredReading[]
   balance: string | null
   postAlreadyIn: boolean
   peers?: BenchmarkPeer[]
@@ -734,7 +737,7 @@ function CanvasBoard({
   if (mode === "report") {
     return (
       <StudyWorkspace study={study} report={report} detailOpen={false}>
-        <StudioRead study={study} report={report} peers={peers} privacyFloor={privacyFloor} />
+        <StudioRead study={study} report={report} history={history} peers={peers} privacyFloor={privacyFloor} />
       </StudyWorkspace>
     )
   }
@@ -926,6 +929,7 @@ export function StudyCanvas(props: {
   templates: Template[]
   connections: Record<string, SourceConnection>
   checkin?: CheckInPanel | null
+  history?: StoredReading[]
   balance: string | null
   postAlreadyIn: boolean
   peers?: BenchmarkPeer[]

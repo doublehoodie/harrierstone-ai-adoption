@@ -1,7 +1,9 @@
 import { defaultThreshold, useLabel } from "./chain"
 import { approvalLabel, rateBlocksChain } from "./cost-value"
 import { isPost, isPre } from "./dates"
+import { avg, detectableChange, fitWeeks, reshuffle, sampleVar, type Fit, type Reshuffle, type TeamWeeks, type WeekMean } from "./estimate"
 import { endedEarlyLine } from "./lifecycle"
+import { METHOD_VERSION, segmentOf } from "./method"
 import { weekCounts, windowClosed } from "./progress"
 import { formatChange, formatDelta, formatMoney, formatNumber, formatPct, formatRange, formatValue, hiddenLine, plural } from "./format"
 import type {
@@ -45,13 +47,14 @@ export interface Effect {
   series: WeekPoint[]
   weeksPre: number
   weeksPost: number
+  /** Every step behind the change and its range. */
+  fit: Fit | null
   note: string
 }
 
 export interface PowerResult {
   treatmentN: number
   controlN: number
-  sigma: number | null
   mde: number | null
   practical: number | null
   adequate: boolean
@@ -87,6 +90,16 @@ export interface PulseRow {
 }
 
 export interface Report {
+  methodVersion: string
+  /** False while the planned weeks are still coming in. The reading can change until then. */
+  final: boolean
+  /** A final reading on one side of the bar. Only these are colored. */
+  settled: boolean
+  /** The smallest change worth paying for, in the main metric's unit. */
+  bar: number | null
+  reshuffle: Reshuffle | null
+  /** The reshuffle check in one sentence, or null when there is no group that waits. */
+  reshuffleNote: string | null
   /** @deprecated Use reading. Kept for older tests and callers. */
   decision: Decision
   reading: Reading
@@ -207,15 +220,17 @@ export function readingFor(
   ) {
     return "cant_tell"
   }
+  // Only a win needs this: a change near zero is meant to look like any other split of the teams.
+  const past: Reading = rules.includes("reshuffle") ? "cant_tell" : "cleared_bar"
   const bar = barAmount(study, primary)
   if (bar == null || bar <= 0) return "cant_tell"
   const { ciLow, ciHigh, direction } = primary
   if (direction === "higher_better") {
-    if (ciLow >= bar) return "cleared_bar"
+    if (ciLow >= bar) return past
     if (ciHigh < bar) return "below_bar"
     return "cant_tell"
   }
-  if (ciHigh <= -bar) return "cleared_bar"
+  if (ciHigh <= -bar) return past
   if (ciLow > -bar) return "below_bar"
   return "cant_tell"
 }
@@ -278,6 +293,7 @@ export function analyze(study: Study): Report {
     ? powerFor(study, primaryMetric, treatment, control, comparison, primary)
     : null
   const preTrendNote = preTrend(primary, comparison)
+  const shuffled = comparison && primary?.did != null ? reshuffleFor(study, primary.metricId, treatment, control) : null
   for (const effect of effects) {
     if (effect.confidence === "insufficient") continue
     if (!study.metricsLocked || !study.design.locked || study.amendments.length > 0 || study.design.retrospective) {
@@ -356,6 +372,11 @@ export function analyze(study: Study): Report {
     )
   }
 
+  if (shuffled?.passed === false && primary && clearsBar(study, primary)) {
+    rules.push("reshuffle")
+    reasons.push(reshuffleSentence(shuffled))
+  }
+
   if (primary && primary.did != null && primary.ciLow != null && primary.ciHigh != null && rules.length === 0) {
     const bar = barAmount(study, primary)
     if (primary.detectable && !primary.favorable) {
@@ -406,7 +427,9 @@ export function analyze(study: Study): Report {
   const autoMapRate = study.roles.length ? autoMapped / study.roles.length : null
   const costs = costsFor(study, treatment, comparison ? control : [])
   const reading = readingFor(study, primary, spend, rules)
-  const readingLabel = READING_LABEL[reading]
+  const final = !rules.includes("window_open")
+  const soFar = !final && reading !== "cant_tell"
+  const readingLabel = soFar ? `${READING_LABEL[reading]} so far` : READING_LABEL[reading]
   const ownerDecision = study.ownerDecision ?? null
   const decisionLabel = ownerDecision ? OWNER_CHOICE_LABEL[ownerDecision.choice] : "No decision yet"
   const decision = legacyDecision(reading, ownerDecision)
@@ -418,12 +441,15 @@ export function analyze(study: Study): Report {
     costs,
     treatment,
   })
-  const title =
-    rules.includes("window_open") && reading === "cant_tell"
-      ? "Can't tell yet"
-      : readingLabel
+  if (soFar && chain.label) chain.label = `${chain.label} so far`
 
   return {
+    methodVersion: METHOD_VERSION,
+    final,
+    settled: final && (reading === "cleared_bar" || reading === "below_bar"),
+    bar: barAmount(study, primary),
+    reshuffle: shuffled,
+    reshuffleNote: shuffled ? reshuffleSentence(shuffled) : null,
     decision,
     reading,
     readingLabel,
@@ -431,7 +457,7 @@ export function analyze(study: Study): Report {
     decisionLabel,
     goalProgress: goal.progress,
     goalLine: goal.line,
-    title,
+    title: readingLabel,
     lede: ledeFor(primary, comparison) || metricLine(primary),
     reasons,
     warnings,
@@ -662,6 +688,7 @@ function nextStepFor(rules: string[], owner: OwnerDecision | null): string {
   if (rules.includes("design_unlocked")) return "The groups are not confirmed yet."
   if (rules.includes("no_data")) return "Needs two weeks before and two after go-live on the primary metric."
   if (rules.includes("window_open")) return "This is a reading so far."
+  if (rules.includes("reshuffle")) return "The change is past the bar, but other ways of splitting these teams show one as large."
   if (rules.includes("underpowered")) return "The smallest change these groups can see is larger than the smallest change worth paying for."
   if (rules.includes("amended") || rules.includes("retrospective")) {
     return "The metric or the groups changed after confirmation, or the groups were confirmed after measurement data was already in."
@@ -705,13 +732,14 @@ function effectFor(
   const postT = fit.postT
   const preC = fit.preC
   const postC = fit.postC
+  const weeks = { weeksPre: fit.nPre, weeksPost: fit.nPost }
 
   if (fit.did == null || fit.ciLow == null || fit.ciHigh == null || preT == null) {
     const note =
-      comparison && preT != null && postT != null && (preC == null || postC == null || cPre.length < 2 || cPost.length < 2)
-        ? "Waits does not have two weeks before and two weeks after."
+      comparison && tPre.length >= 2 && tPost.length >= 2
+        ? "The two groups do not share two weeks before and two weeks after."
         : empty.note
-    return { ...empty, series, weeksPre: tPre.length, weeksPost: tPost.length, pre: { treatment: preT, control: preC }, post: { treatment: postT, control: postC }, note }
+    return { ...empty, series, ...weeks, fit, pre: { treatment: preT, control: preC }, post: { treatment: postT, control: postC }, note }
   }
 
   const did = fit.did
@@ -745,10 +773,10 @@ function effectFor(
     pre: { treatment: preT, control: preC },
     post: { treatment: postT, control: postC },
     series,
-    weeksPre: tPre.length,
-    weeksPost: tPost.length,
+    ...weeks,
+    fit,
     note: comparison
-      ? "Change for Gets it first minus change for Waits. Each week counts equally. Inside a week, each team counts by the number of observations on that row. The range is a 95% interval from week-to-week variation."
+      ? "The gap between Gets it first and Waits in each week, after go-live compared with before. Each week counts equally. Inside a week, each team counts by the number of observations on that row. The range is a 95% interval from how much the weekly gap moves, and it is wider when a week resembles the one before it."
       : "Change from the baseline weeks to the measurement weeks for Gets it first only. Other things that happened in those weeks are still in this number.",
   }
 }
@@ -774,6 +802,7 @@ function baseEffect(metric: Metric, primary: boolean): Effect {
     series: [],
     weeksPre: 0,
     weeksPost: 0,
+    fit: null,
     note: "Not enough weeks to estimate a change.",
   }
 }
@@ -791,19 +820,9 @@ function powerFor(
   const weeksPre = effect?.weeksPre ?? 0
   const observedPost = effect?.weeksPost ?? 0
   const weeksPost = observedPost >= 2 ? observedPost : study.design.plannedPostWeeks
-  const sigma = sigmaOf(effect)
   const baseline = effect?.pre.treatment ?? null
   const practical = baseline == null ? null : Math.abs(baseline * study.design.practicalEffectPct)
-  let mde: number | null = null
-  if (sigma != null && weeksPre >= 2 && weeksPost >= 2) {
-    const se = comparison
-      ? sigma * Math.sqrt(1 / weeksPre + 1 / weeksPost + 1 / weeksPre + 1 / weeksPost)
-      : sigma * Math.sqrt(1 / weeksPre + 1 / weeksPost)
-    let raw = (1.96 + 0.8416) * se
-    const smallest = Math.min(treatmentN, comparison ? controlN : treatmentN)
-    if (smallest > 0 && smallest < 30) raw *= Math.sqrt(30 / smallest)
-    mde = raw
-  }
+  const mde = detectableChange(preGaps(effect, comparison), weeksPost)
   const adequate = mde != null && practical != null && practical > 0 && mde <= practical
   const unit = metric.unit === "share" ? "pp" : metric.unit
   const mdeText = mde == null ? null : metric.unit === "share" ? `${(mde * 100).toFixed(1)} percentage points` : `${formatNumber(mde)} ${unit}`
@@ -815,26 +834,54 @@ function powerFor(
         : `${formatNumber(practical)} ${unit}`
   let note: string
   if (mdeText == null || practicalText == null) {
-    note = "Needs four baseline weeks for a power check."
+    note = "Needs two baseline weeks to say what size of change these groups can detect."
   } else if (adequate) {
     note = `These groups can reliably detect about ${mdeText}. You said ${practicalText} would matter.`
   } else {
     note = `These groups can reliably detect about ${mdeText}. You said ${practicalText} would matter, so a change that small is unlikely to show.`
   }
-  return { treatmentN, controlN, sigma, mde, practical, adequate, weeksPre, weeksPost, note }
+  return { treatmentN, controlN, mde, practical, adequate, weeksPre, weeksPost, note }
 }
 
-function sigmaOf(effect: Effect | null): number | null {
-  if (!effect) return null
-  const pre = effect.series.filter((point) => point.phase === "pre" && point.treatment != null)
-  const values = pre.map((point) => point.treatment as number)
-  if (effect.series.some((point) => point.phase === "pre" && point.control != null)) {
-    for (const point of effect.series) {
-      if (point.phase === "pre" && point.control != null) values.push(point.control)
-    }
+/** The weekly gap before go-live, for weeks both groups have. */
+function preGaps(effect: Effect | null, comparison: boolean): { period: string; gap: number }[] {
+  return (effect?.series ?? []).flatMap((point) => {
+    if (point.phase !== "pre" || point.treatment == null) return []
+    if (!comparison) return [{ period: point.period, gap: point.treatment }]
+    return point.control == null ? [] : [{ period: point.period, gap: point.treatment - point.control }]
+  })
+}
+
+function clearsBar(study: Study, primary: Effect): boolean {
+  const bar = barAmount(study, primary)
+  if (bar == null || bar <= 0 || primary.ciLow == null || primary.ciHigh == null) return false
+  return primary.direction === "higher_better" ? primary.ciLow >= bar : primary.ciHigh <= -bar
+}
+
+function reshuffleFor(study: Study, metricId: string, treatment: Team[], control: Team[]): Reshuffle | null {
+  const pre = phaseWeeks(study, metricId, "pre")
+  const post = phaseWeeks(study, metricId, "post")
+  const cells = (team: Team, periods: string[]) =>
+    periods.map((period) => {
+      const point = findPoint(study.outcomes, period, team.id, metricId)
+      return point && point.n >= study.privacyFloor ? { value: point.value, n: point.n } : null
+    })
+  const teams: TeamWeeks[] = [...treatment, ...control]
+    .map((team) => ({ id: team.id, name: team.name, treated: team.arm === "treatment", pre: cells(team, pre), post: cells(team, post) }))
+    .filter((team) => team.pre.some(Boolean) || team.post.some(Boolean))
+  return reshuffle(teams, study.privacyFloor)
+}
+
+export function reshuffleSentence(check: Reshuffle): string {
+  if (!check.enough) {
+    return `There are only ${check.splits} ways to split these teams, too few to check whether the choice of teams explains the change.`
   }
-  if (values.length < 2) return null
-  return Math.sqrt(sampleVar(values))
+  const tried =
+    check.splits === check.possible
+      ? `Of the ${formatNumber(check.splits)} ways to split these teams`
+      : `Of ${formatNumber(check.splits)} different ways to split these teams, drawn from ${formatNumber(check.possible)}`
+  const count = `${formatNumber(check.atLeastAsLarge)} ${check.atLeastAsLarge === 1 ? "shows" : "show"} a change at least this large, the real split included.`
+  return check.passed ? `${tried}, ${count}` : `${tried}, ${count} The choice of teams could explain the change.`
 }
 
 function preTrend(effect: Effect | null, comparison: boolean): string | null {
@@ -862,7 +909,7 @@ function residualSd(values: number[]): number {
 function segmentsFor(study: Study, visible: Team[], floor: number, suppressed: string[]): Segment[] {
   const bands = study.bands.filter((band) => visible.some((team) => team.id === band.teamId))
   if (bands.length === 0) {
-    return clustersFromUsage(study, visible, floor, suppressed)
+    return segmentsFromUsage(study, visible, floor, suppressed)
   }
   const ids: SegmentId[] = ["light", "selective", "embedded"]
   return ids
@@ -887,7 +934,8 @@ function segmentsFor(study: Study, visible: Team[], floor: number, suppressed: s
     .filter((row): row is Segment => row != null)
 }
 
-function clustersFromUsage(study: Study, visible: Team[], floor: number, suppressed: string[]): Segment[] {
+/** Written rules from lib/method.ts, so a team is placed by its own use and never by the other teams. */
+function segmentsFromUsage(study: Study, visible: Team[], floor: number, suppressed: string[]): Segment[] {
   const post = study.usage.filter((point) =>
     isPost(point.period, study.design.rolloutDate, study.design.secondWaveDate, study.design.type === "staggered"),
   )
@@ -901,11 +949,10 @@ function clustersFromUsage(study: Study, visible: Team[], floor: number, suppres
     })
     .filter((row): row is { id: string; sessions: number; breadth: number; n: number } => row != null)
   if (points.length < 3) return []
-  const assignments = assignSegments(points)
   const ids: SegmentId[] = ["light", "selective", "embedded"]
   return ids
     .map((id): Segment | null => {
-      const rows = points.filter((point) => assignments.get(point.id) === id)
+      const rows = points.filter((point) => segmentOf(point.sessions, point.breadth) === id)
       const n = rows.reduce((sum, row) => sum + row.n, 0)
       if (n === 0) return null
       if (n < floor) {
@@ -923,63 +970,6 @@ function clustersFromUsage(study: Study, visible: Team[], floor: number, suppres
       }
     })
     .filter((row): row is Segment => row != null)
-}
-
-function assignSegments(points: { id: string; sessions: number; breadth: number }[]): Map<string, SegmentId> {
-  const order: SegmentId[] = ["light", "selective", "embedded"]
-  const map = new Map<string, SegmentId>()
-  if (points.length < 3) {
-    const sorted = [...points].sort((a, b) => a.sessions - b.sessions)
-    sorted.forEach((point, index) => {
-      map.set(point.id, order[Math.min(order.length - 1, Math.floor((index / sorted.length) * 3))])
-    })
-    return map
-  }
-  const sessions = points.map((point) => point.sessions)
-  const breadths = points.map((point) => point.breadth)
-  const sMean = avg(sessions) ?? 0
-  const bMean = avg(breadths) ?? 0
-  const sSd = Math.sqrt(sampleVar(sessions)) || 1
-  const bSd = Math.sqrt(sampleVar(breadths)) || 1
-  const norm = points.map((point) => ({
-    id: point.id,
-    x: (point.sessions - sMean) / sSd,
-    y: (point.breadth - bMean) / bSd,
-    score: point.sessions + point.breadth,
-  }))
-  const sorted = [...norm].sort((a, b) => a.score - b.score)
-  let centroids = [sorted[0], sorted[Math.floor(sorted.length / 2)], sorted[sorted.length - 1]].map((point) => ({
-    x: point.x,
-    y: point.y,
-  }))
-  let labels = norm.map(() => 0)
-  for (let iter = 0; iter < 12; iter++) {
-    labels = norm.map((point) => {
-      let best = 0
-      let bestDist = Infinity
-      centroids.forEach((centroid, index) => {
-        const dist = (point.x - centroid.x) ** 2 + (point.y - centroid.y) ** 2
-        if (dist < bestDist) {
-          bestDist = dist
-          best = index
-        }
-      })
-      return best
-    })
-    centroids = centroids.map((centroid, index) => {
-      const members = norm.filter((_, i) => labels[i] === index)
-      if (members.length === 0) return centroid
-      return {
-        x: members.reduce((sum, point) => sum + point.x, 0) / members.length,
-        y: members.reduce((sum, point) => sum + point.y, 0) / members.length,
-      }
-    })
-  }
-  const intensity = centroids.map((centroid, index) => ({ index, score: centroid.x + centroid.y }))
-  intensity.sort((a, b) => a.score - b.score)
-  const remap = new Map(intensity.map((item, rank) => [item.index, order[rank]]))
-  norm.forEach((point, index) => map.set(point.id, remap.get(labels[index]) ?? "selective"))
-  return map
 }
 
 function costsFor(study: Study, treatment: Team[], _control: Team[]): CostRow[] {
@@ -1122,13 +1112,6 @@ function phaseWeeks(study: Study, metricId: string, phase: "pre" | "post"): stri
   )
 }
 
-interface WeekMean {
-  period: string
-  value: number
-  /** Sum of n on the rows that entered this week. */
-  weight: number
-}
-
 function weekMeans(study: Study, metricId: string, teams: Team[], periods: string[]): WeekMean[] {
   const out: WeekMean[] = []
   for (const period of periods) {
@@ -1143,63 +1126,6 @@ function weekMeans(study: Study, metricId: string, teams: Team[], periods: strin
     if (den >= study.privacyFloor) out.push({ period, value: num / den, weight: den })
   }
   return out
-}
-
-interface Fit {
-  preT: number | null
-  postT: number | null
-  preC: number | null
-  postC: number | null
-  did: number | null
-  se: number | null
-  df: number | null
-  tCrit: number | null
-  ciLow: number | null
-  ciHigh: number | null
-  varPreT: number
-  varPostT: number
-  varPreC: number
-  varPostC: number
-  nPreT: number
-  nPostT: number
-  nPreC: number
-  nPostC: number
-}
-
-function fitWeeks(tPre: WeekMean[], tPost: WeekMean[], cPre: WeekMean[], cPost: WeekMean[], comparison: boolean): Fit {
-  const preT = avg(tPre.map((week) => week.value))
-  const postT = avg(tPost.map((week) => week.value))
-  const preC = avg(cPre.map((week) => week.value))
-  const postC = avg(cPost.map((week) => week.value))
-  const base: Fit = {
-    preT,
-    postT,
-    preC,
-    postC,
-    did: null,
-    se: null,
-    df: null,
-    tCrit: null,
-    ciLow: null,
-    ciHigh: null,
-    varPreT: sampleVar(tPre.map((week) => week.value)),
-    varPostT: sampleVar(tPost.map((week) => week.value)),
-    varPreC: sampleVar(cPre.map((week) => week.value)),
-    varPostC: sampleVar(cPost.map((week) => week.value)),
-    nPreT: tPre.length,
-    nPostT: tPost.length,
-    nPreC: cPre.length,
-    nPostC: cPost.length,
-  }
-  if (preT == null || postT == null || tPre.length < 2 || tPost.length < 2) return base
-  if (comparison && (preC == null || postC == null || cPre.length < 2 || cPost.length < 2)) return base
-  const did = comparison ? postT - preT - ((postC as number) - (preC as number)) : postT - preT
-  const se = comparison
-    ? Math.sqrt(base.varPreT / tPre.length + base.varPostT / tPost.length + base.varPreC / cPre.length + base.varPostC / cPost.length)
-    : Math.sqrt(base.varPreT / tPre.length + base.varPostT / tPost.length)
-  const df = tPre.length + tPost.length + (comparison ? cPre.length + cPost.length : 0) - (comparison ? 4 : 2)
-  const crit = tCrit(df)
-  return { ...base, did, se, df, tCrit: crit, ciLow: did - crit * se, ciHigh: did + crit * se }
 }
 
 function mergeSeries(tPre: WeekMean[], tPost: WeekMean[], cPre: WeekMean[], cPost: WeekMean[]): WeekPoint[] {
@@ -1231,17 +1157,6 @@ function sumHead(teams: Team[]): number {
   return teams.reduce((sum, team) => sum + team.headcount, 0)
 }
 
-function avg(values: number[]): number | null {
-  if (values.length === 0) return null
-  return values.reduce((sum, value) => sum + value, 0) / values.length
-}
-
-function sampleVar(values: number[]): number {
-  if (values.length < 2) return 0
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
-  return values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1)
-}
-
 function weighted<T>(rows: T[], value: (row: T) => number, weight: (row: T) => number): number {
   let num = 0
   let den = 0
@@ -1251,33 +1166,6 @@ function weighted<T>(rows: T[], value: (row: T) => number, weight: (row: T) => n
     den += w
   }
   return den === 0 ? 0 : num / den
-}
-
-function tCrit(df: number): number {
-  const table: [number, number][] = [
-    [1, 12.71],
-    [2, 4.3],
-    [3, 3.18],
-    [4, 2.78],
-    [5, 2.57],
-    [6, 2.45],
-    [8, 2.31],
-    [10, 2.23],
-    [12, 2.18],
-    [15, 2.13],
-    [20, 2.09],
-    [30, 2.04],
-    [60, 2.0],
-    [120, 1.98],
-  ]
-  if (df < 1) return 12.71
-  let previous = table[0][1]
-  for (const [d, value] of table) {
-    if (df < d) return previous
-    previous = value
-    if (df === d) return value
-  }
-  return 1.96
 }
 
 export function armHeadcount(study: Study, arm: Arm | "unassigned"): number {
@@ -1350,6 +1238,7 @@ export interface CalcMetric {
 }
 
 export interface Calculation {
+  reshuffle: Reshuffle | null
   floor: number
   comparison: boolean
   rolloutDate: string
@@ -1435,5 +1324,7 @@ export function calculation(study: Study): Calculation {
       fit: fitWeeks(tPre, tPost, cPre, cPost, comparison),
     })
   }
-  return { floor, comparison, rolloutDate: study.design.rolloutDate, practicalEffectPct: study.design.practicalEffectPct, teams, rows, weeks, metrics }
+  const primaryMetric = study.metrics.find((metric) => metric.id === study.primaryMetricId)
+  const shuffled = comparison && primaryMetric ? reshuffleFor(study, primaryMetric.id, treatment, control) : null
+  return { reshuffle: shuffled, floor, comparison, rolloutDate: study.design.rolloutDate, practicalEffectPct: study.design.practicalEffectPct, teams, rows, weeks, metrics }
 }
